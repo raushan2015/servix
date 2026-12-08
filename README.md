@@ -13,6 +13,10 @@
   <strong><a href="https://github.com/raushan2015/servix">github.com/raushan2015/servix</a></strong> · Free &amp; Open Source (Apache-2.0) · Self-Hosted
 </p>
 
+```bash
+curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh | sudo sh
+```
+
 ---
 
 ## Screenshots
