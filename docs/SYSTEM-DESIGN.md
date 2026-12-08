@@ -115,7 +115,7 @@ the person connected.
 
 ## 7. Installing and updating
 
-- `curl -fsSL https://techshan.app/install.sh | sudo sh` downloads a ready-made release where one fits the server
+- `curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh | sudo sh` downloads a ready-made release where one fits the server
   (64-bit Intel/AMD, glibc 2.34 or newer) and builds from source otherwise.
 - **Releases are signed.** The release job signs the checksum of the bundle with an Ed25519 key; the installer
   carries the public half and installs no download whose signature does not fit, and never an older release over a

@@ -10,8 +10,31 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://techshan.app">techshan.app</a></strong> · Free &amp; Open Source (Apache-2.0) · Self-Hosted
+  <strong><a href="https://github.com/raushan2015/servix">github.com/raushan2015/servix</a></strong> · Free &amp; Open Source (Apache-2.0) · Self-Hosted
 </p>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/images/dashboard.png" alt="Servix Server Dashboard" /></td>
+    <td><img src="docs/images/systems.png" alt="Servix Systems &amp; AI Topology" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Server Dashboard &amp; Live Metrics</strong></td>
+    <td align="center"><strong>Systems &amp; AI Topology</strong></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/terminal.png" alt="Servix Interactive Terminal" /></td>
+    <td><img src="docs/images/login.png" alt="Servix Sign-In" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Browser Terminal &amp; Quick Commands</strong></td>
+    <td align="center"><strong>Authentication &amp; Passkeys</strong></td>
+  </tr>
+</table>
 
 ---
 
@@ -60,10 +83,16 @@ Runs directly on your machine using the AI agent subscriptions you already pay f
 
 ## Install on a Linux Server
 
-One command as `root`. Non-interactive, takes a few minutes, and prints your panel URL:
+One command as `root`. Downloads the signed release bundle from [GitHub Releases](https://github.com/raushan2015/servix/releases) (or builds from source automatically if no prebuilt bundle fits), sets up the services, and prints your panel URL:
 
 ```bash
-curl -fsSL https://techshan.app/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh | sudo sh
+```
+
+To pass installer options (e.g. custom port, domain, or building directly from source):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh | sudo sh -s -- --port 8080
 ```
 
 **Requirements:** 64-bit x86_64 (Intel/AMD) Linux server with `systemd` or OpenRC, glibc 2.34+ (Ubuntu 22.04+, Debian 12+, Fedora, Rocky Linux 9, Arch, openSUSE Leap 15.6), and root access. ARM and Alpine host installs are not supported yet.
@@ -169,7 +198,7 @@ pnpm test              # run test suites
 Servix is free and open-source software licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
 
 - Every feature is unlocked with no trial limits, license keys, or subscriptions.
-- **Privacy:** Your server data, files, credentials, account names, and AI conversations stay on your own server. The panel only checks release version metadata when checking for Servix updates.
+- **Privacy:** Your server data, files, credentials, account names, and AI conversations stay on your own server. The panel only checks GitHub Releases metadata when checking for Servix updates.
 
 ---
 

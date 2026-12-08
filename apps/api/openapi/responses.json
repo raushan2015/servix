@@ -24730,7 +24730,7 @@
    ]
   },
   "UpdateStatus": {
-   "description": "GET /updates — whether techshan.app has a newer version of the panel than the one running.",
+   "description": "GET /updates — whether GitHub Releases has a newer version of the panel than the one running.",
    "type": "object",
    "properties": {
     "current": {
@@ -24740,7 +24740,7 @@
     "latest": {
      "type": "string",
      "nullable": true,
-     "description": "The newest version on techshan.app; null while it could not be asked."
+     "description": "The newest version on GitHub Releases; null while it could not be asked."
     },
     "releasedAt": {
      "type": "string",
@@ -24754,7 +24754,7 @@
     "checkedAt": {
      "type": "string",
      "nullable": true,
-     "description": "When techshan.app last answered; null when it never did since the panel started."
+     "description": "When GitHub Releases last answered; null when it never did since the panel started."
     },
     "canInstall": {
      "type": "boolean",

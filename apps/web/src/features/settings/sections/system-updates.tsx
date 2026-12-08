@@ -14,8 +14,8 @@ const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en
 const moment = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : t('Not yet'));
 
 /**
- * Settings › System Updates: the version running, the newest one on techshan.app, and installing it — the
- * same as the profile menu's Check for Updates, as a page. techshan.app is asked when the page opens.
+ * Settings › System Updates: the version running, the newest one on GitHub Releases, and installing it — the
+ * same as the profile menu's Check for Updates, as a page. GitHub Releases is asked when the page opens.
  */
 export function SystemUpdatesSection() {
   const { data } = useUpdate();
@@ -58,7 +58,7 @@ export function SystemUpdatesSection() {
             ? note(CircleArrowUp, 'text-amber', t('A new version is available'))
             : data.latest
               ? note(CircleCheck, 'text-green', t('This server is up to date'))
-              : note(CloudOff, 'text-ink-2', t('techshan.app could not be reached. Try again later.'))}
+              : note(CloudOff, 'text-ink-2', t('GitHub Releases could not be reached. Try again later.'))}
         <dl className="mt-[1rem] space-y-[0.55rem] text-[0.84rem]">
           {rows.map(([k, v]) => (
             <div key={k} className="grid grid-cols-[9rem_minmax(0,1fr)]">
@@ -67,7 +67,7 @@ export function SystemUpdatesSection() {
             </div>
           ))}
         </dl>
-        <p className="mt-[0.9rem] text-[0.78rem] text-ink-2">{t('New versions of Servix come from techshan.app.')}</p>
+        <p className="mt-[0.9rem] text-[0.78rem] text-ink-2">{t('New versions of Servix are published on GitHub Releases.')}</p>
       </SectionCard>
 
       {data && (data.available || installing || kept) && (

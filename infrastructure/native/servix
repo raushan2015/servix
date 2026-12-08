@@ -108,7 +108,14 @@ case $cmd in
         https://techshan.app/*) newest=$(curl -fsSL -m 20 "${src%/*}/VERSION" 2>/dev/null | head -n 1 || true) ;;
         https://github.com/*/releases/latest/download/*)
           repo=$(printf '%s' "$src" | sed -n 's#^https://github.com/\([^/]*/[^/]*\)/releases/.*#\1#p')
-          [ -z "${SERVIX_GITHUB_TOKEN:-}" ] || newest=$(curl -fsSL -m 20 -H "Authorization: Bearer $SERVIX_GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true) ;;
+          if [ -n "$repo" ]; then
+            if [ -n "${SERVIX_GITHUB_TOKEN:-}" ]; then
+              newest=$(curl -fsSL -m 20 -H "Authorization: Bearer $SERVIX_GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true)
+            else
+              newest=$(curl -fsSL -m 20 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true)
+              [ -n "$newest" ] || newest=$(curl -fsSIL -m 20 -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest" 2>/dev/null | sed -n 's#.*/releases/tag/\([^/?#]*\).*#\1#p' | head -n 1 || true)
+            fi
+          fi ;;
       esac
       if [ -n "$newest" ] && [ -n "$have" ]; then
         if [ "$newest" = "$have" ] && [ -z "$force" ]; then

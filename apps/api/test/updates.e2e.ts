@@ -13,7 +13,7 @@ describe('check for updates', () => {
     expect(isNewer('nonsense', 'v1.0.0')).toBe(false);
   });
 
-  it('everyone signed in reads it; without an answer from techshan.app there is no update to show', async () => {
+  it('everyone signed in reads it; without an answer from GitHub Releases there is no update to show', async () => {
     const { client: c } = await newCompany();
     const s = (await c.get('/updates')).body;
     expect(s).toMatchObject({ latest: null, available: false, checkedAt: null });

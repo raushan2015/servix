@@ -193,7 +193,7 @@ accepted for now (see ROADMAP).
 
 ## 11. Updates
 
-`modules/updates` asks techshan.app for the newest version and, when the owner says so, has the host agent start
+`modules/updates` asks GitHub Releases for the newest version and, when the owner says so, has the host agent start
 `servix update` as a task; the page follows the installer's output. What the installer does — signature, copy of
 the database, the way back when the new version does not start — is in `install.sh` and
 `infrastructure/native/setup.sh` and described in SYSTEM-DESIGN §7.

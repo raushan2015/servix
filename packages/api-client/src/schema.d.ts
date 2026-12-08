@@ -16064,17 +16064,17 @@ export interface components {
             startedAt: string | null;
             finishedAt: string | null;
         };
-        /** @description GET /updates — whether techshan.app has a newer version of the panel than the one running. */
+        /** @description GET /updates — whether GitHub Releases has a newer version of the panel than the one running. */
         UpdateStatus: {
             /** @description The version running, e.g. v1.0.262; "dev" for a copy run from source without a tag. */
             current: string;
-            /** @description The newest version on techshan.app; null while it could not be asked. */
+            /** @description The newest version on GitHub Releases; null while it could not be asked. */
             latest: string | null;
             /** @description When the newest version came out. */
             releasedAt: string | null;
             /** @description The newest version is newer than the one running. */
             available: boolean;
-            /** @description When techshan.app last answered; null when it never did since the panel started. */
+            /** @description When GitHub Releases last answered; null when it never did since the panel started. */
             checkedAt: string | null;
             /** @description The panel can install the update itself (it runs next to its server agent). */
             canInstall: boolean;

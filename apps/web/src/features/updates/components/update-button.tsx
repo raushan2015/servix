@@ -6,7 +6,7 @@ import { t } from '@/lib/i18n';
 import { useUpdate } from '../api/queries';
 import { UpdateDialog } from './update-dialog';
 
-/** The top bar's Update button: there only while techshan.app has a newer version than the one running. */
+/** The top bar's Update button: there only while GitHub Releases has a newer version than the one running. */
 export function UpdateButton() {
   const { data } = useUpdate();
   const [open, setOpen] = useState(false);

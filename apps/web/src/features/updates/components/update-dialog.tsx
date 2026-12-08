@@ -12,7 +12,7 @@ import { UpdateInstall } from './update-install';
 
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
 
-/** Check for Updates: asks techshan.app when it opens, and says what was found and how the update is installed. */
+/** Check for Updates: asks GitHub Releases when it opens, and says what was found and how the update is installed. */
 export function UpdateDialog({ onClose }: { onClose: () => void }) {
   const { data } = useUpdate();
   const { mutate: check, isPending: checking } = useCheckUpdate();
@@ -36,7 +36,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <Dialog title={t('Software Update')} subtitle={t('New versions of Servix come from techshan.app.')} width="32rem" onClose={onClose}>
+    <Dialog title={t('Software Update')} subtitle={t('New versions of Servix are published on GitHub Releases.')} width="32rem" onClose={onClose}>
       <div role="status">
         {checking || !data
           ? note(CircleArrowUp, 'text-ink-2', t('Checking for updates…'))
@@ -44,7 +44,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
             ? note(CircleArrowUp, 'text-amber', t('A new version is available'))
             : data.latest
               ? note(CircleCheck, 'text-green', t('This server is up to date'))
-              : note(CloudOff, 'text-ink-2', t('techshan.app could not be reached. Try again later.'))}
+              : note(CloudOff, 'text-ink-2', t('GitHub Releases could not be reached. Try again later.'))}
       </div>
       <dl className="mt-[1rem] space-y-[0.55rem] text-[0.84rem]">
         {row(t('Installed version'), data?.current ?? '—')}

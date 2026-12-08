@@ -1,7 +1,7 @@
 #!/bin/sh
 # Servix installer for Linux servers (Debian, Ubuntu, Fedora, RHEL family, openSUSE, Arch, Alpine).
 #
-#   curl -fsSL https://techshan.app/install.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh | sudo sh
 #
 # From a private copy of the repository GitHub answers that line with 404. Pass a token that can read it, to
 # both halves (sudo does not hand variables on by itself):
@@ -40,10 +40,8 @@ PREFIX=/opt/servix
 APP=$PREFIX/app
 REPO=${SERVIX_REPO:-https://github.com/raushan2015/servix.git}
 # Where ready-made releases are downloaded from (a folder holding servix-linux-<arch>.tar.xz and its .sha256).
-# Releases are published on techshan.app. With a GitHub token (Servix's own servers) they come from the repository.
-if [ -n "${SERVIX_DOWNLOADS:-}" ]; then DOWNLOADS=$SERVIX_DOWNLOADS
-elif [ -n "${SERVIX_GITHUB_TOKEN:-}" ]; then DOWNLOADS=https://github.com/raushan2015/servix/releases/latest/download
-else DOWNLOADS=https://techshan.app/downloads; fi
+# Releases are published on GitHub Releases (override with SERVIX_DOWNLOADS).
+DOWNLOADS=${SERVIX_DOWNLOADS:-https://github.com/raushan2015/servix/releases/latest/download}
 # The keys Servix's releases are signed with (Ed25519 public keys, separated by spaces). A downloaded release is
 # installed only when the signature of its checksum fits one of them: whoever controls the place it is downloaded
 # from cannot hand this server another program. The private half is held by the release job alone
@@ -492,8 +490,7 @@ main() {
   elif [ -n "$BUNDLE" ]; then
     install_bundle "$BUNDLE" || die "That release bundle could not be downloaded or does not fit this server; nothing was changed. (A private repository needs SERVIX_GITHUB_TOKEN; leave --bundle out to build from source.)"
   elif ! install_bundle "$DOWNLOADS/servix-linux-$(arch).tar.xz"; then
-    # The source is not public: without access to it there is nothing to build from.
-    [ -n "${SERVIX_GITHUB_TOKEN:-}" ] || [ -n "${SERVIX_REPO:-}" ] || die "There is no Servix download for this server yet. It needs a 64-bit Intel or AMD Linux with glibc 2.34 or newer (Ubuntu 22.04+, Debian 12, Fedora, Rocky 9, Arch, openSUSE Leap 15.6). Nothing was changed."
+    [ -n "$REPO" ] || die "There is no Servix download for this server yet. Nothing was changed."
     say "Building from source instead (needs about 3 GB of memory and a few minutes)"
     install_source "$REPO" "$REF"
   fi
