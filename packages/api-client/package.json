@@ -1,0 +1,24 @@
+{
+  "name": "@servix/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "OpenAPI types generated from apps/api/openapi/openapi.json.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@servix/config": "workspace:*",
+    "openapi-typescript": "7.13.0",
+    "typescript": "6.0.3"
+  }
+}

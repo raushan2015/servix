@@ -1,0 +1,171 @@
+# Development stack: infrastructure + apps in watch mode (live reload).
+#   pnpm dev:up      start / rebuild everything      pnpm dev:logs   follow logs
+#   pnpm dev:down    stop                            pnpm infra:up   Postgres + Redis only
+# Ports are chosen to avoid services already running on the shared server.
+name: servix-dev
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile.dev
+  image: servix-dev:latest
+  working_dir: /workspace
+  volumes:
+    - ../..:/workspace
+  env_file: ../../.env
+  environment: &app-env
+    NODE_ENV: development
+    API_URL: http://api:3221
+    # Updated skill libraries (Knowledge › Skills › Update): one folder the API and the host agent both see.
+    SERVIX_SKILLS_DIR: /workspace/.skills-updates
+    DATABASE_URL: postgresql://${POSTGRES_USER:-aioffice}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-aioffice}
+    REDIS_URL: redis://redis:6379
+    # Release shown in the footer and on the Systems page (set by `pnpm dev:up` from the latest git tag).
+    APP_VERSION: ${APP_VERSION:-}
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: servix-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aioffice}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-aioffice}
+    ports:
+      - '127.0.0.1:5440:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-aioffice}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    container_name: servix-redis
+    command: ['redis-server', '/usr/local/etc/redis/redis.conf']
+    ports:
+      - '127.0.0.1:6391:6379'
+    volumes:
+      - redisdata:/data
+      - ../redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Rebuilds shared packages (types, validation, events, …) on change.
+  packages:
+    <<: *app
+    container_name: servix-packages
+    command: sh -c "pnpm install && pnpm turbo run build --filter='./packages/*' && pnpm turbo run dev --filter='./packages/*' --concurrency=20"
+    profiles: [apps]
+
+  api:
+    <<: *app
+    container_name: servix-api
+    command: sh -c "cd apps/api && pnpm exec tsc -p tsconfig.build.json && (pnpm exec tsc -p tsconfig.build.json --watch --preserveWatchOutput &) && exec node --watch-path=dist --watch-path=../../packages/types/dist --watch-path=../../packages/validation/dist --watch-path=../../packages/events/dist --watch-path=../../packages/permissions/dist --watch-path=../../packages/ai/dist --watch-path=../../packages/skills/dist --watch-path=../../packages/auth/dist --watch-path=../../packages/database/dist dist/main.js"
+    environment:
+      <<: *app-env
+      API_HOST: 0.0.0.0
+      HOST_AGENT_SOCKET: /run/servix/host-agent.sock
+    volumes:
+      - ../..:/workspace
+      - hostagent-run:/run/servix
+    ports:
+      - '127.0.0.1:${DEV_API_PORT:-3221}:3221'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3221/api/v1/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    profiles: [apps]
+
+  worker:
+    <<: *app
+    container_name: servix-worker
+    command: sh -c "cd apps/worker && pnpm exec tsc -p tsconfig.json && (pnpm exec tsc -p tsconfig.json --watch --preserveWatchOutput &) && exec node --watch-path=dist --watch-path=../../packages/events/dist --watch-path=../../packages/database/dist dist/main.js"
+    profiles: [apps]
+
+  # My Server host agent. Reads the host through a READ-ONLY mount of / at /host; writes only to
+  # the file-manager roots (/hostrw/<root>), the stacks folder and through the Docker Engine / libvirt.
+  # No ports — the API reaches it only through the Unix socket in `hostagent-run`, with a token;
+  # the API allows writes to the owner only, with password step-up and an audit record.
+  # It gets no database credentials (no env_file).
+  host-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.host-agent.dev
+    image: servix-host-agent-dev:latest
+    container_name: servix-host-agent
+    working_dir: /workspace
+    command: sh -c "cd apps/host-agent && pnpm exec tsc -p tsconfig.json && (pnpm exec tsc -p tsconfig.json --watch --preserveWatchOutput &) && exec node --watch-path=dist dist/main.js"
+    privileged: true
+    pid: host
+    network_mode: host
+    environment:
+      HOST_AGENT_TOKEN: ${HOST_AGENT_TOKEN:?set HOST_AGENT_TOKEN in .env}
+      HOST_ROOT: /host
+      SERVIX_SKILLS_DIR: /workspace/.skills-updates
+      HOST_FILES_ROOTS: ${HOST_FILES_ROOTS:-/mnt,/home,/opt,/srv}
+      HOST_FILES_READONLY: /var/log
+      HOST_STACKS_DIR: ${HOST_STACKS_DIR:-/mnt/user/appdata/servix-stacks}
+      # Development only: run the SMB page's commands in another process's namespaces (a throwaway Samba container).
+      SMB_TARGET_PID: ${SMB_TARGET_PID:-}
+      APP_VERSION: ${APP_VERSION:-}
+      # Development only: where the AI agents are installed and signed in, so a dev stack beside a real install does not share its agents (empty = the server's own: root's home).
+      HOST_AGENT_HOME: ${HOST_AGENT_HOME:-}
+      HOST_TOOLS_DIR: ${HOST_TOOLS_DIR:-}
+    volumes:
+      - ../..:/workspace
+      - /:/host:ro,rslave
+      - /var/run/docker.sock:/var/run/docker.sock
+      # File manager roots (keep in sync with HOST_FILES_ROOTS).
+      - /mnt:/hostrw/mnt:rslave
+      - /home:/hostrw/home
+      - /opt:/hostrw/opt
+      - /srv:/hostrw/srv
+      - /var/log:/hostrw/var/log:ro
+      # Stacks deployed from Servix: same path inside and outside, so compose bind mounts resolve.
+      - ${HOST_STACKS_DIR:-/mnt/user/appdata/servix-stacks}:${HOST_STACKS_DIR:-/mnt/user/appdata/servix-stacks}
+      - hostagent-run:/run/servix
+      - hostagent-state:/var/lib/servix-host-agent
+    restart: unless-stopped
+    profiles: [apps]
+
+  web:
+    <<: *app
+    container_name: servix-web
+    command: sh -c "cd apps/web && exec pnpm exec next dev --hostname 0.0.0.0 --port 3210"
+    environment:
+      <<: *app-env
+      API_URL: http://api:3221
+    ports:
+      - '${DEV_WEB_PORT:-3210}:3210'
+    depends_on:
+      api:
+        condition: service_healthy
+    profiles: [apps]
+
+# The data volumes keep the names they were made with (as project techshan-ai-office-dev), so nothing is lost.
+volumes:
+  pgdata:
+    name: techshan-ai-office-dev_pgdata
+  redisdata:
+    name: techshan-ai-office-dev_redisdata
+  hostagent-run:
+    name: techshan-ai-office-dev_hostagent-run
+  hostagent-state:
+    name: techshan-ai-office-dev_hostagent-state

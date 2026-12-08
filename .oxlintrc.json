@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react",
+    "jsx-a11y",
+    "import"
+  ],
+  "ignorePatterns": [
+    "legacy/**",
+    "**/dist/**",
+    "**/.next/**",
+    "**/.expo/**",
+    "**/generated/**",
+    "**/vendor/**",
+    "packages/api-client/src/schema.d.ts"
+  ],
+  "rules": {
+    "no-unused-vars": "warn",
+    "jsx-a11y/prefer-tag-over-role": "off"
+  }
+}

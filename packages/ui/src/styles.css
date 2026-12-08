@@ -1,0 +1,82 @@
+/*
+ * Servix design tokens. Values sampled from docs/design/mockups/*.PNG.
+ * Import once from the app's global CSS, after `@import "tailwindcss"`.
+ */
+@theme {
+  --font-sans: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-brand: 'Space Grotesk', ui-sans-serif, sans-serif;
+
+  /* Surfaces */
+  --color-app: #020b18;
+  --color-topbar: #040f1d;
+  --color-sidebar: #031121;
+  --color-footer: #010d1c;
+  --color-panel: #061628;
+  --color-panel-2: #0d1a2d;
+  --color-panel-3: #0b2038;
+  --color-field: #0a192b;
+  --color-line: #152a44;
+  --color-line-strong: #1d3a5e;
+  --color-line-soft: #0f2036;
+
+  /* Navigation */
+  --color-nav-active: #0d327a;
+  --color-nav-pill: #0a2348;
+
+  /* Text */
+  --color-ink: #eef3fa;
+  --color-ink-2: #c3cfe0;
+  --color-muted: #8b9bb5;
+  --color-subtle: #5d6e89;
+
+  /* Brand + status */
+  --color-brand: #2f84fc;
+  --color-brand-2: #4fbffd;
+  --color-brand-deep: #1e6bff;
+  --color-link: #3b9cff;
+  --color-green: #17e67f;
+  --color-green-2: #22c55e;
+  --color-blue: #1ea3fa;
+  --color-purple: #a059fb;
+  --color-amber: #f9b250;
+  --color-red: #f0435a;
+  --color-cyan: #22d3ee;
+
+  --radius-card: 10px;
+  --shadow-glow: 0 0 24px rgb(47 132 252 / 0.25);
+}
+
+@layer components {
+  .bg-brand-gradient {
+    background-image: linear-gradient(90deg, #2e84fc 0%, #4fbffd 100%);
+  }
+  .text-brand-gradient {
+    background-image: linear-gradient(90deg, #2e84fc, #4fbffd);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #1d3a5e transparent;
+  }
+  /* A row that scrolls sideways under the finger (tab bars on phones) shows no bar. */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+}
+
+/*
+ * Fit-to-screen scaling (docs/adr/0002). 1rem = 16px on the 1536×1024
+ * mockup canvas; scales with the viewport on desktop, fixed below 1024px.
+ */
+@layer base {
+  html {
+    font-size: 16px;
+  }
+  @media (min-width: 1024px) {
+    html {
+      font-size: clamp(10px, min(calc(100vw / 96), calc(100dvh / 64)), 28px);
+    }
+  }
+}

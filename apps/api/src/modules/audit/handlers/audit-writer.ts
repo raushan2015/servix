@@ -1,0 +1,73 @@
+import { Injectable } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import type { EventName } from '@servix/events';
+import { ANY_EVENT, type AnyEvent } from '../../../core/events/domain-event-bus.js';
+import { PrismaService } from '../../../core/database/prisma.service.js';
+import { RequestContextStore } from '../../../core/context/request-context.js';
+
+/** Security-relevant and destructive events are kept in the audit log. */
+const AUDITED = new Set<EventName>([
+  'user.signed_in',
+  'user.sign_in_failed',
+  'organization.created',
+  'member.added',
+  'member.updated',
+  'member.password_reset',
+  'member.removed',
+  'user.data_exported',
+  'api_key.created',
+  'api_key.revoked',
+  'organization.updated',
+  'settings.updated',
+  'cache.cleared',
+  'backup.exported',
+  'server.metrics_refreshed',
+  'server.action',
+  'server.action_failed',
+  'security.step_up',
+  'security.step_up_failed',
+  'security.two_factor_enabled',
+  'security.two_factor_disabled',
+  'security.passkey_added',
+  'security.passkey_removed',
+  'ai_agent.install_started',
+  'ai_agent.removed',
+  'ai_agent.signed_out',
+  'ai_agent.terminal_opened',
+  'ai_agent.terminal_closed',
+  'skills.updated',
+  // What AI Chat did on the server, with the command itself: who asked, what ran, what was refused.
+  'chat.command_ran',
+  'chat.command_denied',
+  'chat.policy_changed',
+  'automation.draft_saved',
+  'automation.published',
+  'automation.toggled',
+  'automation.run_requested',
+  'automation.run_stopped',
+  'automation.deleted',
+  'automation.imported',
+  'automation_secret.created',
+  'automation_secret.updated',
+  'automation_secret.deleted',
+]);
+
+@Injectable()
+export class AuditWriter {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @OnEvent(ANY_EVENT, { async: true, promisify: true })
+  async onAny({ name, payload }: AnyEvent) {
+    if (!AUDITED.has(name)) return;
+    const { orgId, actor, ...rest } = payload as typeof payload & Record<string, unknown>;
+    await this.prisma.auditLog.create({
+      data: {
+        organizationId: orgId,
+        actorUserId: actor.type === 'user' ? actor.id : null,
+        action: name,
+        metadata: JSON.parse(JSON.stringify(rest)),
+        ipAddress: RequestContextStore.get()?.ipAddress ?? null,
+      },
+    });
+  }
+}

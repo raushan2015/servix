@@ -1,0 +1,4 @@
+{
+  "extends": "@servix/config/tsconfig/react-library.json",
+  "compilerOptions": { "noEmit": true, "module": "ESNext", "moduleResolution": "Bundler" }
+}

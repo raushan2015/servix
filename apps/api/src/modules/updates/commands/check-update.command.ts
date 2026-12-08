@@ -1,0 +1,14 @@
+import { Injectable } from '@nestjs/common';
+import type { UpdateStatus } from '@servix/types';
+import { UpdateChecker } from '../shared/update-checker.js';
+
+/** POST /updates/check — ask techshan.app now (profile menu › Check for Updates). */
+@Injectable()
+export class CheckUpdateCommand {
+  constructor(private readonly updates: UpdateChecker) {}
+
+  async execute(): Promise<UpdateStatus> {
+    await this.updates.check();
+    return this.updates.status();
+  }
+}

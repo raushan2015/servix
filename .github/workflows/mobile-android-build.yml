@@ -1,0 +1,198 @@
+name: Build Android APK + AAB (No Account Required)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    timeout-minutes: 90
+    runs-on: [self-hosted, ai-office]
+    steps:
+      - name: 🏗 Setup repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check runner has unzip
+        run: |
+          if ! command -v unzip >/dev/null; then
+            echo "::error::unzip is not installed on runner '$RUNNER_NAME'. On the runner host: sudo apt-get install -y unzip"
+            exit 1
+          fi
+
+      - name: 🏗 Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: 🏗 Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: 🏗 Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: 🏗 Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: 📦 Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter "@servix/mobile^..." run build
+
+      - name: 🏗 Expo Prebuild
+        working-directory: ./apps/mobile
+        run: ANDROID_VERSION_CODE=$(( ${{ github.run_number }} + 10 )) npx expo prebuild --platform android --no-install
+
+      - name: 🧠 Give Gradle and R8 enough heap
+        working-directory: ./apps/mobile/android
+        run: |
+          set -euo pipefail
+
+          echo "Runner: $(nproc) cores"
+          free -m
+          df -h / | tail -n 1
+
+          TOTAL_MB=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+          AVAIL_MB=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+          HEAP_MB=$(( AVAIL_MB * 50 / 100 ))
+          if [ "$HEAP_MB" -gt 4096 ]; then HEAP_MB=4096; fi
+          if [ "$HEAP_MB" -lt 3072 ] && [ "$AVAIL_MB" -ge 4608 ]; then HEAP_MB=3072; fi
+          test "$HEAP_MB" -ge 2048
+          echo "MemTotal ${TOTAL_MB} MB, MemAvailable ${AVAIL_MB} MB -> Gradle max heap ${HEAP_MB} MB"
+
+          set_prop() {
+            if [ -s gradle.properties ] && [ -n "$(tail -c 1 gradle.properties)" ]; then
+              echo >> gradle.properties
+            fi
+            sed -i "/^$(printf '%s' "$1" | sed 's/\./\\./g')=/d" gradle.properties
+            printf '%s=%s\n' "$1" "$2" >> gradle.properties
+            test "$(grep -c "^$1=" gradle.properties)" = "1"
+          }
+
+          keys() { grep -oE '^[A-Za-z0-9_.]+=' gradle.properties | sort -u; }
+          before=$(keys)
+
+          set_prop org.gradle.jvmargs \
+            "-Xmx${HEAP_MB}m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC -XX:+UseStringDeduplication -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
+          set_prop kotlin.compiler.execution.strategy "in-process"
+          set_prop org.gradle.workers.max "2"
+          set_prop org.gradle.parallel "false"
+
+          diff <(printf '%s\n' "$before" "org.gradle.jvmargs=" "kotlin.compiler.execution.strategy=" "org.gradle.workers.max=" "org.gradle.parallel=" | grep -v '^$' | sort -u) <(keys)
+
+          grep -q -- "-Xmx${HEAP_MB}m" gradle.properties
+          echo "Gradle heap settings:"
+          grep -E '^(org\.gradle\.(jvmargs|workers\.max|parallel)|kotlin\.compiler\.execution\.strategy)=' gradle.properties
+
+      - name: 🔑 Decode the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set. Refusing to build with a"
+            echo "::error::throwaway key — that produces artefacts that can never be updated."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "Keystore decoded to $RUNNER_TEMP/release.jks"
+
+      - name: 🚀 Build APK (assembleRelease)
+        working-directory: ./apps/mobile/android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease \
+            -x lintVitalRelease \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalReportRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          ./gradlew --stop || true
+
+      - name: 🔎 Verify the APK certificate
+        working-directory: ./apps/mobile/android/app/build/outputs/apk/release
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools"
+          LATEST=$(ls -1 "$BUILD_TOOLS_DIR" | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/$LATEST/apksigner" verify --print-certs app-release.apk
+          ls -lh app-release.apk
+
+      - name: 📤 Upload Signed APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: SERVIX-Android-APK
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: 🚀 Build AAB (bundleRelease)
+        working-directory: ./apps/mobile/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set. A Play upload must be signed"
+            echo "::error::by your persistent upload key — see the APK signing step for setup."
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+
+          ./gradlew bundleRelease \
+            -x lintVitalRelease \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalReportRelease \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          ./gradlew --stop || true
+
+      - name: 🔎 Verify the AAB is signed
+        working-directory: ./apps/mobile/android/app/build/outputs/bundle/release
+        run: |
+          set -euo pipefail
+          if unzip -l app-release.aab | grep -qiE "META-INF/.*\.(RSA|DSA|EC)$"; then
+            echo "AAB is signed."
+          else
+            echo "::error::app-release.aab is NOT signed — Play will reject it."
+            exit 1
+          fi
+          ls -lh app-release.aab
+
+      - name: 🔎 Verify 16 KB page-size support
+        working-directory: ./apps/mobile
+        run: |
+          bash scripts/check-page-size.sh \
+            android/app/build/outputs/bundle/release/app-release.aab \
+            android/app/build/outputs/apk/release/app-release.apk
+
+      - name: 🧹 Remove the keystore from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release.jks"
+          if [ -x ./apps/mobile/android/gradlew ]; then
+            (cd ./apps/mobile/android && ./gradlew --stop >/dev/null 2>&1) || true
+          fi
+
+      - name: 📤 Upload AAB for Play Console
+        uses: actions/upload-artifact@v6
+        with:
+          name: SERVIX-Android-AAB
+          path: apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30

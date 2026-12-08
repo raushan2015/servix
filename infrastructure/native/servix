@@ -1,0 +1,251 @@
+#!/bin/sh
+# Manage the Servix install on this server.
+set -eu
+
+PREFIX=/opt/servix
+APP=$PREFIX/app
+ETC=/etc/servix
+ENV_FILE=$ETC/servix.env
+DATA=/var/lib/servix
+
+usage() {
+  cat <<TEXT
+Usage: servix <command>
+
+  status                 state of each service and the panel's address
+  start | stop | restart all services
+  logs [service] [-f]    service: web, api, worker, agent, postgres, redis or proxy (default: all)
+  update [--source dir]  install the newest version and restart; says so when this server already has it.
+                         When the new version does not start, the one from before is put back by itself.
+                         (--force: install it again anyway)
+                         (private repository: SERVIX_GITHUB_TOKEN=<token> servix update)
+  url <address>          address people open the panel at, e.g. https://panel.example.com
+  port <number>          port of the web panel
+  https <domain>         serve the panel over HTTPS on this domain with a free certificate
+                         (the domain must point to this server; ports 80 and 443 must reach it)
+  https <domain> --self-signed   HTTPS with a certificate made on this server
+  https off              back to plain http
+  reset-password <email> set a new password for an account that cannot sign in (it asks for it);
+                         --two-factor-off also switches two-factor sign-in off (a lost phone)
+  backup                 copy the panel's database to /var/lib/servix/backups now (an update makes one by itself)
+  restore [file]         put the database back from a copy (the newest when no file is named); it asks first
+  version                installed version
+  uninstall              remove Servix; it asks whether its data goes too
+                         (--purge: data too, --keep: keep the data, --yes: do not ask)
+TEXT
+}
+
+die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+# The look of an update (the logo, icons): the installed version brings it; an older one updates plainly.
+UI=plain
+if [ -f "$APP/infrastructure/native/ui.sh" ]; then . "$APP/infrastructure/native/ui.sh"; ui_init; fi
+services() { echo "servix-postgres servix-redis servix-agent servix-api servix-worker servix-web$([ -z "$(conf HTTPS_DOMAIN)" ] || echo ' servix-proxy')"; }
+conf() { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | tail -n 1; }
+# psql and the other client programs as Servix's superuser, in Servix's own PostgreSQL (servix-postgres).
+pg() { (cd / && su -s /bin/sh servix -c "export PGHOST=$DATA/postgres PGPORT=$(conf POSTGRES_PORT) PGUSER=servix PATH=$(conf POSTGRES_BIN):\$PATH; $1"); }
+set_conf() {
+  tmp=$(mktemp); awk -v k="$1" -v v="$2" 'BEGIN { FS = OFS = "="; done = 0 } $1 == k { print k "=" v; done = 1; next } { print } END { if (!done) print k "=" v }' "$ENV_FILE" > "$tmp"
+  cat "$tmp" > "$ENV_FILE"; rm -f "$tmp"
+}
+if [ -d /run/systemd/system ]; then INIT=systemd; else INIT=openrc; fi
+ctl() { if [ "$INIT" = systemd ]; then systemctl "$1" "$2"; else rc-service "$2" "$1"; fi; }
+active() { if [ "$INIT" = systemd ]; then systemctl is-active --quiet "$1"; else rc-service "$1" status >/dev/null 2>&1; fi; }
+root() { [ "$(id -u)" = 0 ] || die "Run this as root (sudo servix $*)."; }
+installed() { [ -f "$ENV_FILE" ] || die "Servix is not installed on this server."; }
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+case $cmd in
+  status)
+    root status; installed
+    for s in $(services); do if active "$s"; then printf '  %-18s running\n' "$s"; else printf '  %-18s STOPPED\n' "$s"; fi; done
+    echo "  Version: $(conf APP_VERSION)"
+    echo "  Open:    $(conf WEB_URL)"
+    ;;
+  start | restart)
+    root "$cmd"; installed
+    for s in $(services); do ctl "$cmd" "$s"; done
+    ;;
+  stop)
+    root stop; installed
+    for s in servix-proxy servix-web servix-worker servix-api servix-agent servix-redis servix-postgres; do ctl stop "$s" 2>/dev/null || true; done
+    ;;
+  logs)
+    root logs; installed
+    name= follow=
+    for a in "$@"; do case $a in -f | --follow) follow=1 ;; *) name=servix-$a ;; esac; done
+    if [ "$INIT" = systemd ]; then
+      units=; for s in ${name:-$(services)}; do units="$units -u $s"; done
+      # shellcheck disable=SC2086
+      exec journalctl $units -n 200 --no-pager ${follow:+-f}
+    else
+      # shellcheck disable=SC2046
+      exec tail -n 200 ${follow:+-f} $(for s in ${name:-$(services)}; do echo "/var/log/servix/$s.log"; done)
+    fi
+    ;;
+  update)
+    root update; installed
+    src= force=
+    while [ $# -gt 0 ]; do case $1 in --source) src=$2; shift 2 ;; --force) force=1; shift ;; *) die "Unknown option: $1" ;; esac; done
+    kind=source
+    if [ -z "$src" ]; then
+      src=$(sed -n 1p "$PREFIX/.source" 2>/dev/null || true)
+      ref=$(sed -n 2p "$PREFIX/.source" 2>/dev/null || true)
+      # Installed from a ready-made release: line 2 is where it came from.
+      if [ "$src" = bundle ]; then kind=bundle; src=$ref; fi
+    else ref=; fi
+    [ -n "$src" ] || die "Where Servix came from is not recorded; pass --source <dir or git url>."
+    if [ -d "$src" ]; then installer=$src/install.sh; else installer=$APP/install.sh; fi
+    [ -f "$installer" ] || die "$installer is missing."
+    # The installer fetches the new version; with settings already in place it then migrates and restarts.
+    # Run from a copy (the update replaces the folder it lies in), in a folder only root can write to.
+    install -m 700 "$installer" "$PREFIX/install.sh"
+    if [ "$kind" = bundle ]; then
+      # Is there anything newer? Where that cannot be found out, the update goes ahead as before.
+      have=$(conf APP_VERSION)
+      newest=
+      case $src in
+        https://techshan.app/*) newest=$(curl -fsSL -m 20 "${src%/*}/VERSION" 2>/dev/null | head -n 1 || true) ;;
+        https://github.com/*/releases/latest/download/*)
+          repo=$(printf '%s' "$src" | sed -n 's#^https://github.com/\([^/]*/[^/]*\)/releases/.*#\1#p')
+          [ -z "${SERVIX_GITHUB_TOKEN:-}" ] || newest=$(curl -fsSL -m 20 -H "Authorization: Bearer $SERVIX_GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true) ;;
+      esac
+      if [ -n "$newest" ] && [ -n "$have" ]; then
+        if [ "$newest" = "$have" ] && [ -z "$force" ]; then
+          echo "Servix $have is the newest version; this server is up to date. Nothing was changed."
+          echo "  (servix update --force installs it again.)"
+          exit 0
+        fi
+        # Never back to an older one: the database of the newer version is already in place.
+        if [ "$newest" != "$have" ] && [ "$(printf '%s\n%s\n' "$newest" "$have" | sort -V | tail -n 1)" = "$have" ]; then
+          die "This server has $have; the newest version offered is $newest, which is older. Nothing was changed. Try again in a few minutes."
+        fi
+        # Said by the installer, under the logo.
+        [ "$newest" = "$have" ] || { SERVIX_UPDATE_FROM=$have; SERVIX_UPDATE_TO=$newest; export SERVIX_UPDATE_FROM SERVIX_UPDATE_TO; }
+      fi
+      exec sh "$PREFIX/install.sh" --bundle "$src" --yes
+    fi
+    exec sh "$PREFIX/install.sh" --source "$src" ${ref:+--ref "$ref"} --yes
+    ;;
+  url)
+    root url; installed
+    [ $# -eq 1 ] || die "Usage: servix url <address>, e.g. servix url https://panel.example.com"
+    url=${1%/}
+    case $url in http://* | https://*) ;; *) die "The address must start with http:// or https://" ;; esac
+    old=$(conf WEB_URL)
+    origins=$(conf TRUSTED_ORIGINS)
+    case ",$origins," in *",$old,"*) ;; *) origins="$origins${origins:+,}$old" ;; esac
+    set_conf WEB_URL "$url"; set_conf BETTER_AUTH_URL "$url"; set_conf PUBLIC_URL "$url"; set_conf TRUSTED_ORIGINS "$origins"
+    # An address entered in the panel (Settings › General) goes before the one here. This command is the way
+    # back in when that entry was wrong, so it removes it.
+    pg "psql -q -d '$(conf POSTGRES_DB)' -c \"DELETE FROM server_setting WHERE key = 'panel-address'\"" >/dev/null 2>&1 || true
+    for s in servix-api servix-worker; do ctl restart "$s"; done
+    echo "The panel's address is now $url (the old one still works for signing in)."
+    ;;
+  port)
+    root port; installed
+    [ $# -eq 1 ] || die "Usage: servix port <number>"
+    case $1 in '' | *[!0-9]*) die "The port must be a number." ;; esac
+    old=$(conf WEB_PORT)
+    set_conf WEB_PORT "$1"
+    for k in WEB_URL BETTER_AUTH_URL PUBLIC_URL TRUSTED_ORIGINS; do set_conf "$k" "$(conf "$k" | sed "s/:$old\b/:$1/g")"; done
+    sh "$APP/infrastructure/native/setup.sh" services
+    # The HTTPS proxy forwards to the panel's port: write its file again.
+    d=$(conf HTTPS_DOMAIN); [ -z "$d" ] || HTTPS_ARG=$d HTTPS_MODE_ARG=$(conf HTTPS_MODE) sh "$APP/infrastructure/native/setup.sh" https >/dev/null
+    for s in servix-api servix-worker servix-web; do ctl restart "$s"; done
+    echo "The panel now answers on port $1: $(conf WEB_URL)"
+    ;;
+  https)
+    root https; installed
+    [ $# -ge 1 ] || die "Usage: servix https <domain> [--self-signed] | servix https off"
+    mode=letsencrypt; [ "${2:-}" != --self-signed ] || mode=self-signed
+    HTTPS_ARG=$1 HTTPS_MODE_ARG=$mode sh "$APP/infrastructure/native/setup.sh" https
+    ;;
+  reset-password)
+    root reset-password; installed
+    email= off=
+    for a in "$@"; do case $a in --two-factor-off) off=--two-factor-off ;; *) email=$a ;; esac; done
+    [ -n "$email" ] || die "Usage: servix reset-password <email> [--two-factor-off]"
+    # The address goes onto a command line of the service user: nothing but what an email address is made of.
+    printf '%s' "$email" | grep -Eq '^[A-Za-z0-9._%+@-]+$' || die "'$email' is not an email address."
+    [ -f "$APP/apps/api/dist/cli/reset-password.js" ] || die "This version cannot reset passwords yet. Run: sudo servix update"
+    if [ -t 0 ]; then
+      printf 'New password for %s (letters, numbers and a symbol, 8 or more): ' "$email"
+      # stty ignores SIGTTOU, which would stop it in the background of a terminal (sudo-rs; see ui_cols in ui.sh).
+      (trap '' TTOU TTIN; stty -echo) 2>/dev/null || true; read -r pw || pw=; (trap '' TTOU TTIN; stty echo) 2>/dev/null || true; echo
+      printf 'Once more: '
+      (trap '' TTOU TTIN; stty -echo) 2>/dev/null || true; read -r again || again=; (trap '' TTOU TTIN; stty echo) 2>/dev/null || true; echo
+      [ "$pw" = "$again" ] || die "The two passwords differ. Nothing was changed."
+    else
+      # Piped in by a script: one line.
+      read -r pw || pw=
+    fi
+    [ -n "$pw" ] || die "No password given. Nothing was changed."
+    printf '%s\n' "$pw" | su -s /bin/sh servix -c "set -a; . $ENV_FILE; set +a; cd $APP/apps/api && exec $PREFIX/node/bin/node dist/cli/reset-password.js '$email' $off"
+    ;;
+  backup)
+    root backup; installed
+    mkdir -p "$DATA/backups"; chown root:root "$DATA/backups"; chmod 700 "$DATA/backups"
+    file=$DATA/backups/servix-$(date +%Y%m%d-%H%M%S).dump
+    if pg "pg_dump -Fc -d $(conf POSTGRES_DB)" > "$file" && [ -s "$file" ]; then
+      chmod 600 "$file"; echo "The database is copied to $file"
+      # Also archive Automation manifest and immutable script versions when present (excluding raw logs).
+      if [ -f "$DATA/automations/manifest.json" ]; then
+        auto_tar=${file%.dump}-automations.tar.gz
+        tar -czf "$auto_tar" -C "$DATA" automations/manifest.json automations/scripts 2>/dev/null && chmod 600 "$auto_tar" || rm -f "$auto_tar"
+      fi
+      # The newest seven are kept, as with the copy before an update: one is made every day.
+      ls -1t "$DATA/backups"/servix-*.dump 2>/dev/null | tail -n +8 | while read -r old; do rm -f "$old" "${old%.dump}-automations.tar.gz"; done
+    else rm -f "$file"; die "The database could not be copied."; fi
+    ;;
+  restore)
+    root restore; installed
+    file=${1:-$(ls -1t "$DATA/backups"/servix-*.dump 2>/dev/null | head -n 1)}
+    [ -n "$file" ] && [ -f "$file" ] || die "No copy of the database to restore${1:+: $1 is not a file}. Copies are kept in $DATA/backups (servix backup makes one)."
+    db=$(conf POSTGRES_DB)
+    echo "This puts the panel's database back to the copy $file"
+    echo "Everything changed in the panel since then (accounts, settings, chats, the audit log) is lost. Nothing on the server itself is touched."
+    printf 'Type yes to go on: '
+    read -r ok || ok=
+    [ "$ok" = yes ] || die "Nothing was changed."
+    # As it is now, first: a restore that was a mistake can be undone too.
+    before=$DATA/backups/servix-$(date +%Y%m%d-%H%M%S)-before-restore.dump
+    pg "pg_dump -Fc -d $db" > "$before" 2>/dev/null && chmod 600 "$before" || rm -f "$before"
+    for s in servix-web servix-worker servix-api; do ctl stop "$s" 2>/dev/null || true; done
+    # Into a database of its own first, which takes the place of the real one only when the whole copy is in:
+    # a copy that cannot be read leaves the panel's database as it was.
+    code=0
+    pg "psql -q -d postgres -c 'DROP DATABASE IF EXISTS \"${db}_restore\" WITH (FORCE)'" >/dev/null 2>&1 || true
+    pg "createdb -E UTF8 -T template0 ${db}_restore" >/dev/null || code=$?
+    [ "$code" != 0 ] || pg "pg_restore --no-owner --exit-on-error -d ${db}_restore" < "$file" || code=$?
+    if [ "$code" = 0 ]; then
+      pg "psql -q -v ON_ERROR_STOP=1 -d postgres -c 'SET client_min_messages = warning' -c 'DROP DATABASE IF EXISTS \"${db}_before_restore\" WITH (FORCE)' -c 'ALTER DATABASE \"$db\" RENAME TO \"${db}_before_restore\"' -c 'ALTER DATABASE \"${db}_restore\" RENAME TO \"$db\"'" >/dev/null || code=$?
+      [ "$code" != 0 ] || pg "psql -q -d postgres -c \"ALTER DATABASE \\\"$db\\\" SET timezone TO 'UTC'\" -c 'DROP DATABASE IF EXISTS \"${db}_before_restore\" WITH (FORCE)'" >/dev/null 2>&1 || true
+      auto_tar=${file%.dump}-automations.tar.gz
+      if [ "$code" = 0 ] && [ -f "$auto_tar" ]; then
+        tar -xzf "$auto_tar" -C "$DATA" 2>/dev/null || echo "Warning: automation archive could not be extracted."
+      fi
+    else
+      pg "psql -q -d postgres -c 'DROP DATABASE IF EXISTS \"${db}_restore\" WITH (FORCE)'" >/dev/null 2>&1 || true
+    fi
+    for s in servix-api servix-worker servix-web; do ctl start "$s" || true; done
+    [ "$code" = 0 ] || die "The copy could not be restored; the database is as it was."
+    echo "The database is back to the copy. If the copy is from an older version of the panel, run: sudo servix update --force"
+    ;;
+  version)
+    installed; conf APP_VERSION
+    ;;
+  uninstall)
+    root uninstall
+    # One script does it (also offered on its own, for an install that stopped halfway). It asks before it
+    # removes anything, and whether the data goes too.
+    script=$PREFIX/uninstall.sh; [ -f "$script" ] || script=$APP/uninstall.sh
+    [ -f "$script" ] || die "The uninstall script is missing. Run: curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/uninstall.sh | sudo sh"
+    # From a copy: the script deletes the folder it lives in.
+    tmp=$(mktemp); cat "$script" > "$tmp"
+    code=0; sh "$tmp" "$@" || code=$?
+    rm -f "$tmp"; exit "$code"
+    ;;
+  help | -h | --help) usage ;;
+  *) usage; exit 1 ;;
+esac

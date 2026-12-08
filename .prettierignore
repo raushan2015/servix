@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+legacy/
+docs/design/mockups/
+**/generated/
+.next/
+dist/
+**/vendor/

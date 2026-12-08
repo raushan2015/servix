@@ -1,0 +1,15 @@
+# Host agent (dev): Node toolchain + the host tools it uses: SMART, PCI, network,
+# SMBIOS, Docker CLI + Compose (stacks), git (stacks from Git), virsh/qemu-img (VMs).
+# Runs privileged — see compose.dev.yml for exactly what it can reach.
+FROM docker:cli AS dockercli
+FROM docker/compose-bin:latest AS compose
+
+FROM node:24-bookworm-slim
+RUN corepack enable && corepack prepare pnpm@12.6.0 --activate \
+ && apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates smartmontools pciutils iproute2 dmidecode util-linux git libvirt-clients qemu-utils \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=compose /docker-compose /usr/libexec/docker/cli-plugins/docker-compose
+
+WORKDIR /workspace

@@ -1,0 +1,500 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = "js"
+  moduleFormat        = "esm"
+  runtime             = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String         @id @default(uuid(7))
+  name             String
+  email            String         @unique
+  emailVerified    Boolean        @default(false)
+  image            String?
+  phone            String?
+  location         String?
+  timezone         String?
+  language         String?        @default("en")
+  title            String?
+  bio              String?
+  responsibilities String?
+  skills           String[]
+  website          String?
+  linkedin         String?
+  github           String?
+  twoFactorEnabled Boolean        @default(false)
+  lastLoginAt      DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  /// Notification + UI preferences (Profile › Preferences / Notifications).
+  preferences      Json           @default("{}")
+  accounts         Account[]
+  apiKeys          ApiKey[]
+  chats            Chat[]
+  memberships      Member[]
+  notifications    Notification[]
+  passkeys         Passkey[]
+  sessions         Session[]
+  twoFactors       TwoFactor[]
+
+  @@map("user")
+}
+
+model Session {
+  id                   String   @id @default(uuid(7))
+  token                String   @unique
+  expiresAt            DateTime
+  ipAddress            String?
+  userAgent            String?
+  userId               String
+  activeOrganizationId String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(uuid(7))
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @default(uuid(7))
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+/// Better Auth twoFactor plugin: the authenticator-app secret and backup codes of one user
+/// (both encrypted by Better Auth). `verified` turns true once the first code is confirmed.
+model TwoFactor {
+  id                      String    @id @default(uuid(7))
+  userId                  String
+  secret                  String
+  backupCodes             String
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([secret])
+  @@map("two_factor")
+}
+
+/// Better Auth passkey plugin: one WebAuthn credential (security key, phone, Touch ID, Windows
+/// Hello…) that signs its user in without a password. Only the public key is stored.
+model Passkey {
+  id           String    @id @default(uuid(7))
+  name         String?
+  publicKey    String
+  userId       String
+  credentialID String
+  counter      Int
+  deviceType   String
+  backedUp     Boolean
+  transports   String?
+  aaguid       String?
+  createdAt    DateTime? @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([credentialID])
+  @@map("passkey")
+}
+
+model Organization {
+  id            String         @id @default(uuid(7))
+  name          String
+  slug          String         @unique
+  tagline       String?
+  industry      String?
+  size          String?
+  country       String?
+  website       String?
+  phone         String?
+  logo          String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  /// IANA timezone; "today"/"this month" in reports are computed in it.
+  timezone      String         @default("UTC")
+  /// The one organization that owns the server Servix runs on: its people manage the server.
+  /// Synced from HOST_OWNER_ORG at API start; every other organization has no server to manage.
+  hostOwner     Boolean        @default(false)
+  /// One person on their own, or a company. Decides which profile fields and wording the app uses.
+  kind          WorkspaceKind  @default(personal)
+  activities                  Activity[]
+  alerts                      Alert[]
+  auditLogs                   AuditLog[]
+  automationDrafts            AutomationDraft[]
+  automationNotificationRules AutomationNotificationRule[]
+  automationSecrets           AutomationSecret[]
+  chats                       Chat[]
+  members                     Member[]
+  notifications               Notification[]
+  services                    Service[]
+  settings                    Setting[]
+  systemEvents                SystemEvent[]
+
+  @@map("organization")
+}
+
+model Member {
+  id             String       @id @default(uuid(7))
+  organizationId String
+  userId         String
+  role           MemberRole   @default(viewer)
+  /// Parts of My Server an operator or a viewer may open (docker, vms, files, storage, smb, settings). Administrators open all of it.
+  areas          String[]     @default([])
+  title          String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@map("member")
+}
+
+model Activity {
+  id             String       @id @default(uuid(7))
+  organizationId String
+  actorType      ActorType
+  actorId        String?
+  actorName      String
+  verb           String
+  targetType     String?
+  targetId       String?
+  message        String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("activity")
+}
+
+model Service {
+  id             String        @id @default(uuid(7))
+  organizationId String
+  name           String
+  type           String
+  version        String?
+  status         ServiceStatus @default(online)
+  endpoint       String?
+  cpuPct         Float?
+  memoryMb       Float?
+  /// Rolling 30-day availability, 0–100. Averaged into "System Health".
+  uptimePct      Float?
+  startedAt      DateTime?
+  lastSeenAt     DateTime?
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
+  @@map("service")
+}
+
+model Alert {
+  id             String        @id @default(uuid(7))
+  organizationId String
+  severity       AlertSeverity
+  title          String
+  resolvedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, resolvedAt])
+  @@map("alert")
+}
+
+/// Operational timeline (Systems › Recent System Activity): deploys, backups,
+/// workflow starts, health checks, alerts. Written by the platform, not users.
+model SystemEvent {
+  id             String       @id @default(uuid(7))
+  organizationId String
+  /// deploy | backup | workflow | alert | agent | health
+  kind           String
+  title          String
+  detail         String?
+  severity       String       @default("info")
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("system_event")
+}
+
+model Setting {
+  organizationId String
+  key            String
+  value          Json
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, key])
+  @@map("setting")
+}
+
+/// Settings of the whole install (not of one organization): outgoing email, sign-in providers, the panel's
+/// address. Entered in the panel by the organization that owns the server; secrets inside `value` are sealed.
+model ServerSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("server_setting")
+}
+
+/// A file that waits to leave with one email (the attachments of a feedback message): the API puts it here,
+/// the worker reads it when it sends the email, and the API removes it once the email is out or has failed.
+model EmailAttachment {
+  id          String   @id @default(uuid(7))
+  /// The email it belongs to: every file of one email carries the same value.
+  batch       String
+  filename    String
+  contentType String
+  content     Bytes
+  createdAt   DateTime @default(now())
+
+  @@index([batch])
+  @@map("email_attachment")
+}
+
+model AuditLog {
+  id             String       @id @default(uuid(7))
+  organizationId String
+  actorUserId    String?
+  action         String
+  targetType     String?
+  targetId       String?
+  metadata       Json?
+  ipAddress      String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("audit_log")
+}
+
+/// The bell in the top bar (and, per the user's preferences, an email).
+model Notification {
+  id             String        @id @default(uuid(7))
+  userId         String
+  title          String
+  body           String?
+  link           String?
+  readAt         DateTime?
+  createdAt      DateTime      @default(now())
+  emailedAt      DateTime?
+  /// system_alert · security · general
+  kind           String        @default("general")
+  organizationId String?
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notification")
+}
+
+model ApiKey {
+  id         String    @id @default(uuid(7))
+  userId     String
+  name       String
+  prefix     String
+  hash       String    @unique
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+  /// read: looks only — GET requests, and nothing an administrator's permission guards. full: everything its owner may do.
+  scope      String    @default("read")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("api_key")
+}
+
+/// owner: the main administrator (the first account). admin: an administrator the owner added — everything.
+/// operator: looks, and starts and stops containers and virtual machines. viewer: looks only.
+enum MemberRole {
+  owner
+  admin
+  operator
+  viewer
+}
+
+/// A personal subscription connection (docs/AI-CONNECTIONS-PLAN.md §4).
+/// docs/AI-CONNECTIONS-PLAN.md §7 — one execution of an agent on a task.
+enum WorkspaceKind {
+  personal
+  company
+}
+
+enum ActorType {
+  user
+  system
+}
+
+enum ServiceStatus {
+  online
+  warning
+  offline
+}
+
+enum AlertSeverity {
+  critical
+  warning
+  info
+}
+
+/// AI Chat: a conversation of one person with the AI agent that looks after the server for them.
+model Chat {
+  id             String        @id @default(uuid(7))
+  organizationId String
+  userId         String
+  title          String
+  /// web: held on the AI Chat page · telegram: the person's messages to their Telegram bot (shown on the page too).
+  channel        String        @default("web")
+  /// The agent CLI that answers ("claude-code") and its model; null = the first one the server is signed in to, and its own default.
+  tool           String?
+  model          String?
+  lastMessageAt  DateTime      @default(now())
+  archivedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages       ChatMessage[]
+
+  @@index([organizationId, userId, lastMessageAt])
+  @@map("chat")
+}
+
+model ChatMessage {
+  id          String   @id @default(uuid(7))
+  chatId      String
+  /// user · assistant
+  role        String
+  content     String   @default("")
+  /// pending (being written) · done · failed
+  status      String   @default("done")
+  /// Assistant messages: "tool/model" that wrote it (the chat's model can change between turns).
+  model       String?
+  /// Assistant messages: the commands of this answer, in order — ChatStep[] of @servix/types.
+  steps       Json     @default("[]")
+  /// Assistant messages: live and completed agent tool actions — ChatActivity[] of @servix/types.
+  activities  Json     @default("[]")
+  /// User uploads and assistant modified/created deliverables — ChatAttachment[] of @servix/types.
+  attachments Json     @default("[]")
+  createdAt   DateTime @default(now())
+  chat        Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([chatId, createdAt])
+  @@map("chat_message")
+}
+
+/// Settings › Automation: unpublished draft for a server script automation.
+/// Editing a draft never alters the active published script executed on the host.
+model AutomationDraft {
+  id             String       @id @default(uuid(7))
+  organizationId String
+  automationId   String
+  name           String
+  description    String       @default("")
+  category       String       @default("custom")
+  tags           String[]     @default([])
+  language       String       @default("bash")
+  source         String
+  trigger        Json
+  policy         Json
+  note           String       @default("")
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, automationId])
+  @@index([organizationId, updatedAt(sort: Desc)])
+  @@map("automation_draft")
+}
+
+/// Settings › Automation: metadata & scope for a secret bound to server scripts.
+/// Secret values are sealed in root-only storage on the host so offline cron runs work without the API.
+model AutomationSecret {
+  id             String       @id @default(uuid(7))
+  organizationId String
+  name           String
+  description    String       @default("")
+  /// global | automation
+  scope          String       @default("global")
+  automationId   String?
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
+  @@index([organizationId, automationId])
+  @@map("automation_secret")
+}
+
+/// Settings › Automation: per-automation alert rules and delivery state.
+model AutomationNotificationRule {
+  id                  String       @id @default(uuid(7))
+  organizationId      String
+  automationId        String
+  enabled             Boolean      @default(true)
+  onFailure           Boolean      @default(true)
+  onTimeout           Boolean      @default(true)
+  onSuccess           Boolean      @default(false)
+  onRecovery          Boolean      @default(true)
+  consecutiveFailures Int          @default(1)
+  cooldownMin         Int          @default(15)
+  quietHoursStart     String?
+  quietHoursEnd       String?
+  channels            String[]     @default(["in_app"])
+  failureStreak       Int          @default(0)
+  lastNotifiedAt      DateTime?
+  lastStatus          String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, automationId])
+  @@map("automation_notification_rule")
+}
+
+/// Cursor tracking the last host-agent automation completion event processed by the API.
+model AutomationEventCursor {
+  id        String   @id
+  lastSeq   Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("automation_event_cursor")
+}

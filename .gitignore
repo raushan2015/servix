@@ -1,0 +1,87 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+dist-test/
+build/
+.next/
+.expo/
+out/
+.turbo/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+.prebuilt
+dist-release/
+
+# generated
+packages/database/src/generated/
+
+# env / secrets / keys / credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.cer
+*.crt
+*.der
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*credentials*.json
+*.secrets.*
+secrets/
+.secrets/
+
+# mobile native builds & store artifacts
+apps/mobile/android/
+apps/mobile/ios/
+*.apk
+*.aab
+*.ipa
+
+# local databases / backups / scratch
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.pgdump
+*.bak
+*.orig
+
+# logs / os
+*.log
+.DS_Store
+
+# local agent skill installs (restorable from skills-lock.json)
+.agents/
+
+# maintainer-only local scripts (kept local, not pushed to public repo)
+lang-sync.sh
+push.sh
+build.sh
+scripts/i18n/
+
+# editor swap files
+*.swp
+
+# Crash dumps (the dev server left a 5.8 GB one in apps/web)
+core.[0-9]*
+
+# newer skill libraries taken with Update on the dev stack (Knowledge › Skills)
+.skills-updates/
+
+# Compiled copies beside the sources (a tsc that lost its config writes them there); builds go to dist/.
+apps/*/src/**/*.js
+apps/*/test/**/*.js
+packages/*/src/**/*.js
+packages/*/test/**/*.js

@@ -1,0 +1,82 @@
+/**
+ * Domain events (docs/BACKEND-ARCHITECTURE.md §9).
+ * Emitted by API services after commit; consumed by activity/audit writers,
+ * the cache invalidator, and published on Redis for apps/realtime.
+ */
+
+export interface Actor {
+  type: 'user' | 'system';
+  id: string | null;
+  name: string;
+}
+
+interface Base {
+  orgId: string;
+  actor: Actor;
+}
+
+export interface DomainEvents {
+  'user.signed_in': Base & { userId: string; ipAddress: string | null };
+  /** A wrong password at sign-in. `userId`: whose account, null when nobody has this address. `locked`: it was the try that closes the account for ten minutes. */
+  'user.sign_in_failed': Base & { email: string; userId: string | null; ipAddress: string | null; locked: boolean };
+  'user.profile_updated': Base & { userId: string; changes: string[] };
+  'user.avatar_changed': Base & { userId: string; removed: boolean };
+  'user.data_exported': Base & { userId: string };
+  'api_key.created': Base & { userId: string; keyId: string; name: string };
+  'api_key.revoked': Base & { userId: string; keyId: string; name: string };
+  'organization.updated': Base & { changes: string[] };
+  'settings.updated': Base & { section: string; changes: string[] };
+  'cache.cleared': Base;
+  'backup.exported': Base & { records: number };
+  'server.metrics_refreshed': Base & { hostname: string };
+  /** Any change made on the host through My Server (container, image, file, command…). */
+  'server.action': Base & { action: string; target: string; detail?: string };
+  /** A change on the server that was asked for and did not happen: what it would have been, and why not. Kept in the audit log. */
+  'server.action_failed': Base & { action: string; target: string; detail: string; error: string };
+  'security.step_up': Base & { userId: string };
+  'security.step_up_failed': Base & { userId: string };
+  'security.two_factor_enabled': Base & { userId: string };
+  'security.two_factor_disabled': Base & { userId: string };
+  'security.passkey_added': Base & { userId: string; name: string | null };
+  'security.passkey_removed': Base & { userId: string; name: string | null };
+  /** A new open alert (Systems monitor). */
+  'system.alert_raised': Base & { alertId: string; title: string; severity: string };
+  'organization.created': Base & { name: string };
+  /** Settings › Users & Roles: the administrator added a person, changed what they may do, set their password again, removed them. */
+  'member.added': Base & { userId: string; name: string; email: string; role: string; areas: string[] };
+  'member.updated': Base & { userId: string; name: string; role: string; areas: string[] };
+  'member.password_reset': Base & { userId: string; name: string };
+  'member.removed': Base & { userId: string; name: string; email: string };
+  /** AI agents on the server (the vendors' CLIs): installed, updated, removed, signed out, opened in a terminal. */
+  'ai_agent.install_started': Base & { tools: string[]; update: boolean };
+  'ai_agent.removed': Base & { tool: string; name: string };
+  'ai_agent.signed_out': Base & { tool: string; name: string };
+  'ai_agent.terminal_opened': Base & { mode: 'login' | 'tool' | 'shell' | 'tmux'; tool: string | null };
+  /** The end of that terminal: how long it was open and how much was typed into it. What was typed is not kept — passwords are typed into a terminal. */
+  'ai_agent.terminal_closed': Base & { mode: 'login' | 'tool' | 'shell' | 'tmux'; tool: string | null; seconds: number; typedBytes: number };
+  /** Skills library: what is on the server for every AI agent, whether scripts come with it, a source updated. */
+  'skills.updated': Base & { scope: 'installed' | 'scripts' | 'library'; /** scope library: the source that was updated, and to which commit. */ source?: string; commit?: string; count?: number; allowScripts?: boolean };
+  /** AI Chat: a command the assistant ran on the server for the person, one the person refused, and the rule for asking first. */
+  'chat.command_ran': Base & { chatId: string; command: string; risk: string; exitCode: number; approved: boolean; channel: string };
+  'chat.command_denied': Base & { chatId: string; command: string; risk: string; channel: string };
+  'chat.policy_changed': Base & { policy: string };
+  /** Settings › Automation: script drafts, immutable publishes, executions, stops, and secrets. */
+  'automation.draft_saved': Base & { automationId: string; name: string; privileged: boolean };
+  'automation.published': Base & { automationId: string; name: string; versionId: string; version: number; privileged: boolean; enabled: boolean };
+  'automation.toggled': Base & { automationId: string; name: string; enabled: boolean };
+  'automation.run_requested': Base & { automationId: string; runId: string; versionId: string | null; privileged: boolean };
+  'automation.run_stopped': Base & { automationId: string; runId: string };
+  'automation.deleted': Base & { automationId: string; name: string };
+  'automation.imported': Base & { count: number };
+  'automation_secret.created': Base & { secretId: string; name: string; scope: string };
+  'automation_secret.updated': Base & { secretId: string; name: string };
+  'automation_secret.deleted': Base & { secretId: string; name: string };
+}
+
+export type EventName = keyof DomainEvents;
+export type EventPayload<K extends EventName> = DomainEvents[K];
+
+export * from './jobs.js';
+export * from './messages/notice.js';
+export * from './messages/email-template.js';
+export * from './messages/telegram-format.js';

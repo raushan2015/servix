@@ -1,0 +1,57 @@
+name: CI
+
+# No pull_request trigger: this runs on a self-hosted runner (the dev server), and on a public
+# repository a pull request from anyone's fork would run their code there.
+# `main` is checked by the release workflow, which calls this one first and publishes nothing unless it passes
+# (auto-tag.yml); a push to `dev` runs it by itself.
+on:
+  push:
+    branches: [dev]
+  workflow_call:
+    secrets:
+      TEST_DATABASE_URL:
+        required: true
+
+# The checks read the repository and nothing else. Actions are pinned to the commit they were reviewed at.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Self-hosted runner on the dev server (GitHub-hosted minutes unavailable).
+    runs-on: [self-hosted, ai-office]
+    env:
+      # Build-time only placeholders; no database is contacted during build.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      BETTER_AUTH_SECRET: ci-placeholder-secret-at-least-32-chars
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - name: Unit tests (CLI parsers, project rules, skills, runtime installer, phone app)
+        run: pnpm --filter @servix/ai --filter @servix/skills --filter @servix/host-agent --filter @servix/mobile test
+      - name: The phone app's API types match the API's OpenAPI document
+        run: pnpm --filter @servix/api-client generate && git diff --exit-code packages/api-client/src/schema.d.ts
+      # Real API + throwaway Postgres database (created/dropped by the test setup) in the runner machine's own
+      # test cluster (127.0.0.1:5441, role "ci"), and a Redis started for this run only: nothing of the
+      # development stack or of a production install on the same machine is used.
+      - name: Integration tests
+        run: |
+          if ! redis-cli -p 6391 ping >/dev/null 2>&1; then
+            redis-server --port 6391 --bind 127.0.0.1 --save '' --appendonly no --daemonize yes --dir "$RUNNER_TEMP" --logfile "$RUNNER_TEMP/redis-ci.log"
+            trap 'redis-cli -p 6391 shutdown nosave >/dev/null 2>&1 || true' EXIT
+          fi
+          pnpm --filter @servix/api test:integration
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_REDIS_URL: redis://127.0.0.1:6391/15

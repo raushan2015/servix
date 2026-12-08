@@ -1,0 +1,25 @@
+{
+  "name": "@servix/events",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Realtime/domain event names and payload schemas (agent.status_changed, task.moved, activity.created, …).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@servix/config": "workspace:*",
+    "@types/node": "24.13.6",
+    "typescript": "6.0.3"
+  }
+}

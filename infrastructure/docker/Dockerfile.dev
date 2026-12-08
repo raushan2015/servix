@@ -1,0 +1,11 @@
+# Development image: toolchain only. The repository is bind-mounted at /workspace,
+# so edits on the host are picked up live (Next.js HMR, tsc --watch, node --watch).
+FROM node:24-bookworm-slim
+
+RUN corepack enable && corepack prepare pnpm@12.6.0 --activate \
+ && apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl python3 build-essential \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    TURBO_TELEMETRY_DISABLED=1
+WORKDIR /workspace

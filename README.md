@@ -1,0 +1,180 @@
+<p align="center">
+  <img src="apps/web/public/images/brand/app-icon-512.png" alt="SERVIX by TECHSHAN" width="96" height="96" />
+</p>
+
+<h1 align="center">SERVIX by TECHSHAN</h1>
+
+<p align="center">
+  Self-hosted Linux server management panel &amp; mobile app with a built-in AI server assistant.<br />
+  Manage containers, virtual machines, storage, files, networking, security, and system services from your browser, phone, or Telegram — your data stays on your own machine.
+</p>
+
+<p align="center">
+  <strong><a href="https://techshan.app">techshan.app</a></strong> · Free &amp; Open Source (Apache-2.0) · Self-Hosted
+</p>
+
+---
+
+## What It Does
+
+### Server Management (Web & Mobile)
+
+Almost everything you would otherwise do over SSH, backed by live host telemetry and direct system controls.
+
+| Area | Capabilities |
+|---|---|
+| **Dashboard & Live Metrics** | Real-time CPU, memory, load, temperatures, fans, storage health, network throughput, service status, and recent server activity on one screen. |
+| **Docker** | Manage containers, Compose stacks, images, volumes, networks, and registries. Attach GPUs (Intel, AMD, NVIDIA), host devices, and privileges; view live logs and open an interactive container shell. |
+| **Virtual Machines (KVM)** | Create and manage KVM/libvirt virtual machines with an in-browser noVNC console, snapshots, virtual disks, and networks. Unattended installs for Ubuntu, Debian, Fedora, Rocky Linux 9, openSUSE Leap 15.6, and Alpine come up ready to sign in. |
+| **Files & SMB Shares** | Browse, search, upload, download, and edit files (CodeMirror editor, versioned deletes, chmod/chown/symlink, archive/extract), create expiring & revocable public download links, and manage Samba (SMB/CIFS) shares, users, and active client connections. |
+| **Storage & Disks** | Inspect drives, SMART health & self-tests, partitions, mounts, pools, LUKS encryption, swap, benchmarks, NAS/network mounts, and NFS exports. |
+| **Terminal** | Interactive root shell (`node-pty` / xterm.js on web, mobile-friendly shortcut bar, command history, snippets, and Tab completion). |
+| **Automation** | Reusable scripts, cron schedules, and live execution history. |
+| **Server Settings (23 sections)** | System, Network (interfaces, routes, DNS, Tailscale, WireGuard, Wi-Fi), Security (UFW firewall, Fail2ban, AppArmor/SELinux), Remote Access (SSH/SFTP keys & sessions), Services (`systemd`), Processes, Packages & Updates, Scheduled Jobs, Logs, Monitoring & Alerts (rules & channels), Diagnostics, Backup & Recovery, Boot & Kernel (GRUB), Certificates (TLS), Configuration Files, DNS & Host Resolution, Time Synchronization (NTP), UPS, Users & Groups, Server Tools, and Advanced (`sysctl`, THP, page cache). |
+
+### AI on Your Server
+
+Runs directly on your machine using the AI agent subscriptions you already pay for.
+
+- **AI Chat:** Describe what you want in plain language (*"stop all running containers"*, *"why is the disk full?"*, *"check failing services"*) and the assistant executes commands through a single guarded `run_command` tool and reports back. Every command and exit code is shown; commands that modify the server wait for your approval unless Sandbox Mode is enabled.
+- **Telegram Bot:** Connect your own Telegram bot to inspect and manage your server right from chat.
+- **AI Agents:** One-click install, update, version check, and sign-in for **Claude Code**, **Codex**, **Antigravity**, **Gemini CLI**, **Copilot CLI**, **Pi**, and **Hermes Agent**. Signed-in agents automatically power AI Chat. **Orca** is also installable as its own service for running agents side by side from desktop or phone.
+- **Skills:** Curated skills library installed on the server and shared across all your AI agents.
+
+### Mobile App (iOS, Android & Mobile Web)
+
+`apps/mobile` is a full Expo (SDK 58 / React Native) companion app built for managing one or more Servix servers from anywhere:
+
+- Connects directly to any Servix panel URL (LAN, Tailscale, WireGuard, or HTTPS domain) with isolated per-server credentials stored in SecureStore/Keychain.
+- Full feature parity across Dashboard, Terminal, File Manager, Storage, Docker, Virtual Machines, SMB Shares, Automation, AI Chat, AI Agents, Skills, Notifications, Panel Settings, and all Server Settings pages.
+- Biometric / device passcode App Lock, offline query caching, and push/in-app notifications.
+
+### Security, Accounts & Localization
+
+- **Authentication:** Email/password, TOTP two-factor authentication, Passkeys (WebAuthn), and optional SSO (Google, Microsoft, GitHub) via Better Auth.
+- **Step-Up Verification:** High-risk and destructive operations require password confirmation, valid for a **3-hour** grace window per session.
+- **Roles & Audit Trail:** Owner/Administrator (full control), Operator (view + container/VM actions), and Viewer (read-only), with per-area access controls and panel audit logs.
+- **11 Languages:** English, Arabic, Burmese, Chinese, Hindi, Japanese, Korean, Nepali, Russian, Sinhala, and Vietnamese.
+
+---
+
+## Install on a Linux Server
+
+One command as `root`. Non-interactive, takes a few minutes, and prints your panel URL:
+
+```bash
+curl -fsSL https://techshan.app/install.sh | sudo sh
+```
+
+**Requirements:** 64-bit x86_64 (Intel/AMD) Linux server with `systemd` or OpenRC, glibc 2.34+ (Ubuntu 22.04+, Debian 12+, Fedora, Rocky Linux 9, Arch, openSUSE Leap 15.6), and root access. ARM and Alpine host installs are not supported yet.
+
+**What the installer sets up:**
+- Application files in `/opt/servix`, configuration in `/etc/servix/servix.env`, data and backups in `/var/lib/servix`.
+- Dedicated PostgreSQL and Redis instances (installed from your distro's packages if missing; any existing PostgreSQL server is left untouched).
+- Six system services (`servix-postgres`, `servix-redis`, `servix-agent`, `servix-api`, `servix-worker`, `servix-web`, plus `servix-proxy` when HTTPS is enabled) with the web panel listening on port `3210` — no Docker required to run Servix.
+
+### First Steps
+
+1. Open the URL printed by the installer (for example `http://your-server:3210`).
+2. Create the initial owner account.
+3. Add team members under **Settings › Users & Roles** (Administrator, Operator, or Viewer with per-area permissions).
+4. Open **My Server › Settings › Server Tools** to install or enable optional host integrations (Docker, KVM/libvirt, Samba, SMART tools, etc.).
+
+---
+
+## Managing an Installation (`servix` CLI)
+
+```bash
+servix status                          # service health, installed version, and panel URL
+sudo servix start | stop | restart     # control all Servix services
+sudo servix logs [service] [-f]        # tail logs (web, api, worker, agent, postgres, redis, proxy)
+sudo servix update [--force]           # update to the latest release (rolls back automatically if startup fails)
+sudo servix url <address>              # set the public panel URL (e.g. https://panel.example.com)
+sudo servix port <number>              # change the panel HTTP port
+sudo servix https <domain>             # enable automatic HTTPS with a free certificate (or --self-signed / off)
+sudo servix reset-password <email>     # reset a user's password (add --two-factor-off if 2FA device is lost)
+sudo servix backup                     # snapshot the panel database to /var/lib/servix/backups
+sudo servix restore [file]             # restore the database from a backup copy
+servix version                         # print installed version
+sudo servix uninstall                  # remove Servix (--keep / --purge / --yes)
+```
+
+Uninstalling removes Servix services and installer-added packages while asking separately whether to keep or purge Servix's own data. Your containers, virtual machines, SMB shares, and server files are never touched.
+
+---
+
+## Architecture & Monorepo Layout
+
+Servix is a TypeScript monorepo managed with **pnpm** and **Turborepo** (Node.js 24+).
+
+```text
+servix/
+├── apps/
+│   ├── web/            # Next.js 16 + React 19 + Tailwind CSS 4 web panel (port 3210)
+│   ├── api/            # NestJS 12 REST API (/api/v1), Better Auth (/api/auth), WebSockets & OpenAPI (port 3221)
+│   ├── host-agent/     # Privileged host daemon over a local Unix socket (hardware, OS, PTY, Docker, KVM, storage)
+│   ├── worker/         # BullMQ background jobs (email notifications, scheduled retention & maintenance)
+│   └── mobile/         # Expo SDK 58 / React Native 0.88 mobile & mobile-web app (iOS, Android, Web)
+├── packages/
+│   ├── ai/             # AI CLI agent definitions, provider metadata, and chat runtime helpers
+│   ├── api-client/     # OpenAPI-generated TypeScript API client shared with mobile
+│   ├── auth/           # Shared Better Auth configuration & session helpers
+│   ├── config/         # Shared TypeScript & lint configs
+│   ├── database/       # Prisma schema, migrations, and PostgreSQL client
+│   ├── events/         # Typed internal domain event definitions
+│   ├── permissions/    # RBAC role & per-area permission matrices
+│   ├── skills/         # Bundled & installable AI agent skills catalog
+│   ├── types/          # Shared domain DTOs and interfaces across all apps
+│   ├── ui/             # Shared web UI components & brand mark
+│   └── validation/     # Shared Zod request/form schemas
+└── infrastructure/
+    ├── docker/         # Local development Docker Compose stack
+    └── native/         # Production Linux installer, systemd/OpenRC setup, and `servix` CLI
+```
+
+---
+
+## Local Development
+
+**Prerequisites:** Node.js `>=24`, `pnpm@12.6.0`, and Docker (for the local Postgres/Redis/dev stack).
+
+```bash
+# Install workspace dependencies
+pnpm install
+
+# Start the full local dev stack with live reload (Web :3210, API :3221)
+pnpm dev:up
+pnpm dev:logs          # follow container logs
+pnpm dev:down          # stop containers
+
+# Database helpers
+pnpm db:generate       # regenerate Prisma client
+pnpm db:migrate        # run Prisma migrations
+pnpm db:seed           # seed local development data
+
+# Mobile app (Expo / React Native)
+pnpm --filter @servix/mobile start       # Metro dev server
+pnpm --filter @servix/mobile test        # Jest unit & component tests
+
+# Quality checks
+pnpm typecheck         # TypeScript checks across all workspaces (incl. API OpenAPI check)
+pnpm lint              # oxlint across the monorepo
+pnpm test              # run test suites
+```
+
+---
+
+## License & Privacy
+
+Servix is free and open-source software licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
+
+- Every feature is unlocked with no trial limits, license keys, or subscriptions.
+- **Privacy:** Your server data, files, credentials, account names, and AI conversations stay on your own server. The panel only checks release version metadata when checking for Servix updates.
+
+---
+
+## Support
+
+[support@techshan.app](mailto:support@techshan.app) · [Terms](https://techshan.app/terms) · [Privacy](https://techshan.app/privacy)
+
+© 2026 Raushan Kumar Chaudhary (TECHSHAN). Licensed under the Apache License 2.0.

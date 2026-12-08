@@ -1,0 +1,31 @@
+{
+  "name": "@servix/host-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Privileged, read-only host daemon for My Server: hardware, OS, sensors, disks, network, Docker. Serves JSON on a Unix socket to the API only.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput & node --watch-path=dist dist/main.js",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@servix/config": "workspace:*",
+    "@servix/types": "workspace:*",
+    "@types/node": "24.13.6",
+    "@types/ws": "^8.18.1",
+    "typescript": "6.0.3",
+    "vitest": "5.0.1"
+  },
+  "dependencies": {
+    "@servix/ai": "workspace:*",
+    "@servix/events": "workspace:*",
+    "@servix/skills": "workspace:*",
+    "@servix/validation": "workspace:*",
+    "node-pty": "^1.1.0",
+    "ws": "^8.21.3",
+    "yaml": "^2.9.1"
+  }
+}
