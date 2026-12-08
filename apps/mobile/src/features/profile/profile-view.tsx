@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { ExternalLink, Globe, LogOut, Shield, UserCheck } from 'lucide-react-native';
+import { Coffee, ExternalLink, Globe, LogOut, Shield, UserCheck } from 'lucide-react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import { ConfirmSheet } from '@/components/confirm-sheet';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { signOutServer } from '@/lib/auth';
 import { clearServerQueries } from '@/lib/query-cache';
+import { openBuyMeACoffee } from '@/lib/external-links';
 import { LANGUAGES, LANGUAGE_CODES, t, useLanguage } from '@/lib/i18n';
 import { colors, radii, spacing } from '@/lib/theme';
 
@@ -121,7 +122,15 @@ export function ProfileView() {
             subtitle={t('Review and revoke active sessions in the web panel')}
             leading={<Shield size={18} color={colors.green} />}
             trailing={<ExternalLink size={15} color={colors.muted} />}
+            borderBottom
             onPress={() => void handleOpenSessions()}
+          />
+          <ListRow
+            title={t('Buy Me a Coffee')}
+            subtitle={t('Support Servix development')}
+            leading={<Coffee size={18} color={colors.amber} />}
+            trailing={<ExternalLink size={15} color={colors.muted} />}
+            onPress={() => void openBuyMeACoffee()}
           />
         </Card>
       </Section>

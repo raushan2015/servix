@@ -5,6 +5,7 @@ import {
   Bot,
   Box,
   CalendarClock,
+  Coffee,
   Cpu,
   ExternalLink,
   FolderOpen,
@@ -26,6 +27,7 @@ import { ListRow } from '@/components/list-row';
 import { Section } from '@/components/section';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
+import { openBuyMeACoffee } from '@/lib/external-links';
 import { t } from '@/lib/i18n';
 import { colors, spacing } from '@/lib/theme';
 
@@ -160,7 +162,15 @@ export function MoreView() {
               title={t('Switch server')}
               subtitle={server.address}
               leading={<Server size={16} color={colors.muted} />}
+              borderBottom
               onPress={() => router.push('/?list=1' as never)}
+            />
+            <ListRow
+              title={t('Buy Me a Coffee')}
+              subtitle={t('Support Servix development')}
+              leading={<Coffee size={16} color={colors.amber} />}
+              trailing={<ExternalLink size={14} color={colors.muted} />}
+              onPress={() => void openBuyMeACoffee()}
             />
           </Card>
         </Section>

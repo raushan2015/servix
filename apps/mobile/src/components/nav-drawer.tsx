@@ -14,6 +14,7 @@ import {
   Bot,
   CalendarClock,
   ChevronDown,
+  Coffee,
   Folder,
   HardDrive,
   Home,
@@ -32,6 +33,7 @@ import { useRouter } from 'expo-router';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
 import { getServers, type SavedServer } from '@/lib/servers';
+import { openBuyMeACoffee } from '@/lib/external-links';
 import { t } from '@/lib/i18n';
 import { colors, radii, spacing } from '@/lib/theme';
 import { Logo } from './logo';
@@ -55,7 +57,8 @@ export type NavRouteKey =
   | 'settings'
   | 'panel-settings'
   | 'profile'
-  | 'app-settings';
+  | 'app-settings'
+  | 'buy-me-a-coffee';
 
 export interface NavDrawerProps {
   visible: boolean;
@@ -206,7 +209,8 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
     key: NavRouteKey;
     label: string;
     icon: React.ReactNode;
-    path: string;
+    path?: string;
+    onPress?: () => void;
   }[] = [
     {
       key: 'settings',
@@ -233,6 +237,15 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
         <Smartphone size={18} color={activeKey === 'app-settings' ? colors.white : colors.ink2} />
       ),
       path: `/${serverId}/app-settings`,
+    },
+    {
+      key: 'buy-me-a-coffee',
+      label: t('Buy Me a Coffee'),
+      icon: <Coffee size={18} color={colors.amber} />,
+      onPress: () => {
+        onClose();
+        void openBuyMeACoffee();
+      },
     },
   ];
 
@@ -370,7 +383,7 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
                 <Pressable
                   key={item.key}
                   accessibilityRole="button"
-                  onPress={() => navigateTo(item.path)}
+                  onPress={() => (item.onPress ? item.onPress() : navigateTo(item.path!))}
                   style={[styles.navItem, isActive && styles.navItemActive]}
                 >
                   {item.icon}

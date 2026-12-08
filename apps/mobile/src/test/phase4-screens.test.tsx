@@ -505,6 +505,7 @@ describe('Phase 4 release 1.0 screens', () => {
     await render(<MoreView />, { wrapper: Wrapper });
     expect(screen.getByText('Docker Containers')).toBeTruthy();
     expect(screen.getByText('System Services')).toBeTruthy();
+    expect(screen.getByText('Buy Me a Coffee')).toBeTruthy();
   });
 
   it('renders ProfileView with name, language, sessions, and sign out', async () => {
@@ -512,6 +513,7 @@ describe('Phase 4 release 1.0 screens', () => {
     await render(<ProfileView />, { wrapper: Wrapper });
     expect(screen.getByText('Personal Details')).toBeTruthy();
     expect(screen.getByText('Sessions')).toBeTruthy();
+    expect(screen.getByText('Buy Me a Coffee')).toBeTruthy();
     expect(screen.getByText('Sign out')).toBeTruthy();
   });
 

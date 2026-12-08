@@ -1,15 +1,15 @@
 'use client';
 
 import {
-  ChevronRight,
   CircleArrowUp,
+  Coffee,
   Crown,
+  ExternalLink,
   Globe,
   Keyboard,
   LogOut,
   MessageSquareText,
   Palette,
-  Repeat2,
   Settings,
   User,
   type LucideIcon,
@@ -26,6 +26,8 @@ import { roleLabel } from '@/lib/format';
 import { Avatar } from './avatar';
 import type { ShellUser } from './types';
 import { LANGUAGES, chosenLanguage, t, tk } from '@/lib/i18n';
+
+const BUY_ME_A_COFFEE_URL = 'https://www.buymeacoffee.com/raushan2015';
 
 const SHORTCUTS: [string, string][] = [
   [tk('Esc'), tk('Close the open dialog or menu; cancel an inline edit')],
@@ -75,9 +77,15 @@ export function ProfileMenu({ user, settings, children }: { user: ShellUser; /**
     );
     const cls = 'flex h-[2.1rem] items-center gap-[0.9rem] rounded-[0.35rem] px-[0.9rem] text-[0.85rem] text-ink hover:bg-white/5';
     return href ? (
-      <Link href={href} className={cls} onClick={() => setOpen(false)} role="menuitem">
-        {body}
-      </Link>
+      href.startsWith('http') ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" className={cls} onClick={() => setOpen(false)} role="menuitem">
+          {body}
+        </a>
+      ) : (
+        <Link href={href} className={cls} onClick={() => setOpen(false)} role="menuitem">
+          {body}
+        </Link>
+      )
     ) : (
       <button
         type="button"
@@ -142,7 +150,7 @@ export function ProfileMenu({ user, settings, children }: { user: ShellUser; /**
             {item(CircleArrowUp, t('Check for Updates'), undefined, update?.available ? <span className="rounded-[0.3rem] bg-amber/15 px-[0.4rem] py-[0.1rem] text-[0.62rem] font-semibold text-amber uppercase">{t('Update')}</span> : undefined, () => setUpdates(true))}
           </div>
           <div className="my-[0.4rem] border-t border-line" />
-          {item(Repeat2, t('Switch Organization'), undefined, <ChevronRight className="h-[1rem] w-[1rem] text-ink-2" />, undefined, t('Your account belongs to one organization'))}
+          {item(Coffee, t('Buy Me a Coffee'), BUY_ME_A_COFFEE_URL, <ExternalLink className="h-[0.9rem] w-[0.9rem] text-ink-2" />)}
           <button
             type="button"
             role="menuitem"
