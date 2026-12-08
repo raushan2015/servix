@@ -17,6 +17,12 @@
 curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh | sudo sh
 ```
 
+<p align="center">
+  <a href="https://www.buymeacoffee.com/raushan2015" target="_blank">
+    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" width="217" height="60" />
+  </a>
+</p>
+
 ---
 
 ## Screenshots
@@ -207,6 +213,14 @@ Servix is free and open-source software licensed under the **Apache License 2.0*
 ---
 
 ## Support
+
+If you find Servix useful, consider supporting development:
+
+<p>
+  <a href="https://www.buymeacoffee.com/raushan2015" target="_blank">
+    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" width="217" height="60" />
+  </a>
+</p>
 
 [support@techshan.app](mailto:support@techshan.app) · [Terms](https://techshan.app/terms) · [Privacy](https://techshan.app/privacy)
 
