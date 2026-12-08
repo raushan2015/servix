@@ -43,15 +43,18 @@ jobs:
       - name: The phone app's API types match the API's OpenAPI document
         run: pnpm --filter @servix/api-client generate && git diff --exit-code packages/api-client/src/schema.d.ts
       # Real API + throwaway Postgres database (created/dropped by the test setup) in the runner machine's own
-      # test cluster (127.0.0.1:5441, role "ci"), and a Redis started for this run only: nothing of the
-      # development stack or of a production install on the same machine is used.
+      # test cluster (127.0.0.1:5441, role "ci"), and an ephemeral Redis on a free loopback port for this run:
+      # nothing of the development stack or of a production install on the same machine (6390/6391) is used.
       - name: Integration tests
         run: |
-          if ! redis-cli -p 6391 ping >/dev/null 2>&1; then
-            redis-server --port 6391 --bind 127.0.0.1 --save '' --appendonly no --daemonize yes --dir "$RUNNER_TEMP" --logfile "$RUNNER_TEMP/redis-ci.log"
-            trap 'redis-cli -p 6391 shutdown nosave >/dev/null 2>&1 || true' EXIT
-          fi
-          pnpm --filter @servix/api test:integration
+          CI_REDIS_PORT=$(node -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+          redis-server --port "$CI_REDIS_PORT" --bind 127.0.0.1 --save '' --appendonly no --daemonize yes --dir "$RUNNER_TEMP" --logfile "$RUNNER_TEMP/redis-ci.log"
+          trap 'redis-cli -p "$CI_REDIS_PORT" shutdown nosave >/dev/null 2>&1 || true' EXIT
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            redis-cli -p "$CI_REDIS_PORT" ping >/dev/null 2>&1 && break
+            sleep 0.2
+          done
+          redis-cli -p "$CI_REDIS_PORT" ping >/dev/null
+          TEST_REDIS_URL="redis://127.0.0.1:$CI_REDIS_PORT/15" pnpm --filter @servix/api test:integration
         env:
           TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
-          TEST_REDIS_URL: redis://127.0.0.1:6391/15
