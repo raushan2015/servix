@@ -39,8 +39,8 @@ GoogleService-Info.plist
 *service-account*.json
 *credentials*.json
 *.secrets.*
-secrets/
-.secrets/
+/secrets/
+/.secrets/
 
 # mobile native builds & store artifacts
 apps/mobile/android/
