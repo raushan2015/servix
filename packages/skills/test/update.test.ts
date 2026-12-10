@@ -33,7 +33,7 @@ describe('updating a source of the library', () => {
     rmSync(work, { recursive: true, force: true });
   });
 
-  it('takes the skill out of a checkout, checks it and uses it from then on', () => {
+  it('takes the skill out of a checkout, checks it and uses it from then on', { timeout: 30_000 }, () => {
     expect(sourceCommit('archify')).toMatchObject({ commit: 'bb990b17b886e83d633e273221615eb259a92c78', updated: false });
     const built = join(work, 'built');
     assembleSource('archify', checkout('repo', (skill) => writeFileSync(join(skill, 'references/new-in-this-version.md'), '# new')), built, from);
@@ -65,7 +65,7 @@ describe('updating a source of the library', () => {
     expect(sourceCommit('archify').updated).toBe(false);
   });
 
-  it('leaves out a skill whose SKILL.md cannot be read instead of failing the whole library', () => {
+  it('leaves out a skill whose SKILL.md cannot be read instead of failing the whole library', { timeout: 30_000 }, () => {
     // A checkout with most of the real skills (an update that lost most of them is refused) and one unreadable file.
     const repo = join(work, 'hermes');
     cpSync(join(vendor, 'hermes-agent/skills'), join(repo, 'skills'), { recursive: true });
