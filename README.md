@@ -203,6 +203,12 @@ pnpm test              # run test suites
 
 ---
 
+## Contributing
+
+Community contributions are welcome! Whether you want to report a bug, suggest an improvement, improve translations, or submit a pull request, please read [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
+
+---
+
 ## License & Privacy
 
 Servix is free and open-source software licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
