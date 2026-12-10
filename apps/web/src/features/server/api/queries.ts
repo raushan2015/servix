@@ -1,16 +1,55 @@
 'use client';
 
 import type { HistoryWindow, HostActivityItem, HostHistory, HostOverview, ServerSummary } from '@servix/types';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
 
-/** The agent samples every 5 s; the dashboard follows at the same pace. */
-export const useServerOverview = () => useQuery({ queryKey: qk.serverOverview, queryFn: () => api<HostOverview>('/server/overview'), refetchInterval: 5_000, retry: 1 });
+function isSameServerHistoryKey(queryKey: readonly unknown[] | undefined, activeId: string): boolean {
+  if (!queryKey) return false;
+  if (activeId === 'local') return queryKey[0] !== 'remote';
+  return queryKey[0] === 'remote' && queryKey[1] === activeId;
+}
 
-export const useServerHistory = (window: HistoryWindow) =>
-  useQuery({ queryKey: qk.serverHistory(window), queryFn: () => api<HostHistory>(`/server/history?window=${window}`), refetchInterval: window === '1h' ? 5_000 : 60_000, placeholderData: keepPreviousData });
+/** The agent samples every 5 s; the dashboard follows at the same pace for the active server. */
+export const useServerOverview = () => {
+  const { activeId } = useActiveServer();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.serverOverview),
+    queryFn: () => serverAwareApi<HostOverview>(activeId, '/server/overview', { capability: 'server.overview' }),
+    refetchInterval: 5_000,
+    retry: 1,
+  });
+};
 
-export const useServerActivity = (limit: number) => useQuery({ queryKey: qk.serverActivity(limit), queryFn: () => api<HostActivityItem[]>(`/server/activity?limit=${limit}`), refetchInterval: 30_000 });
+export const useServerHistory = (window: HistoryWindow) => {
+  const { activeId } = useActiveServer();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.serverHistory(window)),
+    queryFn: () =>
+      serverAwareApi<HostHistory>(activeId, `/server/history?window=${window}`, {
+        capability: 'server.history',
+        window,
+      }),
+    refetchInterval: window === '1h' ? 5_000 : 60_000,
+    // Keep previous window data ONLY while viewing the same server; never retain history across server switches.
+    placeholderData: (prev, prevQuery) => (isSameServerHistoryKey(prevQuery?.queryKey, activeId) ? prev : undefined),
+  });
+};
+
+export const useServerActivity = (limit: number) => {
+  const { activeId } = useActiveServer();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.serverActivity(limit)),
+    queryFn: () =>
+      serverAwareApi<HostActivityItem[]>(activeId, `/server/activity?limit=${limit}`, {
+        capability: 'server.activity',
+        limit,
+      }),
+    refetchInterval: 30_000,
+  });
+};
 
 export const useServers = () => useQuery({ queryKey: qk.servers, queryFn: () => api<ServerSummary[]>('/server/servers'), refetchInterval: 30_000 });

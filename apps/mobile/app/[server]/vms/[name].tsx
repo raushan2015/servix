@@ -1,7 +1,9 @@
 import React from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';
 import { VmDetailView } from '@/features/server-vms/vm-detail-view';
 import { useCurrentServer } from '@/features/servers/server-context';
+import { t } from '@/lib/i18n';
 
 export default function VmDetailScreen() {
   const router = useRouter();
@@ -9,11 +11,13 @@ export default function VmDetailScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
 
   return (
-    <VmDetailView
-      vmName={name ?? ''}
-      onDeleted={() => {
-        router.replace(`/${serverId}/vms` as never);
-      }}
-    />
+    <RemoteScreenGate feature={t('VM Details')}>
+      <VmDetailView
+        vmName={name ?? ''}
+        onDeleted={() => {
+          router.replace(`/${serverId}/vms` as never);
+        }}
+      />
+    </RemoteScreenGate>
   );
 }

@@ -21,10 +21,17 @@ import { ServicesTable } from './components/services-table';
 import { SystemsKpis } from './components/systems-kpis';
 import { SystemTopology } from './components/topology/system-topology';
 import { DEFAULT_SERVICE, SERVICE_TABS, type ServiceTab } from './systems-format';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { t } from '@/lib/i18n';
 
 /** docs/design/mockups/Systems-page.PNG — selected service kept in ?service=. */
 export function SystemsView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <SystemsViewContent key={activeId} isRemote={isRemote} />;
+}
+
+function SystemsViewContent({ isRemote }: { isRemote: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -37,7 +44,7 @@ export function SystemsView() {
   const events = useSystemEvents(5);
   const healthCheck = useHealthCheck();
   const restart = useRestartService();
-  const canManageServer = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManageServer = !isRemote && (useMe().data?.permissions.includes('server:manage') ?? false);
   // The AI agents on the server are the owner's to see.
   const agents = useAiAgents(canManageServer);
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -56,7 +63,10 @@ export function SystemsView() {
     next.set('service', key);
     router.replace(`${pathname}?${next}`, { scroll: false });
   };
-  const runCheck = (key: string) => healthCheck.mutate(key, { onSuccess: setCheck });
+  const runCheck = (key: string) => {
+    if (isRemote) return;
+    return healthCheck.mutate(key, { onSuccess: setCheck });
+  };
   const onRowAction = (key: string, a: ServiceRowAction) => {
     select(key);
     if (a === 'logs') setInspectorTab('logs');
@@ -67,6 +77,7 @@ export function SystemsView() {
   return (
     <>
       <section className="lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.35rem]">
+        <RemoteReadOnlyBanner />
         <PageHeader title={t('Systems')} subtitle={t('The services Servix itself runs on, and the server under them.')} actions={<ApiLinks />} />
         <div className="mt-[0.55rem]">
           <SystemsKpis data={overview.data} />

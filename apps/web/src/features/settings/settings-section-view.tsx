@@ -15,6 +15,7 @@ import { GeneralSettingsSection } from './sections/general-settings';
 import { SecurityPoliciesSection } from './sections/security-policies';
 import { SystemUpdatesSection } from './sections/system-updates';
 import { UsersRolesSection } from './sections/users-roles';
+import { ServixConnectView } from '@/features/connect/components/servix-connect-view';
 import { t } from '@/lib/i18n';
 
 /** /settings/<slug> — one settings destination under the Settings breadcrumb. */
@@ -33,6 +34,7 @@ export function SettingsSectionView({ slug }: { slug: string }) {
     'about-license': <AboutLicenseSection />,
     'email-notifications': <EmailNotificationsSection />,
     'system-updates': <SystemUpdatesSection />,
+    'servix-connect': <ServixConnectView />,
   }[slug];
 
   return (

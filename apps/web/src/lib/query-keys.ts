@@ -215,6 +215,15 @@ export const qk = {
   skills: ['skills', 'library'] as const,
   skill: (key: string) => ['skills', 'detail', key] as const,
   skillUpdates: ['skills', 'updates'] as const,
+  connect: {
+    identity: ['connect', 'identity'] as const,
+    peers: ['connect', 'peers'] as const,
+    peer: (id: string) => ['connect', 'peer', id] as const,
+    requests: ['connect', 'requests'] as const,
+    events: (limit: number) => ['connect', 'events', limit] as const,
+  },
+  scoped: (serverId: string, baseKey: readonly unknown[]) =>
+    serverId === 'local' ? baseKey : (['remote', serverId, ...baseKey] as const),
 };
 
 /** Build a query string, skipping empty values. */

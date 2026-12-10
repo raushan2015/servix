@@ -3,6 +3,7 @@ import type { HealthState, HostDisk, HostHealthItem, HostOverview } from '@servi
 import { collectBoard } from './collectors/board.js';
 import { cpuStatic, currentFrequency, type CpuStatic } from './collectors/cpu.js';
 import { dockerStatus } from './collectors/docker.js';
+import { collectGpus } from './collectors/gpu.js';
 import { collectMemory, memoryModules } from './collectors/memory.js';
 import { counters, defaultInterface, dnsServers, ipv4Of, link } from './collectors/network.js';
 import { boardTemperature, cpuTemperature, readSensors } from './collectors/sensors.js';
@@ -41,7 +42,7 @@ export class Overview {
   async build(): Promise<HostOverview> {
     if (!this.cpuInfo) await this.refresh();
     if (Date.now() - this.smartAt > 5 * 60_000) void this.refreshSmart();
-    const [system, memory, sensors, freq, load, disks, docker, iface, dns] = await Promise.all([
+    const [system, memory, sensors, freq, load, disks, docker, iface, dns, gpus] = await Promise.all([
       collectSystem(),
       collectMemory(this.memModules),
       readSensors(),
@@ -51,6 +52,7 @@ export class Overview {
       dockerStatus(),
       defaultInterface(),
       dnsServers(),
+      collectGpus().catch(() => []),
     ]);
     const [ipv4, linkInfo, c] = iface ? await Promise.all([ipv4Of(iface.name), link(iface.name), counters(iface.name)]) : [null, null, null];
     const cpuTemp = cpuTemperature(sensors.temps);
@@ -66,6 +68,7 @@ export class Overview {
       cpu: { ...this.cpuInfo!, usagePct: this.sampler.cpu.pct, frequencyMhz: freq, temperatureC: cpuTemp, load },
       memory,
       board: this.board!,
+      gpus,
       health: health({ cpuTemp, boardTemp, fans, disks, netUp: linkInfo?.state === 'up', iface: iface?.name ?? null, docker, kvm, libvirt, backup: await backupHealth() }),
       network: {
         iface: iface?.name ?? null,

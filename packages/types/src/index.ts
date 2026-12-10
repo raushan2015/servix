@@ -38,3 +38,4 @@ export * from './server-tools.js';
 export * from './server-ups.js';
 export * from './feedback.js';
 export * from './panel.js';
+export * from './connect.js';

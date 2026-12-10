@@ -25,5 +25,6 @@ import { SystemsController } from './systems.controller.js';
     RunHealthCheckCommand,
     RestartServiceCommand,
   ],
+  exports: [ResourceSampler],
 })
 export class SystemsModule {}

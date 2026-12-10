@@ -49,6 +49,7 @@ const SECTIONS: [name: string, description: string][] = [
   ['Notifications', 'Your notifications, and sending them to Telegram'],
   ['Activity', 'Recent activity'],
   ['Panel Settings', 'The panel itself: company, members, mail server, address, audit log and database copies'],
+  ['Servix Connect', 'Multi-server discovery, cryptographic pairing, trust management and read-only remote monitoring'],
   ['Updates', 'Servix updates'],
   ['Feedback', 'Feedback to Servix support'],
   ['Sign-in', 'Sign-in methods'],

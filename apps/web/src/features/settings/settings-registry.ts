@@ -7,6 +7,7 @@ import {
   Info,
   Lock,
   Mail,
+  Network,
   Palette,
   Settings,
   Shield,
@@ -64,6 +65,7 @@ export const SETTINGS: SettingsGroup[] = [
   {
     get title() { return t('Services'); },
     cards: [
+      { slug: 'servix-connect', get title() { return t('Servix Connect'); }, get description() { return t('Multi-server discovery, pairing, trust, and remote monitoring'); }, icon: Network, tile: 'bg-[#0284c7]', href: s('servix-connect'), keywords: 'connect multi server peer discovery mdns pairing trust remote' },
       { slug: 'email-notifications', get title() { return t('Email & Notifications'); }, get description() { return t('Mail server (SMTP), Telegram and what is sent'); }, icon: Mail, tile: 'bg-[#7c3aed]', href: s('email-notifications'), keywords: 'smtp email mail server telegram bot alerts test' },
     ],
   },

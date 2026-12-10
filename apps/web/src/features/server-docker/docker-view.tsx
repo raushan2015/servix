@@ -47,6 +47,8 @@ import { NetworksTable } from './components/tabs/networks-table';
 import { RegistriesPanel } from './components/tabs/registries-panel';
 import { StacksTable } from './components/tabs/stacks-table';
 import { VolumesTable } from './components/tabs/volumes-table';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { t, tk } from '@/lib/i18n';
 
 type Dialog =
@@ -72,6 +74,11 @@ const STATES = [
 
 /** My-server-docker.png — ?container= selects, ?action= comes from the sidebar Quick Actions. */
 export function DockerView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <DockerViewContent key={activeId} isRemote={isRemote} />;
+}
+
+function DockerViewContent({ isRemote }: { isRemote: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -154,9 +161,11 @@ export function DockerView() {
   const counts = { '': all.length, running: all.filter((c) => c.state === 'running').length, exited: all.filter((c) => c.state === 'exited' || c.state === 'created' || c.state === 'dead').length, paused: all.filter((c) => c.state === 'paused').length };
 
   function onToggle(c: ContainerItem) {
+    if (isRemote) return;
     void run(action.mutateAsync({ id: c.id, name: c.name, action: c.state === 'running' ? 'stop' : c.state === 'paused' ? 'unpause' : 'start' }));
   }
   function onRowAction(c: ContainerItem, a: RowAction) {
+    if (isRemote) return;
     // Logs, terminal, files and inspect are tabs of the details; the other actions leave the selection alone.
     if (a === 'logs' || a === 'inspect' || a === 'terminal' || a === 'files') select(c.id);
     if (a === 'logs' || a === 'inspect' || a === 'terminal' || a === 'files') setInspectorTab(a);
@@ -168,6 +177,7 @@ export function DockerView() {
   }
   /** One action on every chosen container, one after the other; the first failure stops it and is shown. */
   function onBulk(chosen: ContainerItem[], a: BulkAction): Promise<unknown> {
+    if (isRemote) return Promise.resolve();
     if (a === 'remove')
       return new Promise((done) =>
         setDialog({
@@ -200,6 +210,7 @@ export function DockerView() {
     else confirmImage(i);
   }
   function onCreate(k: CreateKind) {
+    if (isRemote) return;
     needDocker(() => {
       if (k === 'container') setDialog({ kind: 'create' });
       else if (k === 'pull') setDialog({ kind: 'pull' });
@@ -216,6 +227,7 @@ export function DockerView() {
 
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <DockerHeader summary={summary.data} now={now} />
       <div className="mt-[0.7rem]">
         <DockerTabs tab={tab} onTab={setTab} q={q} onQ={setQ} view={view} onView={setView} filter={filter} onFilter={setFilter} onCreate={onCreate} />
@@ -240,8 +252,8 @@ export function DockerView() {
                   return (
                     <button
                       type="button"
-                      disabled={checking || dockerDown}
-                      onClick={() => void run(checkUpdates.mutateAsync())}
+                      disabled={isRemote || checking || dockerDown}
+                      onClick={() => !isRemote && void run(checkUpdates.mutateAsync())}
                       title={u?.checkedAt ? t('Last checked {v1} ago. Check the registries again now.', { v1: since(u.checkedAt, now) }) : t('Ask the registries whether newer images are out for these containers')}
                       className={`flex h-[1.75rem] shrink-0 items-center gap-[0.35rem] rounded-[0.35rem] border px-[0.7rem] text-[0.72rem] disabled:opacity-60 ${u?.available ? 'border-brand bg-brand-deep text-white' : 'border-line-strong text-ink hover:border-brand/60'}`}
                     >

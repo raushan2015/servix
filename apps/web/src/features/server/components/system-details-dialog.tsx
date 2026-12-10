@@ -79,6 +79,28 @@ export function SystemDetailsDialog({ o, onClose }: { o: HostOverview; onClose: 
       </div>
       <div className="mt-[1rem]">
         <Section
+          title={t('GPU')}
+          rows={
+            o.gpus && o.gpus.length > 0
+              ? o.gpus.map((g) => [
+                  `${g.vendor} GPU #${g.index}`,
+                  [
+                    g.model,
+                    g.utilizationPct != null ? `${g.utilizationPct}%` : t('Utilization unavailable'),
+                    g.memoryTotalBytes != null
+                      ? `${bytes(g.memoryUsedBytes ?? 0)} / ${bytes(g.memoryTotalBytes)}`
+                      : t('VRAM unavailable'),
+                    g.temperatureC != null ? `${g.temperatureC}°C` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                ])
+              : [[t('GPU Availability'), t('No GPU detected or metrics unavailable')]]
+          }
+        />
+      </div>
+      <div className="mt-[1rem]">
+        <Section
           title={t('Disks')}
           rows={o.disks.map((d) => [`/dev/${d.name}`, `${d.model ?? ''} · ${bytes(d.size)} ${d.interface} ${d.kind.toUpperCase()} · ${d.healthText}${d.temperatureC != null ? ` · ${d.temperatureC}°C` : ''} · ${d.mountPoint ?? 'not mounted'} (${d.filesystem ?? '-'})`])}
         />

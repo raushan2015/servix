@@ -21,3 +21,4 @@ export * from './feedback.js';
 export * from './server-packages.js';
 export * from './server-dns.js';
 export * from './server-ups.js';
+export * from './connect.js';

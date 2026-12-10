@@ -20,6 +20,12 @@ const TENANT_MODELS = new Set<string>([
   'AutomationDraft',
   'AutomationSecret',
   'AutomationNotificationRule',
+  'ConnectIdentity',
+  'ConnectPeer',
+  'ConnectPeerGrant',
+  'ConnectRequest',
+  'ConnectPairingCode',
+  'ConnectEvent',
 ] satisfies Prisma.ModelName[]);
 
 type AnyArgs = Record<string, unknown>;

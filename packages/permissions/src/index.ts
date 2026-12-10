@@ -23,6 +23,14 @@ export const PERMISSIONS = [
   'automation:publish',
   'automation:privileged',
   'automation:secrets',
+  /**
+   * Servix Connect: multi-server discovery, pairing, trust management and read-only remote monitoring.
+   */
+  'connect:read',
+  'connect:request',
+  'connect:approve',
+  'connect:manage',
+  'connect:view_remote',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -88,6 +96,11 @@ export const HOST_PERMISSIONS: readonly Permission[] = [
   'automation:publish',
   'automation:privileged',
   'automation:secrets',
+  'connect:read',
+  'connect:request',
+  'connect:approve',
+  'connect:manage',
+  'connect:view_remote',
 ];
 
 export interface PermissionScope {

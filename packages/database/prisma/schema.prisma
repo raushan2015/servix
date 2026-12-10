@@ -41,6 +41,7 @@ model User {
   passkeys         Passkey[]
   sessions         Session[]
   twoFactors       TwoFactor[]
+  connectGrants    ConnectPeerGrant[]
 
   @@map("user")
 }
@@ -158,6 +159,12 @@ model Organization {
   automationNotificationRules AutomationNotificationRule[]
   automationSecrets           AutomationSecret[]
   chats                       Chat[]
+  connectEvents               ConnectEvent[]
+  connectIdentities           ConnectIdentity[]
+  connectPairingCodes         ConnectPairingCode[]
+  connectPeerGrants           ConnectPeerGrant[]
+  connectPeers                ConnectPeer[]
+  connectRequests             ConnectRequest[]
   members                     Member[]
   notifications               Notification[]
   services                    Service[]
@@ -497,4 +504,164 @@ model AutomationEventCursor {
   updatedAt DateTime @updatedAt
 
   @@map("automation_event_cursor")
+}
+
+/// Servix Connect: persistent cryptographic machine identity for this installation.
+model ConnectIdentity {
+  id                   String       @id @default(uuid(7))
+  organizationId       String       @unique
+  installationId       String       @unique
+  displayName          String
+  roleLabel            String?
+  customRoleLabel      String?
+  publicKey            String
+  privateKeySealed     String
+  kxPublicKey          String
+  kxPrivateKeySealed   String
+  fingerprint          String
+  hostBindingHash      String?
+  cloneDetected        Boolean      @default(false)
+  discoveryEnabled     Boolean      @default(true)
+  heartbeatIntervalSec Int          @default(30)
+  createdAt            DateTime     @default(now())
+  rotatedAt            DateTime?
+  updatedAt            DateTime     @updatedAt
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("connect_identity")
+}
+
+/// Servix Connect: trusted or revoked peer Servix installations.
+model ConnectPeer {
+  id                      String       @id @default(uuid(7))
+  organizationId          String
+  peerInstallationId      String
+  displayName             String
+  roleLabel               String?
+  customRoleLabel         String?
+  publicKey               String
+  kxPublicKey             String
+  fingerprint             String
+  primaryAddress          String
+  knownAddresses          Json         @default("[]")
+  appVersion              String
+  protocolVersion         String
+  capabilities            String[]     @default([])
+  /// trusted | revoked
+  trustStatus             String       @default("trusted")
+  /// online | offline | reconnecting | incompatible | auth_failed | error
+  availabilityStatus      String       @default("offline")
+  /// Scopes this peer is allowed to read on THIS server.
+  inboundPermissions      String[]     @default(["monitoring:read"])
+  /// Scopes THIS server is allowed to read on the peer.
+  outboundPermissions     String[]     @default(["monitoring:read"])
+  peerSecretSealed         String?
+  credentialVersion        Int                @default(1)
+  pendingSecretSealed      String?
+  pendingCredentialVersion Int?
+  previousSecretSealed     String?
+  previousSecretExpiresAt  DateTime?
+  consecutiveFailures      Int                @default(0)
+  nextRetryAt              DateTime?
+  lastSeenAt               DateTime?
+  lastLatencyMs            Int?
+  lastError                String?
+  connectedAt              DateTime           @default(now())
+  revokedAt                DateTime?
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+  organization             Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  grants                   ConnectPeerGrant[]
+
+  @@unique([organizationId, peerInstallationId])
+  @@index([organizationId, trustStatus])
+  @@map("connect_peer")
+}
+
+/// Servix Connect: explicit per-connection user grants for non-admin organization members.
+model ConnectPeerGrant {
+  id              String       @id @default(uuid(7))
+  organizationId  String
+  peerId          String
+  userId          String
+  grantedByUserId String?
+  createdAt       DateTime     @default(now())
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  peer            ConnectPeer  @relation(fields: [peerId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([peerId, userId])
+  @@index([organizationId, userId])
+  @@map("connect_peer_grant")
+}
+
+/// Servix Connect: outgoing and incoming pairing/connection requests.
+model ConnectRequest {
+  id                  String       @id @default(uuid(7))
+  organizationId      String
+  /// outgoing | incoming
+  direction           String
+  peerInstallationId  String
+  peerDisplayName     String
+  peerAddress         String
+  peerPublicKey       String
+  peerKxPublicKey     String
+  peerFingerprint     String
+  peerAppVersion      String
+  peerProtocolVersion String
+  verifiedAdminEmail  String?
+  adminVerified       Boolean      @default(false)
+  requestedScopes     String[]     @default(["monitoring:read"])
+  grantedScopes       String[]     @default([])
+  /// https | http_e2ee
+  transportSecurity   String       @default("http_e2ee")
+  /// connecting | pending_approval | accepted | rejected | cancelled | expired | failed
+  status              String       @default("pending_approval")
+  remoteRequestId     String?
+  pendingSecretSealed String?
+  lastError           String?
+  expiresAt           DateTime
+  respondedAt         DateTime?
+  createdByUserId     String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, direction, status])
+  @@index([organizationId, peerInstallationId, status])
+  @@map("connect_request")
+}
+
+/// Servix Connect: short-lived out-of-band pairing codes (supports passkey/SSO admins).
+model ConnectPairingCode {
+  id              String       @id @default(uuid(7))
+  organizationId  String
+  codeHash        String       @unique
+  hint            String
+  createdByUserId String?
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdAt       DateTime     @default(now())
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, expiresAt])
+  @@map("connect_pairing_code")
+}
+
+/// Servix Connect: connection lifecycle history timeline.
+model ConnectEvent {
+  id                 String       @id @default(uuid(7))
+  organizationId     String
+  peerId             String?
+  peerInstallationId String?
+  peerName           String?
+  kind               String
+  detail             String?
+  actorUserId        String?
+  correlationId      String?
+  createdAt          DateTime     @default(now())
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("connect_event")
 }

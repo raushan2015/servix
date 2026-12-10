@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Globe,
   HardDrive,
+  Network,
   Server,
   ServerCog,
   Settings,
@@ -151,6 +152,15 @@ export function MoreView() {
               borderBottom
               onPress={() => router.push(`/${serverId}/profile` as never)}
             />
+            {!me || hasPermission(me, 'connect:read') ? (
+              <ListRow
+                title={t('Servix Connect')}
+                subtitle={t('Peer discovery, trust relationships, and remote viewing')}
+                leading={<Network size={16} color={colors.cyan} />}
+                borderBottom
+                onPress={() => router.push(`/${serverId}/connect` as never)}
+              />
+            ) : null}
             <ListRow
               title={t('App settings')}
               subtitle={t('App lock, saved servers, and version info')}

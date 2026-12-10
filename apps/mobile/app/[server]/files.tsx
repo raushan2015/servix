@@ -1,6 +1,12 @@
 import React from 'react';
+import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';
 import { FilesView } from '@/features/server-files/files-view';
+import { t } from '@/lib/i18n';
 
 export default function FilesScreen() {
-  return <FilesView />;
+  return (
+    <RemoteScreenGate feature={t('Files')}>
+      <FilesView />
+    </RemoteScreenGate>
+  );
 }

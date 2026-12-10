@@ -409,6 +409,376 @@
     "$ref": "#/components/schemas/ChatAttachment"
    }
   },
+  "ConnectController_acceptRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPeerView"
+   }
+  },
+  "ConnectController_cancelRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectRequestView"
+   }
+  },
+  "ConnectController_createPairingCode": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPairingCodeView"
+   }
+  },
+  "ConnectController_createRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectRequestView"
+   }
+  },
+  "ConnectController_discover": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectDiscoveryResult"
+   }
+  },
+  "ConnectController_getIdentity": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectIdentityView"
+   }
+  },
+  "ConnectController_getPeer": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPeerView"
+   }
+  },
+  "ConnectController_listEvents": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ConnectEventView"
+    }
+   }
+  },
+  "ConnectController_listPeers": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ConnectPeerView"
+    }
+   }
+  },
+  "ConnectController_listRequests": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ConnectRequestView"
+    }
+   }
+  },
+  "ConnectController_probe": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectProbeResult"
+   }
+  },
+  "ConnectController_reconnectPeer": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPeerView"
+   }
+  },
+  "ConnectController_rejectRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectRequestView"
+   }
+  },
+  "ConnectController_remoteCapability": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/RemoteCapabilityResponse"
+   }
+  },
+  "ConnectController_resetIdentity": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectIdentityView"
+   }
+  },
+  "ConnectController_revokePeer": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPeerView"
+   }
+  },
+  "ConnectController_rotateIdentity": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectIdentityView"
+   }
+  },
+  "ConnectController_rotatePeerCredentials": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPeerView"
+   }
+  },
+  "ConnectController_updateIdentity": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectIdentityView"
+   }
+  },
+  "ConnectController_updatePeer": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPeerView"
+   }
+  },
+  "ConnectPeerController_cancel": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "enum": [
+       true
+      ]
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ok",
+     "status"
+    ]
+   }
+  },
+  "ConnectPeerController_capability": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_challenge": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectChallengeResponse"
+   }
+  },
+  "ConnectPeerController_handshakeAccept": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "enum": [
+       true
+      ]
+     }
+    },
+    "required": [
+     "ok"
+    ]
+   }
+  },
+  "ConnectPeerController_handshakeConfirm": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "enum": [
+       true
+      ]
+     }
+    },
+    "required": [
+     "ok"
+    ]
+   }
+  },
+  "ConnectPeerController_heartbeat": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_info": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPeerInfo"
+   }
+  },
+  "ConnectPeerController_pair": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "requestId": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "expiresAt": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "requestId",
+     "status",
+     "expiresAt"
+    ]
+   }
+  },
+  "ConnectPeerController_poll": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {
+       "status": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "status"
+      ]
+     },
+     {
+      "type": "object",
+      "properties": {
+       "status": {
+        "type": "string"
+       },
+       "envelope": {
+        "type": "object",
+        "properties": {
+         "remoteRequestId": {
+          "type": "string"
+         },
+         "peerInstallationId": {
+          "type": "string"
+         },
+         "peerEphemeralPublicKey": {
+          "type": "string"
+         },
+         "nonce": {
+          "type": "string"
+         },
+         "timestamp": {
+          "type": "string"
+         },
+         "signature": {
+          "type": "string"
+         },
+         "encryptedPayload": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "remoteRequestId",
+         "peerInstallationId",
+         "peerEphemeralPublicKey",
+         "nonce",
+         "timestamp",
+         "signature",
+         "encryptedPayload"
+        ]
+       }
+      },
+      "required": [
+       "status",
+       "envelope"
+      ]
+     }
+    ]
+   }
+  },
+  "ConnectPeerController_revoke": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_rotate": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
   "FeedbackController_get": {
    "body": true,
    "contentType": "application/json",
@@ -12445,6 +12815,726 @@
     "modeText"
    ]
   },
+  "ConnectAvailabilityStatus": {
+   "type": "string",
+   "enum": [
+    "error",
+    "online",
+    "offline",
+    "reconnecting",
+    "incompatible",
+    "auth_failed"
+   ]
+  },
+  "ConnectChallengeResponse": {
+   "type": "object",
+   "properties": {
+    "nonce": {
+     "type": "string"
+    },
+    "timestamp": {
+     "type": "string"
+    },
+    "installationId": {
+     "type": "string"
+    },
+    "kxPublicKey": {
+     "type": "string"
+    },
+    "fingerprint": {
+     "type": "string"
+    },
+    "signature": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "nonce",
+    "timestamp",
+    "installationId",
+    "kxPublicKey",
+    "fingerprint",
+    "signature"
+   ]
+  },
+  "ConnectDiscoveredServer": {
+   "type": "object",
+   "properties": {
+    "installationId": {
+     "type": "string"
+    },
+    "displayName": {
+     "type": "string"
+    },
+    "hostname": {
+     "type": "string"
+    },
+    "addresses": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "primaryUrl": {
+     "type": "string"
+    },
+    "port": {
+     "type": "number"
+    },
+    "tls": {
+     "type": "boolean"
+    },
+    "appVersion": {
+     "type": "string"
+    },
+    "protocolVersion": {
+     "type": "string"
+    },
+    "compatible": {
+     "type": "boolean"
+    },
+    "shortFingerprint": {
+     "type": "string"
+    },
+    "relationshipStatus": {
+     "type": "string",
+     "enum": [
+      "connected",
+      "none",
+      "revoked",
+      "pending_outgoing",
+      "pending_incoming"
+     ]
+    },
+    "peerId": {
+     "type": "string",
+     "nullable": true
+    },
+    "requestId": {
+     "type": "string",
+     "nullable": true
+    },
+    "verified": {
+     "type": "boolean",
+     "enum": [
+      false
+     ]
+    },
+    "discoveredAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "installationId",
+    "displayName",
+    "hostname",
+    "addresses",
+    "primaryUrl",
+    "port",
+    "tls",
+    "appVersion",
+    "protocolVersion",
+    "compatible",
+    "shortFingerprint",
+    "relationshipStatus",
+    "peerId",
+    "requestId",
+    "verified",
+    "discoveredAt"
+   ]
+  },
+  "ConnectDiscoveryResult": {
+   "type": "object",
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "scannedAt": {
+     "type": "string"
+    },
+    "servers": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ConnectDiscoveredServer"
+     }
+    },
+    "warning": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "enabled",
+    "scannedAt",
+    "servers"
+   ]
+  },
+  "ConnectEventView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "peerId": {
+     "type": "string",
+     "nullable": true
+    },
+    "peerInstallationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "peerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "kind": {
+     "type": "string"
+    },
+    "detail": {
+     "type": "string",
+     "nullable": true
+    },
+    "actorUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "correlationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "createdAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "peerId",
+    "peerInstallationId",
+    "peerName",
+    "kind",
+    "detail",
+    "actorUserId",
+    "correlationId",
+    "createdAt"
+   ]
+  },
+  "ConnectIdentityView": {
+   "type": "object",
+   "properties": {
+    "installationId": {
+     "type": "string"
+    },
+    "displayName": {
+     "type": "string"
+    },
+    "roleLabel": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "backup",
+      "production",
+      "development",
+      "staging"
+     ],
+     "nullable": true
+    },
+    "customRoleLabel": {
+     "type": "string",
+     "nullable": true
+    },
+    "fingerprint": {
+     "type": "string"
+    },
+    "publicKey": {
+     "type": "string"
+    },
+    "kxPublicKey": {
+     "type": "string"
+    },
+    "appVersion": {
+     "type": "string"
+    },
+    "protocolVersion": {
+     "type": "string"
+    },
+    "supportedProtocolVersions": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "capabilities": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "advertisedAddresses": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "cloneDetected": {
+     "type": "boolean"
+    },
+    "discoveryEnabled": {
+     "type": "boolean"
+    },
+    "heartbeatIntervalSec": {
+     "type": "number"
+    },
+    "createdAt": {
+     "type": "string"
+    },
+    "rotatedAt": {
+     "type": "string",
+     "nullable": true
+    }
+   },
+   "required": [
+    "installationId",
+    "displayName",
+    "roleLabel",
+    "customRoleLabel",
+    "fingerprint",
+    "publicKey",
+    "kxPublicKey",
+    "appVersion",
+    "protocolVersion",
+    "supportedProtocolVersions",
+    "capabilities",
+    "advertisedAddresses",
+    "cloneDetected",
+    "discoveryEnabled",
+    "heartbeatIntervalSec",
+    "createdAt",
+    "rotatedAt"
+   ]
+  },
+  "ConnectPairingCodeView": {
+   "type": "object",
+   "properties": {
+    "code": {
+     "type": "string"
+    },
+    "hint": {
+     "type": "string"
+    },
+    "expiresAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "code",
+    "hint",
+    "expiresAt"
+   ]
+  },
+  "ConnectPeerInfo": {
+   "type": "object",
+   "properties": {
+    "product": {
+     "type": "string",
+     "enum": [
+      "servix"
+     ]
+    },
+    "installationId": {
+     "type": "string"
+    },
+    "displayName": {
+     "type": "string"
+    },
+    "roleLabel": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "backup",
+      "production",
+      "development",
+      "staging"
+     ],
+     "nullable": true
+    },
+    "customRoleLabel": {
+     "type": "string",
+     "nullable": true
+    },
+    "appVersion": {
+     "type": "string"
+    },
+    "protocolVersion": {
+     "type": "string"
+    },
+    "supportedProtocolVersions": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "compatible": {
+     "type": "boolean"
+    },
+    "fingerprint": {
+     "type": "string"
+    },
+    "publicKey": {
+     "type": "string"
+    },
+    "kxPublicKey": {
+     "type": "string"
+    },
+    "capabilities": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "transportSecurity": {
+     "$ref": "#/components/schemas/ConnectTransportSecurity"
+    },
+    "authMethods": {
+     "type": "object",
+     "properties": {
+      "emailPassword": {
+       "type": "boolean"
+      },
+      "twoFactor": {
+       "type": "boolean"
+      },
+      "pairingCode": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "emailPassword",
+      "twoFactor",
+      "pairingCode"
+     ]
+    }
+   },
+   "required": [
+    "product",
+    "installationId",
+    "displayName",
+    "roleLabel",
+    "customRoleLabel",
+    "appVersion",
+    "protocolVersion",
+    "supportedProtocolVersions",
+    "compatible",
+    "fingerprint",
+    "publicKey",
+    "kxPublicKey",
+    "capabilities",
+    "transportSecurity",
+    "authMethods"
+   ]
+  },
+  "ConnectPeerView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "peerInstallationId": {
+     "type": "string"
+    },
+    "displayName": {
+     "type": "string"
+    },
+    "roleLabel": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "backup",
+      "production",
+      "development",
+      "staging"
+     ],
+     "nullable": true
+    },
+    "customRoleLabel": {
+     "type": "string",
+     "nullable": true
+    },
+    "fingerprint": {
+     "type": "string"
+    },
+    "primaryAddress": {
+     "type": "string"
+    },
+    "knownAddresses": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "appVersion": {
+     "type": "string"
+    },
+    "protocolVersion": {
+     "type": "string"
+    },
+    "compatible": {
+     "type": "boolean"
+    },
+    "capabilities": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "trustStatus": {
+     "$ref": "#/components/schemas/ConnectTrustStatus"
+    },
+    "availabilityStatus": {
+     "$ref": "#/components/schemas/ConnectAvailabilityStatus"
+    },
+    "inboundPermissions": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "outboundPermissions": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "allowedUserIds": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "credentialVersion": {
+     "type": "number"
+    },
+    "lastSeenAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "lastLatencyMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "lastError": {
+     "type": "string",
+     "nullable": true
+    },
+    "connectedAt": {
+     "type": "string"
+    },
+    "revokedAt": {
+     "type": "string",
+     "nullable": true
+    }
+   },
+   "required": [
+    "id",
+    "peerInstallationId",
+    "displayName",
+    "roleLabel",
+    "customRoleLabel",
+    "fingerprint",
+    "primaryAddress",
+    "knownAddresses",
+    "appVersion",
+    "protocolVersion",
+    "compatible",
+    "capabilities",
+    "trustStatus",
+    "availabilityStatus",
+    "inboundPermissions",
+    "outboundPermissions",
+    "allowedUserIds",
+    "credentialVersion",
+    "lastSeenAt",
+    "lastLatencyMs",
+    "lastError",
+    "connectedAt",
+    "revokedAt"
+   ]
+  },
+  "ConnectProbeResult": {
+   "type": "object",
+   "properties": {
+    "reachable": {
+     "type": "boolean"
+    },
+    "address": {
+     "type": "string"
+    },
+    "peer": {
+     "$ref": "#/components/schemas/ConnectPeerInfo"
+    },
+    "identityVerified": {
+     "type": "boolean"
+    },
+    "existingPeerId": {
+     "type": "string",
+     "nullable": true
+    },
+    "existingTrustStatus": {
+     "type": "string",
+     "enum": [
+      "revoked",
+      "trusted"
+     ],
+     "nullable": true
+    },
+    "existingRequestId": {
+     "type": "string",
+     "nullable": true
+    },
+    "existingRequestStatus": {
+     "type": "string",
+     "enum": [
+      "failed",
+      "cancelled",
+      "connecting",
+      "expired",
+      "accepted",
+      "pending_approval",
+      "rejected"
+     ],
+     "nullable": true
+    }
+   },
+   "required": [
+    "reachable",
+    "address",
+    "peer",
+    "identityVerified",
+    "existingPeerId",
+    "existingTrustStatus",
+    "existingRequestId",
+    "existingRequestStatus"
+   ]
+  },
+  "ConnectRequestDirection": {
+   "type": "string",
+   "enum": [
+    "incoming",
+    "outgoing"
+   ]
+  },
+  "ConnectRequestStatus": {
+   "type": "string",
+   "enum": [
+    "failed",
+    "cancelled",
+    "connecting",
+    "expired",
+    "accepted",
+    "pending_approval",
+    "rejected"
+   ]
+  },
+  "ConnectRequestView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "direction": {
+     "$ref": "#/components/schemas/ConnectRequestDirection"
+    },
+    "peerInstallationId": {
+     "type": "string"
+    },
+    "peerDisplayName": {
+     "type": "string"
+    },
+    "peerAddress": {
+     "type": "string"
+    },
+    "peerFingerprint": {
+     "type": "string"
+    },
+    "peerAppVersion": {
+     "type": "string"
+    },
+    "peerProtocolVersion": {
+     "type": "string"
+    },
+    "verifiedAdminEmail": {
+     "type": "string",
+     "nullable": true
+    },
+    "adminVerified": {
+     "type": "boolean"
+    },
+    "requestedScopes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "grantedScopes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "transportSecurity": {
+     "$ref": "#/components/schemas/ConnectTransportSecurity"
+    },
+    "status": {
+     "$ref": "#/components/schemas/ConnectRequestStatus"
+    },
+    "lastError": {
+     "type": "string",
+     "nullable": true
+    },
+    "expiresAt": {
+     "type": "string"
+    },
+    "respondedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "createdAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "direction",
+    "peerInstallationId",
+    "peerDisplayName",
+    "peerAddress",
+    "peerFingerprint",
+    "peerAppVersion",
+    "peerProtocolVersion",
+    "verifiedAdminEmail",
+    "adminVerified",
+    "requestedScopes",
+    "grantedScopes",
+    "transportSecurity",
+    "status",
+    "lastError",
+    "expiresAt",
+    "respondedAt",
+    "createdAt"
+   ]
+  },
+  "ConnectTransportSecurity": {
+   "type": "string",
+   "enum": [
+    "https",
+    "http_e2ee"
+   ]
+  },
+  "ConnectTrustStatus": {
+   "type": "string",
+   "enum": [
+    "revoked",
+    "trusted"
+   ]
+  },
   "ContainerDetail": {
    "type": "object",
    "properties": {
@@ -15709,6 +16799,45 @@
     "comment"
    ]
   },
+  "HostGpu": {
+   "type": "object",
+   "properties": {
+    "index": {
+     "type": "number"
+    },
+    "vendor": {
+     "type": "string"
+    },
+    "model": {
+     "type": "string"
+    },
+    "utilizationPct": {
+     "type": "number",
+     "nullable": true
+    },
+    "memoryUsedBytes": {
+     "type": "number",
+     "nullable": true
+    },
+    "memoryTotalBytes": {
+     "type": "number",
+     "nullable": true
+    },
+    "temperatureC": {
+     "type": "number",
+     "nullable": true
+    }
+   },
+   "required": [
+    "index",
+    "vendor",
+    "model",
+    "utilizationPct",
+    "memoryUsedBytes",
+    "memoryTotalBytes",
+    "temperatureC"
+   ]
+  },
   "HostGroup": {
    "type": "object",
    "properties": {
@@ -15996,6 +17125,12 @@
     },
     "board": {
      "$ref": "#/components/schemas/HostBoard"
+    },
+    "gpus": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/HostGpu"
+     }
     },
     "health": {
      "type": "array",
@@ -20209,6 +21344,87 @@
     "failed24h",
     "fail2ban",
     "connection"
+   ]
+  },
+  "RemoteCapabilityResponse": {
+   "anyOf": [
+    {
+     "$ref": "#/components/schemas/ServicesOverview"
+    },
+    {
+     "$ref": "#/components/schemas/HostOverview"
+    },
+    {
+     "$ref": "#/components/schemas/HostHistory"
+    },
+    {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/HostActivityItem"
+     }
+    },
+    {
+     "$ref": "#/components/schemas/DockerSummary"
+    },
+    {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ContainerItem"
+     }
+    },
+    {
+     "$ref": "#/components/schemas/VmSummary"
+    },
+    {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/VmItem"
+     }
+    },
+    {
+     "$ref": "#/components/schemas/SystemsOverview"
+    },
+    {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ServiceItem"
+     }
+    },
+    {
+     "$ref": "#/components/schemas/SystemResources"
+    },
+    {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/SystemEventItem"
+     }
+    },
+    {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "severity": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "createdAt": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "severity",
+       "title",
+       "createdAt"
+      ]
+     }
+    }
    ]
   },
   "RepoKey": {

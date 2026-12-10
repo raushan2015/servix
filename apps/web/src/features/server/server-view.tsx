@@ -4,6 +4,8 @@ import type { HistoryWindow } from '@servix/types';
 import { ServerOff } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { useRefreshMetrics } from './api/actions/use-refresh-metrics';
 import { useServerHistory, useServerOverview, useServers } from './api/queries';
 import { CpuCard } from './components/cpu-card';
@@ -23,6 +25,11 @@ import { t } from '@/lib/i18n';
 
 /** My-server-Dashboard.png — live host data from apps/host-agent (via the API). ?action= opens a sidebar quick action. */
 export function ServerView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <ServerDashboardContent key={activeId} isRemote={isRemote} />;
+}
+
+function ServerDashboardContent({ isRemote }: { isRemote: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -36,18 +43,21 @@ export function ServerView() {
 
   // Sidebar Quick Actions link here with ?action=terminal|details (a dialog) or ?action=refresh.
   const action = params.get('action');
-  const dialog = localDialog ?? (action === 'terminal' || action === 'details' ? action : null);
+  const dialog = localDialog ?? (action === 'details' || (!isRemote && action === 'terminal') ? action : null);
   const setDialog = (d: 'terminal' | 'details' | null) => {
     setLocalDialog(d);
     if (action) router.replace(pathname, { scroll: false });
   };
-  const onAction = (a: ServerAction) => (a === 'refresh' ? refresh.mutate() : setDialog(a));
+  const onAction = (a: ServerAction) => {
+    if (isRemote && a !== 'details') return;
+    return a === 'refresh' ? refresh.mutate() : setDialog(a);
+  };
   const { mutate: refreshNow } = refresh;
   useEffect(() => {
-    if (action !== 'refresh') return;
+    if (isRemote || action !== 'refresh') return;
     router.replace(pathname, { scroll: false });
     refreshNow();
-  }, [action, pathname, router, refreshNow]);
+  }, [action, isRemote, pathname, router, refreshNow]);
 
   const o = overview.data;
   const error = overview.error?.message;
@@ -55,6 +65,7 @@ export function ServerView() {
 
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <ServerHeader overview={o} servers={servers.data} error={error} />
       {!o ? (
         <div className="mt-[1rem] flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-line-strong text-center">
@@ -66,7 +77,7 @@ export function ServerView() {
         <div className="mt-[0.75rem] flex min-h-0 flex-1 flex-col gap-[0.8rem]">
           <div className="grid lg:h-[8.6rem] shrink-0 grid-cols-1 lg:grid-cols-2 gap-[0.8rem]">
             <SystemOverview system={o.system} online={!error} />
-            <QuickActionsCard onAction={onAction} refreshing={refresh.isPending} />
+            <QuickActionsCard onAction={onAction} refreshing={refresh.isPending} readOnly={isRemote} />
           </div>
           <div className="grid lg:h-[15.6rem] shrink-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[0.8rem]">
             <CpuCard cpu={o.cpu} history={recentHistory.data} onMore={details} />

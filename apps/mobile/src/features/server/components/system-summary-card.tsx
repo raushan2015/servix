@@ -13,6 +13,7 @@ export interface SystemSummaryCardProps {
   onRefresh: () => void;
   refreshing: boolean;
   lastUpdatedAt?: number;
+  readOnly?: boolean;
 }
 
 export function SystemSummaryCard({
@@ -20,8 +21,13 @@ export function SystemSummaryCard({
   onRefresh,
   refreshing,
   lastUpdatedAt,
+  readOnly = false,
 }: SystemSummaryCardProps) {
-  const { system, board } = overview;
+  const { system, board, gpus } = overview;
+  const primaryGpu = gpus?.[0];
+  const gpuSummary = primaryGpu
+    ? `${primaryGpu.model}${primaryGpu.utilizationPct != null ? ` · ${primaryGpu.utilizationPct}%` : ''}`
+    : t('Unavailable');
 
   return (
     <Card style={styles.card}>
@@ -54,6 +60,12 @@ export function SystemSummaryCard({
             {board.manufacturer ? `${board.manufacturer} ${board.model ?? ''}`.trim() : system.platform}
           </Text>
         </View>
+        <View style={styles.cell}>
+          <Text style={styles.label}>{t('GPU')}</Text>
+          <Text style={styles.value} numberOfLines={1}>
+            {gpuSummary}
+          </Text>
+        </View>
       </View>
 
       <View style={styles.footer}>
@@ -61,13 +73,15 @@ export function SystemSummaryCard({
           {t('Agent {version}', { version: overview.agentVersion })}
           {lastUpdatedAt ? ` · ${t('Updated {time}', { time: hhmm(new Date(lastUpdatedAt).toISOString()) })}` : ''}
         </Text>
-        <Button
-          label={refreshing ? t('Refreshing…') : t('Refresh Metrics')}
-          variant="secondary"
-          size="sm"
-          loading={refreshing}
-          onPress={onRefresh}
-        />
+        {!readOnly ? (
+          <Button
+            label={refreshing ? t('Refreshing…') : t('Refresh Metrics')}
+            variant="secondary"
+            size="sm"
+            loading={refreshing}
+            onPress={onRefresh}
+          />
+        ) : null}
       </View>
     </Card>
   );

@@ -100,6 +100,16 @@ export interface HostDisk {
   partitions: number;
 }
 
+export interface HostGpu {
+  index: number;
+  vendor: string;
+  model: string;
+  utilizationPct: number | null;
+  memoryUsedBytes: number | null;
+  memoryTotalBytes: number | null;
+  temperatureC: number | null;
+}
+
 export interface HostOverview {
   collectedAt: string;
   agentVersion: string;
@@ -107,6 +117,7 @@ export interface HostOverview {
   cpu: HostCpu;
   memory: HostMemory;
   board: HostBoard;
+  gpus?: HostGpu[];
   health: HostHealthItem[];
   network: HostNetwork;
   disks: HostDisk[];

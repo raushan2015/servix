@@ -231,6 +231,16 @@ export function PanelSettingsView() {
               ))}
             </Card>
 
+            {!meQuery.data || hasPermission(meQuery.data, 'connect:read') ? (
+              <Card padded={false}>
+                <ListRow
+                  title={t('Servix Connect')}
+                  subtitle={t('Manage peer server connections, discovery, and identity')}
+                  trailing={<Button label={t('Open')} size="sm" variant="secondary" onPress={() => router.push(`/${serverId}/connect` as never)} />}
+                />
+              </Card>
+            ) : null}
+
             {canManage ? (
               <Card style={sectionStyles.cardPad}>
                 <Text style={sectionStyles.sectionTitle}>{t('Maintenance')}</Text>

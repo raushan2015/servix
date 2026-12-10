@@ -24,6 +24,7 @@ import { Sheet } from '@/components/sheet';
 import { ErrorState } from '@/components/error-state';
 import { Skeleton } from '@/components/skeleton';
 import { useCurrentServer } from '@/features/servers/server-context';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
 import { dateTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -54,10 +55,10 @@ function eventSeverityTone(severity: SystemEventItem['severity']): StatusTone {
 }
 
 export function SystemsView() {
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeer, isRemotePeer } = useCurrentServer();
   const meQuery = useMe(serverId);
-  const canOperate = hasPermission(meQuery.data, 'systems:operate');
-  const canRestart = hasPermission(meQuery.data, 'server:manage');
+  const canOperate = !isRemotePeer && hasPermission(meQuery.data, 'systems:operate');
+  const canRestart = !isRemotePeer && hasPermission(meQuery.data, 'server:manage');
 
   const overviewQuery = useSystemsOverview(serverId);
   const servicesQuery = useSystemsServices(serverId);
@@ -81,7 +82,7 @@ export function SystemsView() {
   if (overviewQuery.isError && !overview) {
     return (
       <View style={styles.screen}>
-        <AppHeader activeNav="monitoring" title={t('Monitoring')} subtitle={server.name} />
+        <AppHeader activeNav="monitoring" title={t('Monitoring')} subtitle={activePeer?.displayName ?? server.name} />
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <ErrorState
             title={t('Could not load Systems')}
@@ -107,6 +108,7 @@ export function SystemsView() {
           />
         }
       >
+      <RemotePeerBanner />
       <View style={styles.header}>
         <Text style={styles.title}>{t('Systems')}</Text>
         <Text style={styles.subtitle}>{t('Servix services, health checks, and platform events')}</Text>

@@ -20,6 +20,7 @@ import {
   Home,
   Layers,
   Monitor,
+  Network,
   Plus,
   Server,
   ServerCog,
@@ -55,6 +56,7 @@ export type NavRouteKey =
   | 'skills'
   | 'notifications'
   | 'settings'
+  | 'connect'
   | 'panel-settings'
   | 'profile'
   | 'app-settings'
@@ -68,7 +70,16 @@ export interface NavDrawerProps {
 
 export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDrawerProps) {
   const router = useRouter();
-  const { server, serverId } = useCurrentServer();
+  const {
+    server,
+    serverId,
+    trustedPeers,
+    activePeerId,
+    activePeer,
+    peerStatusLabel,
+    isRemotePeer,
+    setActivePeerId,
+  } = useCurrentServer();
   const meQuery = useMe(serverId);
   const me = meQuery.data;
   const [serverListOpen, setServerListOpen] = useState(false);
@@ -81,6 +92,7 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
   const canStorage = !me || hasAreaAccess(me, 'storage');
   const canSettings = !me || hasAreaAccess(me, 'settings');
   const canManage = !me || hasPermission(me, 'server:manage');
+  const canConnect = !me || hasPermission(me, 'connect:read');
 
   const navigateTo = (path: string) => {
     onClose();
@@ -203,6 +215,13 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
       path: `/${serverId}/(tabs)/notifications`,
       visible: true,
     },
+    {
+      key: 'connect',
+      label: t('Servix Connect'),
+      icon: <Network size={18} color={activeKey === 'connect' ? colors.white : colors.ink2} />,
+      path: `/${serverId}/connect`,
+      visible: canConnect,
+    },
   ];
 
   const footerItems: {
@@ -276,15 +295,33 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
             style={styles.serverSelector}
           >
             <View style={styles.serverIconBox}>
-              <Server size={18} color={colors.brand2} />
+              <Server size={18} color={isRemotePeer ? colors.cyan : colors.brand2} />
             </View>
             <View style={styles.serverTextCol}>
               <Text style={styles.serverName} numberOfLines={1}>
-                {server.name}
+                {isRemotePeer ? (activePeer?.displayName ?? t('Remote server')) : server.name}
               </Text>
               <View style={styles.statusRow}>
-                <View style={styles.onlineDot} />
-                <Text style={styles.onlineLabel}>{t('Online')}</Text>
+                <View
+                  style={[
+                    styles.onlineDot,
+                    isRemotePeer && (activePeer?.availabilityStatus ?? peerStatusLabel) !== 'online'
+                      ? {
+                          backgroundColor:
+                            (activePeer?.availabilityStatus ?? peerStatusLabel) === 'reconnecting'
+                              ? colors.amber
+                              : colors.red,
+                        }
+                      : null,
+                  ]}
+                />
+                <Text style={styles.onlineLabel}>
+                  {isRemotePeer
+                    ? (activePeer?.availabilityStatus ?? peerStatusLabel) === 'online'
+                      ? t('Connected peer')
+                      : t('Offline peer')
+                    : t('Local server')}
+                </Text>
               </View>
             </View>
             <ChevronDown size={16} color={colors.muted} />
@@ -292,6 +329,68 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
 
           {serverListOpen ? (
             <View style={styles.serverDropdown}>
+              {trustedPeers.length > 0 || isRemotePeer ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setActivePeerId(null);
+                      setServerListOpen(false);
+                    }}
+                    style={[
+                      styles.serverOption,
+                      !activePeerId && styles.serverOptionActive,
+                    ]}
+                  >
+                    <View style={styles.onlineDot} />
+                    <View style={styles.serverOptionMeta}>
+                      <Text style={styles.serverOptionName} numberOfLines={1}>
+                        {server.name}
+                      </Text>
+                      <Text style={styles.serverOptionAddr} numberOfLines={1}>
+                        {t('Local server')}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  {trustedPeers.map((peer) => (
+                    <Pressable
+                      key={peer.id}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setActivePeerId(peer.id);
+                        setServerListOpen(false);
+                      }}
+                      style={[
+                        styles.serverOption,
+                        activePeerId === peer.id && styles.serverOptionActive,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.onlineDot,
+                          peer.availabilityStatus !== 'online'
+                            ? {
+                                backgroundColor:
+                                  peer.availabilityStatus === 'reconnecting'
+                                    ? colors.amber
+                                    : colors.red,
+                              }
+                            : null,
+                        ]}
+                      />
+                      <View style={styles.serverOptionMeta}>
+                        <Text style={styles.serverOptionName} numberOfLines={1}>
+                          {peer.displayName}
+                        </Text>
+                        <Text style={styles.serverOptionAddr} numberOfLines={1}>
+                          {peer.roleLabel ? `${peer.roleLabel} · ` : ''}
+                          {peer.primaryAddress}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </>
+              ) : null}
               {savedServers.map((s) => (
                 <Pressable
                   key={s.id}
@@ -302,7 +401,7 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
                   }}
                   style={[
                     styles.serverOption,
-                    s.id === serverId && styles.serverOptionActive,
+                    !isRemotePeer && s.id === serverId && styles.serverOptionActive,
                   ]}
                 >
                   <View style={styles.onlineDot} />
@@ -316,6 +415,19 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
                   </View>
                 </Pressable>
               ))}
+              {canConnect ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setServerListOpen(false);
+                    navigateTo(`/${serverId}/connect`);
+                  }}
+                  style={styles.manageServersBtn}
+                >
+                  <Network size={14} color={colors.brand2} />
+                  <Text style={styles.manageServersText}>{t('Manage Connections')}</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {

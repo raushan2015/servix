@@ -19,6 +19,7 @@ import { ErrorState } from '@/components/error-state';
 import { Skeleton } from '@/components/skeleton';
 import { StatusPill } from '@/components/status-pill';
 import { useCurrentServer } from '@/features/servers/server-context';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
 import { t } from '@/lib/i18n';
 import { colors, radii, spacing } from '@/lib/theme';
@@ -26,10 +27,10 @@ import { colors, radii, spacing } from '@/lib/theme';
 type ServiceFilter = 'all' | 'running' | 'failed' | 'stopped';
 
 export function ServicesView() {
-  const { serverId } = useCurrentServer();
+  const { serverId, isRemotePeer } = useCurrentServer();
   const meQuery = useMe(serverId);
   const canOpenSettings = !meQuery.data || hasAreaAccess(meQuery.data, 'settings');
-  const canManage = hasPermission(meQuery.data, 'server:manage');
+  const canManage = !isRemotePeer && hasPermission(meQuery.data, 'server:manage');
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ServiceFilter>('all');
@@ -87,6 +88,7 @@ export function ServicesView() {
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
+            <RemotePeerBanner />
             <View style={styles.titleRow}>
               <View>
                 <Text style={styles.title}>{t('System Services')}</Text>
@@ -162,14 +164,20 @@ export function ServicesView() {
             service={item}
             canManage={canManage}
             busy={serviceAction.isPending || startupAction.isPending}
-            onPress={() => setSelectedService(item.name)}
-            onAction={(action) => serviceAction.mutate({ name: item.name, action })}
-            onToggleStartup={(enabled) =>
-              startupAction.mutate({
-                name: item.name,
-                action: enabled ? 'enable' : 'disable',
-              })
-            }
+            onPress={() => {
+              if (!isRemotePeer) setSelectedService(item.name);
+            }}
+            onAction={(action) => {
+              if (!isRemotePeer) serviceAction.mutate({ name: item.name, action });
+            }}
+            onToggleStartup={(enabled) => {
+              if (!isRemotePeer) {
+                startupAction.mutate({
+                  name: item.name,
+                  action: enabled ? 'enable' : 'disable',
+                });
+              }
+            }}
           />
         )}
         ListEmptyComponent={

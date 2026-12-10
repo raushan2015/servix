@@ -1,0 +1,264 @@
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type {
+  ContainerItem,
+  DockerSummary,
+  HostActivityItem,
+  HostHistory,
+  HostOverview,
+  ServiceItem,
+  ServicesOverview,
+  SystemEventItem,
+  SystemResources,
+  SystemsOverview,
+  VmItem,
+  VmSummary,
+} from '@servix/types';
+import {
+  acceptConnectionRequestSchema,
+  createConnectionRequestSchema,
+  probePeerSchema,
+  remoteCapabilityQuerySchema,
+  updateConnectIdentitySchema,
+  updateConnectPeerSchema,
+  type AcceptConnectionRequestInput,
+  type CreateConnectionRequestInput,
+  type ProbePeerInput,
+  type RemoteCapabilityQueryInput,
+  type UpdateConnectIdentityInput,
+  type UpdateConnectPeerInput,
+} from '@servix/validation';
+import { z } from 'zod';
+import { RequireStepUp } from '../../core/auth/step-up.js';
+import { zod } from '../../core/http/zod-validation.pipe.js';
+import { RequirePermission } from '../../core/rbac/rbac.js';
+import { AcceptRequestCommand } from './commands/accept-request.command.js';
+import { CancelRequestCommand } from './commands/cancel-request.command.js';
+import { CreateConnectionRequestCommand } from './commands/create-connection-request.command.js';
+import { CreatePairingCodeCommand } from './commands/create-pairing-code.command.js';
+import { DiscoverServersCommand } from './commands/discover-servers.command.js';
+import { ProbePeerCommand } from './commands/probe-peer.command.js';
+import { ReconnectPeerCommand } from './commands/reconnect-peer.command.js';
+import { RejectRequestCommand } from './commands/reject-request.command.js';
+import { ResetIdentityCommand } from './commands/reset-identity.command.js';
+import { RevokePeerCommand } from './commands/revoke-peer.command.js';
+import { RotateIdentityCommand } from './commands/rotate-identity.command.js';
+import { RotatePeerCredentialsCommand } from './commands/rotate-peer-credentials.command.js';
+import { UpdateIdentityCommand } from './commands/update-identity.command.js';
+import { UpdatePeerCommand } from './commands/update-peer.command.js';
+import { GetIdentityQuery } from './queries/get-identity.query.js';
+import { GetPeerQuery } from './queries/get-peer.query.js';
+import { ListEventsQuery } from './queries/list-events.query.js';
+import { ListPeersQuery } from './queries/list-peers.query.js';
+import { ListRequestsQuery } from './queries/list-requests.query.js';
+import { RemoteCapabilityQuery } from './queries/remote-capability.query.js';
+
+const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
+const eventsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+
+export type RemoteCapabilityResponse =
+  | HostOverview
+  | HostHistory
+  | HostActivityItem[]
+  | DockerSummary
+  | ContainerItem[]
+  | VmSummary
+  | VmItem[]
+  | ServicesOverview
+  | SystemsOverview
+  | ServiceItem[]
+  | SystemResources
+  | SystemEventItem[]
+  | { id: string; severity: string; title: string; createdAt: string }[];
+
+@ApiTags('Servix Connect')
+@Controller('connect')
+export class ConnectController {
+  constructor(
+    private readonly identityQ: GetIdentityQuery,
+    private readonly updateIdentityCmd: UpdateIdentityCommand,
+    private readonly rotateIdentityCmd: RotateIdentityCommand,
+    private readonly resetIdentityCmd: ResetIdentityCommand,
+    private readonly createPairingCodeCmd: CreatePairingCodeCommand,
+    private readonly discoverCmd: DiscoverServersCommand,
+    private readonly probeCmd: ProbePeerCommand,
+    private readonly createReqCmd: CreateConnectionRequestCommand,
+    private readonly listReqsQ: ListRequestsQuery,
+    private readonly cancelReqCmd: CancelRequestCommand,
+    private readonly acceptReqCmd: AcceptRequestCommand,
+    private readonly rejectReqCmd: RejectRequestCommand,
+    private readonly listPeersQ: ListPeersQuery,
+    private readonly getPeerQ: GetPeerQuery,
+    private readonly updatePeerCmd: UpdatePeerCommand,
+    private readonly revokePeerCmd: RevokePeerCommand,
+    private readonly reconnectPeerCmd: ReconnectPeerCommand,
+    private readonly rotatePeerCmd: RotatePeerCredentialsCommand,
+    private readonly listEventsQ: ListEventsQuery,
+    private readonly remoteCapabilityQ: RemoteCapabilityQuery,
+  ) {}
+
+  @ApiOperation({ summary: 'Get this Servix installation identity and Servix Connect settings' })
+  @Get('identity')
+  @RequirePermission('connect:read')
+  getIdentity() {
+    return this.identityQ.run();
+  }
+
+  @ApiOperation({ summary: 'Update local installation display name, role label, and discovery settings' })
+  @Patch('identity')
+  @RequirePermission('connect:manage')
+  updateIdentity(@Body(zod(updateConnectIdentitySchema)) body: UpdateConnectIdentityInput) {
+    return this.updateIdentityCmd.execute(body);
+  }
+
+  @ApiOperation({ summary: 'Rotate local installation cryptographic identity keys' })
+  @Post('identity/rotate')
+  @HttpCode(200)
+  @RequirePermission('connect:manage')
+  @RequireStepUp()
+  rotateIdentity() {
+    return this.rotateIdentityCmd.execute();
+  }
+
+  @ApiOperation({ summary: 'Reset installation identity (for cloned VMs or restored backups)' })
+  @Post('identity/reset')
+  @HttpCode(200)
+  @RequirePermission('connect:manage')
+  @RequireStepUp()
+  resetIdentity() {
+    return this.resetIdentityCmd.execute();
+  }
+
+  @ApiOperation({ summary: 'Create a short-lived out-of-band pairing code' })
+  @Post('pairing-code')
+  @HttpCode(201)
+  @RequirePermission('connect:approve')
+  createPairingCode() {
+    return this.createPairingCodeCmd.execute();
+  }
+
+  @ApiOperation({ summary: 'Discover Servix installations on the local network via mDNS' })
+  @Post('discover')
+  @HttpCode(200)
+  @RequirePermission('connect:read')
+  discover() {
+    return this.discoverCmd.execute();
+  }
+
+  @ApiOperation({ summary: 'Probe a remote Servix server and cryptographically verify its identity' })
+  @Post('probe')
+  @HttpCode(200)
+  @RequirePermission('connect:request')
+  probe(@Body(zod(probePeerSchema)) body: ProbePeerInput) {
+    return this.probeCmd.execute(body);
+  }
+
+  @ApiOperation({ summary: 'List outgoing and incoming Servix Connect pairing requests' })
+  @Get('requests')
+  @RequirePermission('connect:read')
+  listRequests() {
+    return this.listReqsQ.run();
+  }
+
+  @ApiOperation({ summary: 'Initiate a Servix Connect connection request to another server' })
+  @Post('requests')
+  @HttpCode(201)
+  @RequirePermission('connect:request')
+  createRequest(@Body(zod(createConnectionRequestSchema)) body: CreateConnectionRequestInput) {
+    return this.createReqCmd.execute(body);
+  }
+
+  @ApiOperation({ summary: 'Cancel an outgoing Servix Connect request' })
+  @Post('requests/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('connect:request')
+  cancelRequest(@Param('id', zod(uuidParam)) id: string) {
+    return this.cancelReqCmd.execute(id);
+  }
+
+  @ApiOperation({ summary: 'Accept an incoming Servix Connect request' })
+  @Post('requests/:id/accept')
+  @HttpCode(200)
+  @RequirePermission('connect:approve')
+  acceptRequest(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(acceptConnectionRequestSchema)) body: AcceptConnectionRequestInput,
+  ) {
+    return this.acceptReqCmd.execute(id, body);
+  }
+
+  @ApiOperation({ summary: 'Reject an incoming Servix Connect request' })
+  @Post('requests/:id/reject')
+  @HttpCode(200)
+  @RequirePermission('connect:approve')
+  rejectRequest(@Param('id', zod(uuidParam)) id: string) {
+    return this.rejectReqCmd.execute(id);
+  }
+
+  @ApiOperation({ summary: 'List connected and revoked peer servers' })
+  @Get('peers')
+  @RequirePermission('server:read')
+  listPeers() {
+    return this.listPeersQ.run();
+  }
+
+  @ApiOperation({ summary: 'Get details for a connected peer server' })
+  @Get('peers/:id')
+  @RequirePermission('connect:read')
+  getPeer(@Param('id', zod(uuidParam)) id: string) {
+    return this.getPeerQ.run(id);
+  }
+
+  @ApiOperation({ summary: 'Update peer display label, role label, or inbound permissions' })
+  @Patch('peers/:id')
+  @RequirePermission('connect:manage')
+  updatePeer(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(updateConnectPeerSchema)) body: UpdateConnectPeerInput,
+  ) {
+    return this.updatePeerCmd.execute(id, body);
+  }
+
+  @ApiOperation({ summary: 'Check health and reconnect to a trusted peer server' })
+  @Post('peers/:id/reconnect')
+  @HttpCode(200)
+  @RequirePermission('connect:read')
+  reconnectPeer(@Param('id', zod(uuidParam)) id: string) {
+    return this.reconnectPeerCmd.execute(id);
+  }
+
+  @ApiOperation({ summary: 'Rotate shared machine credentials with a connected peer server' })
+  @Post('peers/:id/rotate-credentials')
+  @HttpCode(200)
+  @RequirePermission('connect:manage')
+  @RequireStepUp()
+  rotatePeerCredentials(@Param('id', zod(uuidParam)) id: string) {
+    return this.rotatePeerCmd.execute(id);
+  }
+
+  @ApiOperation({ summary: 'Immediately revoke trust for a connected peer server' })
+  @Post('peers/:id/revoke')
+  @HttpCode(200)
+  @RequirePermission('connect:manage')
+  @RequireStepUp()
+  revokePeer(@Param('id', zod(uuidParam)) id: string) {
+    return this.revokePeerCmd.execute(id);
+  }
+
+  @ApiOperation({ summary: 'List Servix Connect connection lifecycle history events' })
+  @Get('events')
+  @RequirePermission('connect:read')
+  listEvents(@Query(zod(eventsQuery)) q: { limit: number }) {
+    return this.listEventsQ.run(q.limit);
+  }
+
+  @ApiOperation({ summary: 'Fetch an explicitly authorized read-only monitoring payload from a connected peer' })
+  @Get('peers/:id/remote')
+  @RequirePermission('server:read')
+  remoteCapability(
+    @Param('id', zod(uuidParam)) id: string,
+    @Query(zod(remoteCapabilityQuerySchema)) q: RemoteCapabilityQueryInput,
+  ): Promise<RemoteCapabilityResponse> {
+    return this.remoteCapabilityQ.run(id, q) as Promise<RemoteCapabilityResponse>;
+  }
+}

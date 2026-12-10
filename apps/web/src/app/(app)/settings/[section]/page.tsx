@@ -15,6 +15,11 @@ const PREFETCH: Record<string, [readonly unknown[], string][]> = {
   'database-backup': [[qk.settingsOverview, '/settings/overview']],
   'system-updates': [[qk.update, '/updates']],
   'about-license': [[qk.settingsOverview, '/settings/overview']],
+  'servix-connect': [
+    [qk.connect.identity, '/connect/identity'],
+    [qk.connect.peers, '/connect/peers'],
+    [qk.connect.requests, '/connect/requests'],
+  ],
 };
 
 export async function generateMetadata({ params }: { params: Promise<{ section: string }> }): Promise<Metadata> {

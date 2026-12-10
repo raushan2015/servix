@@ -1,8 +1,14 @@
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import React from 'react';
+import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';
+import { t } from '@/lib/i18n';
 
 export default function AlertsRedirectScreen() {
   const { server } = useLocalSearchParams<{ server: string }>();
   if (!server) return <Redirect href="/" />;
-  return <Redirect href={`/${server}/settings/monitoring`} />;
+  return (
+    <RemoteScreenGate feature={t('Alerts')}>
+      <Redirect href={`/${server}/settings/monitoring`} />
+    </RemoteScreenGate>
+  );
 }

@@ -56,6 +56,8 @@ import type { VmRowAction } from './components/vm-row-menu';
 import { VmsHeader } from './components/vms-header';
 import { VmsTable, type VmBulkAction } from './components/vms-table';
 import { VmsTabs, type CreateKind, type VmsTab } from './components/vms-tabs';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { t as tr, tk } from '@/lib/i18n';
 
 type Dialog =
@@ -93,6 +95,11 @@ const stamp = () =>
 
 /** My-server-virtual-machine.png — ?vm= selects, ?tab= / ?action= come from the sidebar Quick Actions. */
 export function VmsView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <VmsViewContent key={activeId} isRemote={isRemote} />;
+}
+
+function VmsViewContent({ isRemote }: { isRemote: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -179,9 +186,11 @@ export function VmsView() {
   const run = (p: Promise<unknown>) =>
     p.catch((e: unknown) => e instanceof Error && e.message !== 'Cancelled' && setError(e.message));
   const needLibvirt = (fn: () => void) => () =>
-    on
-      ? fn()
-      : setError(tr('libvirt is not running on this server — see the setup steps in the list.'));
+    isRemote
+      ? undefined
+      : on
+        ? fn()
+        : setError(tr('libvirt is not running on this server — see the setup steps in the list.'));
 
   const term = q.toLowerCase();
   const visible = all.filter(
@@ -236,16 +245,21 @@ export function VmsView() {
     });
 
   function vmAct(vm: VmItem, a: 'start' | 'shutdown' | 'reboot' | 'suspend' | 'resume') {
+    if (isRemote) return;
     void run(action.mutateAsync({ name: vm.name, action: a }));
   }
   /** The VM's screen in a browser tab of its own, filling it (one tab per VM: pressing again returns to it). */
-  const openConsole = (name: string) =>
+  const openConsole = (name: string) => {
+    if (isRemote) return;
     window.open(`/vm-console?name=${encodeURIComponent(name)}`, `vm-console-${name}`);
+  };
   function onPrimary(vm: VmItem, a: VmPrimary) {
+    if (isRemote) return;
     if (a === 'console') openConsole(vm.name);
     else vmAct(vm, a);
   }
   function onRowAction(vm: VmItem, a: VmRowAction) {
+    if (isRemote) return;
     if (a === 'console') openConsole(vm.name);
     else if (a === 'logs' || a === 'settings') select(vm.name, a);
     else if (a === 'reboot' || a === 'suspend' || a === 'resume') vmAct(vm, a);
@@ -272,6 +286,7 @@ export function VmsView() {
   }
   /** One action on every chosen VM it applies to, one after the other; the first failure stops it and is shown. */
   function onBulk(chosen: VmItem[], a: VmBulkAction): Promise<unknown> {
+    if (isRemote) return Promise.resolve();
     const on = (v: VmItem) => v.state === 'running';
     const held = (v: VmItem) => v.state === 'paused' || v.state === 'suspended';
     if (a === 'force-off') {
@@ -309,6 +324,7 @@ export function VmsView() {
     else vmAct(vm, a);
   }
   function onCreate(k: CreateKind) {
+    if (isRemote) return;
     if (k === 'vm')
       needLibvirt(() => setDialog({ kind: 'create', start: { source: 'template' } }))();
     else if (k === 'import')
@@ -321,6 +337,7 @@ export function VmsView() {
   const libvirt = summary.data?.libvirt;
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <VmsHeader summary={summary.data} />
       <div className="mt-[0.75rem]">
         <VmsTabs

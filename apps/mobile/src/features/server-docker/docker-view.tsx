@@ -28,6 +28,7 @@ import { Sheet } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { TextField } from '@/components/text-field';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { GaugeRingSvg } from '@/features/server/components/gauge-ring-svg';
 import { useExecFileCommand } from '@/features/server-files/api/actions/use-file-actions';
 import { useCurrentServer } from '@/features/servers/server-context';
@@ -71,7 +72,7 @@ export function DockerView({
   initialTab = 'overview',
   onOpenContainer,
 }: DockerViewProps) {
-  const { server } = useCurrentServer();
+  const { server, activePeer, isRemotePeer } = useCurrentServer();
   const [activeTab, setActiveTab] = useState<DockerTab>(initialTab);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKind>('all');
@@ -88,8 +89,8 @@ export function DockerView({
 
   const meQuery = useMe(serverId);
   const allowed = !meQuery.data || hasAreaAccess(meQuery.data, 'docker');
-  const canOperate = hasPermission(meQuery.data, 'server:operate');
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canOperate = !isRemotePeer && hasPermission(meQuery.data, 'server:operate');
+  const canManage = !isRemotePeer && (!meQuery.data || hasPermission(meQuery.data, 'server:manage'));
 
   const execInstallMutation = useExecFileCommand(serverId);
 
@@ -298,7 +299,7 @@ export function DockerView({
       <AppHeader
         activeNav="docker"
         title={t('Docker')}
-        subtitle={server.name}
+        subtitle={activePeer?.displayName ?? server.name}
         badge={
           <View style={styles.headerBadge}>
             <Layers size={15} color={colors.brand2} />
@@ -319,6 +320,9 @@ export function DockerView({
       />
 
       <OfflineBanner lastUpdatedAt={containersQuery.dataUpdatedAt} />
+      <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
+        <RemotePeerBanner />
+      </View>
 
       {dockerFeedback ? (
         <View style={styles.dockerFeedbackBar}>
@@ -653,10 +657,12 @@ export function DockerView({
                     container={item}
                     canOperate={canOperate}
                     busyAction={actionMutation.isPending}
-                    onPress={() => onOpenContainer(item.id)}
-                    onAction={(action) =>
-                      actionMutation.mutate({ id: item.id, action })
-                    }
+                    onPress={() => {
+                      if (!isRemotePeer) onOpenContainer(item.id);
+                    }}
+                    onAction={(action) => {
+                      if (!isRemotePeer) actionMutation.mutate({ id: item.id, action });
+                    }}
                   />
                 ))}
               </View>

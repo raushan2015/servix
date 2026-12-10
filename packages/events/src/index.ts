@@ -71,6 +71,26 @@ export interface DomainEvents {
   'automation_secret.created': Base & { secretId: string; name: string; scope: string };
   'automation_secret.updated': Base & { secretId: string; name: string };
   'automation_secret.deleted': Base & { secretId: string; name: string };
+  /** Servix Connect: machine identity, pairing requests, trusted peers, security events. */
+  'connect.identity_updated': Base & { installationId: string; changes: string[] };
+  'connect.identity_rotated': Base & { installationId: string; fingerprint: string };
+  'connect.identity_reset': Base & { oldInstallationId: string; newInstallationId: string; fingerprint: string };
+  'connect.pairing_code_created': Base & { hint: string; expiresAt: string };
+  'connect.request_sent': Base & { requestId: string; peerInstallationId: string; peerName: string; peerAddress: string };
+  'connect.request_received': Base & { requestId: string; peerInstallationId: string; peerName: string; peerAddress: string; adminVerified: boolean };
+  'connect.request_cancelled': Base & { requestId: string; peerInstallationId: string; peerName: string };
+  'connect.request_accepted': Base & { requestId: string; peerInstallationId: string; peerName: string; scopes: string[] };
+  'connect.request_rejected': Base & { requestId: string; peerInstallationId: string; peerName: string };
+  'connect.request_expired': Base & { requestId: string; peerInstallationId: string; peerName: string };
+  'connect.peer_connected': Base & { peerId: string; peerInstallationId: string; peerName: string };
+  'connect.peer_disconnected': Base & { peerId: string; peerInstallationId: string; peerName: string; reason: string };
+  'connect.peer_reconnected': Base & { peerId: string; peerInstallationId: string; peerName: string };
+  'connect.peer_revoked': Base & { peerId: string; peerInstallationId: string; peerName: string; reason?: string };
+  'connect.peer_permissions_updated': Base & { peerId: string; peerInstallationId: string; peerName: string; inboundPermissions: string[] };
+  'connect.peer_credentials_rotated': Base & { peerId: string; peerInstallationId: string; peerName: string; credentialVersion: number };
+  'connect.auth_failed': Base & { peerInstallationId: string; peerName: string; reason: string };
+  'connect.protocol_incompatible': Base & { peerInstallationId: string; peerName: string; peerVersion: string };
+  'connect.suspicious_attempt': Base & { source: string; reason: string };
 }
 
 export type EventName = keyof DomainEvents;

@@ -2,13 +2,17 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatView } from '@/features/chat/chat-view';
+import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';
+import { t } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
 
 export default function ChatTabScreen() {
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ChatView />
-    </SafeAreaView>
+    <RemoteScreenGate feature={t('AI Chat')} showBack={false}>
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <ChatView />
+      </SafeAreaView>
+    </RemoteScreenGate>
   );
 }
 

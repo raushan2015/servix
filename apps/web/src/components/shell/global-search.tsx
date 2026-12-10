@@ -54,6 +54,16 @@ export function GlobalSearch({
       if (n.key === 'settings' && !settingsAccess) continue;
       out.push({ id: `nav:${n.href}`, label: n.label, hint: n.href, href: n.href, keywords: `${n.label} ${n.key}`, icon: n.icon });
     }
+    if (settingsAccess) {
+      out.push({
+        id: 'set:servix-connect',
+        label: t('Servix Connect'),
+        hint: t('Settings › Services'),
+        href: '/settings/servix-connect',
+        keywords: 'servix connect multi server discovery mdns peer remote',
+        icon: Box,
+      });
+    }
     if (serverAccess) {
       for (const n of SERVER_NAV) {
         if (n.area && !areas.includes(n.area)) continue;

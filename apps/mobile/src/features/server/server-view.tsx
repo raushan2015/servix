@@ -11,6 +11,7 @@ import { OfflineBanner } from '@/components/offline-banner';
 import { Section } from '@/components/section';
 import { Skeleton } from '@/components/skeleton';
 import { useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { dateTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -28,7 +29,7 @@ const WINDOWS: HistoryWindow[] = ['1h', '6h', '1d', '7d'];
 export function ServerView({ serverId }: { serverId: string }) {
   const router = useRouter();
   const [window, setWindow] = useState<HistoryWindow>('1h');
-  const { server } = useCurrentServer();
+  const { server, activePeer, isRemotePeer } = useCurrentServer();
   const meQuery = useMe(serverId);
   const overviewQuery = useServerOverview(serverId);
   const historyQuery = useServerHistory(serverId, window);
@@ -100,9 +101,10 @@ export function ServerView({ serverId }: { serverId: string }) {
           />
         }
       >
+        <RemotePeerBanner />
         <DashboardLaunchpad
           serverId={serverId}
-          serverName={server.name}
+          serverName={activePeer?.displayName ?? server.name}
           userName={meQuery.data?.user?.name}
           overview={overview}
           onPressSystemStatus={() => router.push(`/${serverId}/systems` as never)}
@@ -112,7 +114,10 @@ export function ServerView({ serverId }: { serverId: string }) {
           overview={overview}
           refreshing={refreshMutation.isPending}
           lastUpdatedAt={overviewQuery.dataUpdatedAt}
-          onRefresh={() => refreshMutation.mutate()}
+          readOnly={isRemotePeer}
+          onRefresh={() => {
+            if (!isRemotePeer) refreshMutation.mutate();
+          }}
         />
 
         <ResourceCards overview={overview} history={historyQuery.data} />

@@ -6,6 +6,8 @@ import { StepUpPrompt } from '@/components/security/step-up-prompt';
 // Side effect: dates print in the user's time zone, the same as on the server.
 import '@/lib/app-time-zone';
 import { AppFooter } from './app-footer';
+import { ActiveServerProvider } from '@/features/connect/active-server-context';
+import { RemoteRouteGate } from '@/features/connect/components/remote-route-gate';
 import { pageShellConfig } from './page-config';
 import { Sidebar } from './sidebar';
 import { StretchPanels } from './stretch-panels';
@@ -41,37 +43,39 @@ export function AppShell({ data, children }: { data: ShellData; children: ReactN
   useEffect(() => setMenu(false), [pathname]);
 
   return (
-    <div
-      className={
-        'flex min-h-dvh flex-col lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)] lg:overflow-hidden ' +
-        (config.footer ? 'lg:grid-rows-[3.625rem_minmax(0,1fr)_2rem]' : 'lg:grid-rows-[3.625rem_minmax(0,1fr)]')
-      }
-    >
-      <TopBar config={config} user={data.user} serverAccess={data.serverAccess} areas={data.areas} ai={data.serverManage} settings={data.settingsAccess} menuOpen={menu} onMenu={() => setMenu((m) => !m)} />
-      <main
+    <ActiveServerProvider>
+      <div
         className={
-          'min-w-0 flex-1 max-lg:space-y-[0.75rem] max-lg:px-[0.75rem] max-lg:pt-[0.75rem] max-lg:pb-[1.5rem] lg:grid lg:min-h-0 lg:grid-cols-[12.25rem_minmax(0,1fr)_auto] lg:grid-rows-[minmax(0,1fr)_auto] ' +
-          (config.bleed ? 'lg:gap-x-[0.5rem] lg:gap-y-[0.75rem] lg:pb-[1.8rem]' : 'lg:gap-x-[0.875rem] lg:gap-y-[0.6rem] lg:pt-[0.25rem] lg:pr-[0.8rem] lg:pb-[0.6rem]')
+          'flex min-h-dvh flex-col lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)] lg:overflow-hidden ' +
+          (config.footer ? 'lg:grid-rows-[3.625rem_minmax(0,1fr)_2rem]' : 'lg:grid-rows-[3.625rem_minmax(0,1fr)]')
         }
       >
-        {menu && <button type="button" aria-label={t('Close menu')} onClick={() => setMenu(false)} className="fixed inset-x-0 top-[3.5rem] bottom-0 z-40 bg-[#020b18]/70 backdrop-blur-[2px] lg:hidden" />}
-        <Sidebar
-          open={menu}
-          topNav={config.topNav}
-          search={config.search}
-          pathname={pathname}
-          serverAccess={data.serverAccess}
-          serverManage={data.serverManage}
-          areas={data.areas}
-          settingsAccess={data.settingsAccess}
-          slot={config.sidebar}
-          className={config.bottomBand ? 'lg:col-start-1 lg:row-start-1' : 'lg:col-start-1 lg:row-span-2 lg:row-start-1'}
-        />
-        {children}
-      </main>
-      {config.footer && <AppFooter status={config.footerStatus} />}
-      <StepUpPrompt />
-      <StretchPanels />
-    </div>
+        <TopBar config={config} user={data.user} serverAccess={data.serverAccess} areas={data.areas} ai={data.serverManage} settings={data.settingsAccess} menuOpen={menu} onMenu={() => setMenu((m) => !m)} />
+        <main
+          className={
+            'min-w-0 flex-1 max-lg:space-y-[0.75rem] max-lg:px-[0.75rem] max-lg:pt-[0.75rem] max-lg:pb-[1.5rem] lg:grid lg:min-h-0 lg:grid-cols-[12.25rem_minmax(0,1fr)_auto] lg:grid-rows-[minmax(0,1fr)_auto] ' +
+            (config.bleed ? 'lg:gap-x-[0.5rem] lg:gap-y-[0.75rem] lg:pb-[1.8rem]' : 'lg:gap-x-[0.875rem] lg:gap-y-[0.6rem] lg:pt-[0.25rem] lg:pr-[0.8rem] lg:pb-[0.6rem]')
+          }
+        >
+          {menu && <button type="button" aria-label={t('Close menu')} onClick={() => setMenu(false)} className="fixed inset-x-0 top-[3.5rem] bottom-0 z-40 bg-[#020b18]/70 backdrop-blur-[2px] lg:hidden" />}
+          <Sidebar
+            open={menu}
+            topNav={config.topNav}
+            search={config.search}
+            pathname={pathname}
+            serverAccess={data.serverAccess}
+            serverManage={data.serverManage}
+            areas={data.areas}
+            settingsAccess={data.settingsAccess}
+            slot={config.sidebar}
+            className={config.bottomBand ? 'lg:col-start-1 lg:row-start-1' : 'lg:col-start-1 lg:row-span-2 lg:row-start-1'}
+          />
+          <RemoteRouteGate>{children}</RemoteRouteGate>
+        </main>
+        {config.footer && <AppFooter status={config.footerStatus} />}
+        <StepUpPrompt />
+        <StretchPanels />
+      </div>
+    </ActiveServerProvider>
   );
 }

@@ -32,6 +32,8 @@ import { ServiceTemplatesCard } from './components/service-templates-card';
 import { ServicesStats } from './components/services-stats';
 import { StartupConfigCard } from './components/startup-config-card';
 import type { ServiceTemplate } from './service-templates';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { t as tr } from '@/lib/i18n';
 
 type Action = 'start' | 'stop' | 'restart' | 'reload';
@@ -49,8 +51,13 @@ const DONE: Record<Action, string> = { start: 'Started', stop: 'Stopped', restar
 
 /** My Server › Settings › Services (My-server-Settings-Services.png). */
 export function ServicesView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <ServicesViewContent key={activeId} isRemote={isRemote} />;
+}
+
+function ServicesViewContent({ isRemote }: { isRemote: boolean }) {
   const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = !isRemote && (useMe().data?.permissions.includes('server:manage') ?? false);
   const svc = useServices();
   const o = svc.data;
   const os = useServerOverview().data?.system.osName.split(' ')[0];
@@ -71,7 +78,7 @@ export function ServicesView() {
   const reloadUnits = useDaemonReload();
   const del = useDeleteService();
 
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['server', 'services'] });
+  const refresh = () => void qc.invalidateQueries({ queryKey: isRemote ? ['remote'] : ['server', 'services'] });
   const act = <T,>(b: typeof busy, p: Promise<T>, done: string | ((r: T) => string)) => {
     setBusy(b);
     return fb.run(p, done).finally(() => setBusy(null));
@@ -115,6 +122,7 @@ export function ServicesView() {
 
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader icon={Layers} crumb={tr('Services')} title={tr('Services Settings')} subtitle={tr('Manage {v1} services, enable/disable services, configure auto-start and view service logs on your {v2} server.', { v1: systemd ? 'systemd' : init === 'openrc' ? 'OpenRC' : init ? 'init' : '', v2: os ?? 'Linux' })} updatedAt={svc.dataUpdatedAt || undefined} refreshing={svc.isFetching || detail.isFetching} onRefresh={refresh} />
       {/* The settings list stops above the bottom cards, which run under it (as in the mockup). */}
       <div className="relative mt-[0.9rem] grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[12.35rem_minmax(0,1fr)_25.2rem] lg:grid-rows-[5.65rem_minmax(0,1fr)_6.2rem] gap-x-[0.75rem] gap-y-[0.75rem]">

@@ -39,6 +39,14 @@ export async function pruneRecords(prisma: PrismaClient, now = new Date()): Prom
     verification: await prisma.verification.deleteMany({ where: { expiresAt: older(RETENTION_DAYS.expired) } }),
     // A file of an email that never left (the API removes the others itself).
     email_attachment: await prisma.emailAttachment.deleteMany({ where: { createdAt: older(RETENTION_DAYS.expired) } }),
+    connect_pairing_code: await prisma.connectPairingCode.deleteMany({ where: { expiresAt: older(RETENTION_DAYS.expired) } }),
+    connect_request: await prisma.connectRequest.deleteMany({
+      where: {
+        status: { in: ['expired', 'cancelled', 'rejected', 'failed'] },
+        updatedAt: older(RETENTION_DAYS.deletedChat),
+      },
+    }),
+    connect_event: await prisma.connectEvent.deleteMany({ where: { createdAt: older(RETENTION_DAYS.activity) } }),
   };
   return Object.fromEntries(Object.entries(counts).map(([table, r]) => [table, r.count]));
 }

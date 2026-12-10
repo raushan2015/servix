@@ -17,6 +17,7 @@ import { UpdateButton } from '@/features/updates/components/update-button';
 import { NotificationsBell } from '@/features/notifications/components/notifications-bell';
 import { Avatar } from './avatar';
 import { GlobalSearch } from './global-search';
+import { GlobalServerSelector } from './global-server-selector';
 import { ProfileMenu } from './profile-menu';
 import type { ShellUser } from './types';
 import { t } from '@/lib/i18n';
@@ -89,6 +90,8 @@ export function TopBar({
         className="ml-auto hidden h-[2.15rem] w-[16.9rem] max-lg:max-w-full shrink-0 items-center gap-[0.6rem] rounded-[0.5rem] border border-line bg-field lg:flex px-[0.8rem] text-muted focus-within:border-brand/60"
         inputClassName="w-full bg-transparent text-[0.8rem] text-ink outline-none placeholder:text-muted"
       />
+
+      <GlobalServerSelector className="ml-[0.75rem] shrink-0 max-lg:hidden" />
 
       <UpdateButton />
 

@@ -15,6 +15,7 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -49,6 +50,7 @@ export function ProfileMenu({ user, settings, children }: { user: ShellUser; /**
   const { data: techshan } = useTechshanAccount();
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const qc = useQueryClient();
 
   useEffect(() => {
     if (!open) return;
@@ -63,6 +65,14 @@ export function ProfileMenu({ user, settings, children }: { user: ShellUser; /**
   }, [open]);
 
   async function signOut() {
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem('servix.connect.activeServerId');
+      } catch {
+        /* ignore */
+      }
+    }
+    qc.removeQueries({ queryKey: ['remote'] });
     await authClient.signOut();
     router.replace('/login');
     router.refresh();

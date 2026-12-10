@@ -34,6 +34,7 @@ import { Sheet } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { TextField } from '@/components/text-field';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { GaugeRingSvg } from '@/features/server/components/gauge-ring-svg';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { bytes, dateTime } from '@/lib/format';
@@ -90,13 +91,13 @@ export interface VmsViewProps {
 
 export function VmsView({ serverId: propServerId, onOpenVm }: VmsViewProps = {}) {
   const router = useRouter();
-  const { server, serverId: ctxServerId } = useCurrentServer();
+  const { server, serverId: ctxServerId, activePeer, isRemotePeer } = useCurrentServer();
   const serverId = propServerId ?? ctxServerId;
 
   const meQuery = useMe(serverId);
   const allowed = !meQuery.data || hasAreaAccess(meQuery.data, 'vms');
-  const canOperate = !meQuery.data || hasPermission(meQuery.data, 'server:operate');
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canOperate = !isRemotePeer && (!meQuery.data || hasPermission(meQuery.data, 'server:operate'));
+  const canManage = !isRemotePeer && (!meQuery.data || hasPermission(meQuery.data, 'server:manage'));
 
   const summaryQuery = useVmSummary(serverId);
   const vmsQuery = useVms(serverId);
@@ -146,6 +147,7 @@ export function VmsView({ serverId: propServerId, onOpenVm }: VmsViewProps = {})
   }, [vmsQuery.data, filter, search]);
 
   const handleOpenVm = (vm: VmItem) => {
+    if (isRemotePeer) return;
     if (onOpenVm) {
       onOpenVm(vm.name);
       return;
@@ -277,7 +279,7 @@ export function VmsView({ serverId: propServerId, onOpenVm }: VmsViewProps = {})
       <AppHeader
         activeNav="vms"
         title={t('Virtual Machine')}
-        subtitle={server.name}
+        subtitle={activePeer?.displayName ?? server.name}
         badge={
           <View style={styles.headerBadge}>
             <Monitor size={15} color={colors.cyan} />
@@ -312,6 +314,7 @@ export function VmsView({ serverId: propServerId, onOpenVm }: VmsViewProps = {})
           />
         }
       >
+        <RemotePeerBanner />
         {activeTab !== 'overview' ? (
           <Button
             label={t('Back to Overview')}

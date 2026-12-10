@@ -37,6 +37,93 @@ export class NotificationTriggers {
           link: '/profile?tab=security',
         });
         return;
+      case 'connect.request_received':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'security',
+          title: `Connection request from ${e.peerName}`,
+          body: `${e.peerAddress} requested to connect via Servix Connect. Review its fingerprint and approve or reject in Settings › Servix Connect.`,
+          link: '/settings/servix-connect?tab=requests',
+          tone: 'info',
+          facts: {
+            text: null,
+            rows: [
+              { label: 'Server', value: e.peerName },
+              { label: 'Address', value: e.peerAddress },
+              { label: 'Admin Verified', value: e.adminVerified ? 'Yes' : 'Pairing code' },
+            ],
+          },
+        });
+        return;
+      case 'connect.request_accepted':
+      case 'connect.peer_connected':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'general',
+          email: false,
+          title: `Servix Connect: ${e.peerName} connected`,
+          body: `${e.peerName} is now a trusted peer server.`,
+          link: '/settings/servix-connect',
+        });
+        return;
+      case 'connect.request_rejected':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'general',
+          email: false,
+          title: `Servix Connect: ${e.peerName} rejected the request`,
+          body: `Your connection request to ${e.peerName} was rejected.`,
+          link: '/settings/servix-connect?tab=requests',
+        });
+        return;
+      case 'connect.peer_disconnected':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'system_alert',
+          email: false,
+          title: `Servix Connect: ${e.peerName} offline`,
+          body: e.reason || 'Peer stopped responding to health checks.',
+          link: '/settings/servix-connect',
+        });
+        return;
+      case 'connect.auth_failed':
+      case 'connect.suspicious_attempt':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'security',
+          title: name === 'connect.suspicious_attempt' ? 'Servix Connect: suspicious connection attempt blocked' : `Servix Connect: authentication failed (${e.peerName})`,
+          body: e.reason,
+          link: '/settings/servix-connect?tab=history',
+          tone: 'danger',
+        });
+        return;
+      case 'connect.peer_revoked':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'security',
+          email: false,
+          title: `Servix Connect: ${e.peerName} revoked`,
+          body: e.reason || 'Trust relationship was revoked.',
+          link: '/settings/servix-connect',
+        });
+        return;
+      case 'connect.protocol_incompatible':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'system_alert',
+          email: false,
+          title: `Servix Connect: ${e.peerName} protocol incompatible (${e.peerVersion})`,
+          body: 'Update Servix on both servers to restore full compatibility.',
+          link: '/settings/servix-connect',
+        });
+        return;
       default:
         return;
     }

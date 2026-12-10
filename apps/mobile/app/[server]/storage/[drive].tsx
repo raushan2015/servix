@@ -1,8 +1,14 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
+import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';
 import { DriveDetailView } from '@/features/server-storage/drive-detail-view';
+import { t } from '@/lib/i18n';
 
 export default function DriveDetailScreen() {
   const { drive } = useLocalSearchParams<{ drive: string }>();
-  return <DriveDetailView driveName={drive ?? 'sda'} />;
+  return (
+    <RemoteScreenGate feature={t('Storage')}>
+      <DriveDetailView driveName={drive ?? 'sda'} />
+    </RemoteScreenGate>
+  );
 }

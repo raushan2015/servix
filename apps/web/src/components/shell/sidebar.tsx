@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { GlobalSearch } from './global-search';
+import { GlobalServerSelector } from './global-server-selector';
 import type { PageShellConfig, SidebarSlot } from './page-config';
 import { PromoCard } from './promo-card';
 import { ServerQuickActions } from './server-quick-actions';
@@ -67,6 +68,7 @@ export function Sidebar({
       className={`flex min-h-0 flex-col gap-[0.6rem] max-lg:fixed max-lg:top-[3.5rem] max-lg:bottom-0 max-lg:left-0 max-lg:z-50 max-lg:w-[17.5rem] max-lg:max-w-[85vw] max-lg:overflow-y-auto max-lg:border-r max-lg:border-[#102139] max-lg:bg-[#030d1c] max-lg:pt-[0.6rem] max-lg:pr-[0.5rem] max-lg:pb-[1rem] max-lg:transition-transform max-lg:duration-200 lg:overflow-hidden ${open ? '' : 'max-lg:invisible max-lg:-translate-x-full'} ${className ?? ''}`}
     >
       <div className="shrink-0 pl-[0.5rem] lg:hidden">
+        <GlobalServerSelector className="mb-[0.6rem] w-full [&>button]:w-full [&>button]:max-w-none" />
         <GlobalSearch
           placeholder={search}
           serverAccess={serverAccess}
