@@ -88,3 +88,34 @@ describe('api keys', () => {
     expect((await b.del(`/me/api-keys/${key.id}`)).status).toBe(404);
   });
 });
+
+describe('techshan.app linking', () => {
+  it('returns status, generates /connect URL for server managers, and handles unverified callback safely', async () => {
+    const { client: host } = await hostCompany();
+    const status = (await host.get('/me/techshan-account')).body;
+    expect(status).toMatchObject({
+      connected: false,
+      email: null,
+      canManage: true,
+    });
+    expect(status.serverId).toMatch(/^TS(-[0-9A-F]{4}){5}$/);
+
+    const connect = (await host.post('/me/techshan-account/connect', {
+      panelUrl: 'https://panel.example.com',
+      returnOrigin: 'https://panel.example.com',
+    })).body;
+    const u = new URL(connect.url);
+    expect(u.pathname).toBe('/connect');
+    expect(u.searchParams.get('server')).toBe(status.serverId);
+    expect(u.searchParams.get('panelUrl')).toBe('https://panel.example.com');
+    expect(u.searchParams.get('return')).toBe('https://panel.example.com/api/v1/me/techshan-account/callback');
+
+    const { client: tenant } = await newCompany();
+    expect((await tenant.post('/me/techshan-account/connect', {})).status).toBe(403);
+    expect((await host.post('/me/techshan-account/sync', {})).status).toBe(409);
+
+    const badCb = await fetch(`${API()}/api/v1/me/techshan-account/callback?code=bad&state=unknown`, { redirect: 'manual' });
+    expect(badCb.status).toBe(302);
+    expect(badCb.headers.get('location')).toContain('/settings/about-license?techshan=error');
+  });
+});

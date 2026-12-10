@@ -16,6 +16,7 @@ import {
   type SavedServer,
 } from '@/lib/servers';
 import { colors, spacing } from '@/lib/theme';
+import { TechshanConnectCard } from './techshan-connect-card';
 
 interface ServerReachability {
   reachable: boolean;
@@ -162,6 +163,8 @@ export function ServersView({
         onCancel={() => setConfirmRemove(null)}
         onConfirm={() => void handleRemove()}
       />
+
+      <TechshanConnectCard compact />
     </ScrollView>
   );
 }

@@ -17,6 +17,9 @@ export default function AddServerScreen() {
         onDemoReady={(serverId) => {
           router.replace(`/${serverId}/(tabs)`);
         }}
+        onSyncedMultiple={() => {
+          router.replace('/?list=1');
+        }}
         onCancel={() => {
           router.back();
         }}

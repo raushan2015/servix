@@ -92,3 +92,21 @@ export interface NotificationFeed {
   /** Email delivery is set up on this server (SMTP). */
   emailConfigured: boolean;
 }
+
+/** GET /me/techshan-account — link between this Servix panel and techshan.app for mobile discovery & updates. */
+export interface TechshanAccountStatus {
+  connected: boolean;
+  email: string | null;
+  name: string | null;
+  serverId: string;
+  panelUrl: string;
+  linkedAt: string | null;
+  lastSyncedAt: string | null;
+  techshanUrl: string;
+  canManage: boolean;
+}
+
+/** POST /me/techshan-account/connect — browser URL to sign in and approve linking on techshan.app. */
+export interface TechshanConnectUrl {
+  url: string;
+}

@@ -1,7 +1,9 @@
 'use client';
 
+import { Suspense } from 'react';
 import { useSettingsOverview } from '../api/queries';
 import { SectionCard } from './section-card';
+import { TechshanAccountCard } from './techshan-account-card';
 import { t } from '@/lib/i18n';
 
 export function AboutLicenseSection() {
@@ -38,6 +40,11 @@ export function AboutLicenseSection() {
           {t('Your server data, files, credentials, and AI conversations stay on your own machine. Only release version metadata is checked when looking for Servix updates.')}
         </p>
       </SectionCard>
+      <div className="lg:col-span-2">
+        <Suspense fallback={null}>
+          <TechshanAccountCard />
+        </Suspense>
+      </div>
     </div>
   );
 }

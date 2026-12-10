@@ -80,7 +80,7 @@ export const SETTINGS: SettingsGroup[] = [
       { slug: 'automation', get title() { return t('Automation'); }, get description() { return t('Create, schedule and monitor server scripts'); }, icon: SquareTerminal, tile: 'bg-[#7c3aed]', href: s('automation'), keywords: 'automation scripts cron bash shell schedule jobs runner logs' },
       { slug: 'database-backup', get title() { return t('Database & Backup'); }, get description() { return t('Backup, restore, data export, maintenance tools'); }, icon: Database, tile: 'bg-[#1d4ed8]', href: s('database-backup'), keywords: 'backup restore export maintenance' },
       { slug: 'system-updates', get title() { return t('System Updates'); }, get description() { return t('Installed version, new versions and installing them'); }, icon: CloudUpload, tile: 'bg-[#2563eb]', href: s('system-updates'), keywords: 'version update migrations release' },
-      { slug: 'about-license', get title() { return t('About & License'); }, get description() { return t('System information and open-source license'); }, icon: Info, tile: 'bg-[#475569]', href: s('about-license'), keywords: 'about license open source apache version' },
+      { slug: 'about-license', get title() { return t('About & License'); }, get description() { return t('System information, open-source license, and techshan.app mobile sync'); }, icon: Info, tile: 'bg-[#475569]', href: s('about-license'), keywords: 'about license open source apache version techshan mobile sync connect' },
     ],
   },
 ];

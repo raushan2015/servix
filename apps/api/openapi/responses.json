@@ -569,6 +569,13 @@
     ]
    }
   },
+  "MeController_connectTechshanAccount": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/TechshanConnectUrl"
+   }
+  },
   "MeController_createSocketTicket": {
    "body": true,
    "contentType": "application/json",
@@ -581,6 +588,24 @@
    "contentType": "application/json",
    "schema": {
     "$ref": "#/components/schemas/Me"
+   }
+  },
+  "MeController_disconnectTechshanAccount": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "enum": [
+       true
+      ]
+     }
+    },
+    "required": [
+     "ok"
+    ]
    }
   },
   "MeController_export": {
@@ -892,6 +917,20 @@
      "active",
      "until"
     ]
+   }
+  },
+  "MeController_syncTechshanAccount": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/TechshanAccountStatus"
+   }
+  },
+  "MeController_techshanAccount": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/TechshanAccountStatus"
    }
   },
   "MeController_update": {
@@ -24372,6 +24411,66 @@
     "exitNode",
     "exitNodeOption",
     "direct"
+   ]
+  },
+  "TechshanAccountStatus": {
+   "description": "GET /me/techshan-account — link between this Servix panel and techshan.app for mobile discovery & updates.",
+   "type": "object",
+   "properties": {
+    "connected": {
+     "type": "boolean"
+    },
+    "email": {
+     "type": "string",
+     "nullable": true
+    },
+    "name": {
+     "type": "string",
+     "nullable": true
+    },
+    "serverId": {
+     "type": "string"
+    },
+    "panelUrl": {
+     "type": "string"
+    },
+    "linkedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "lastSyncedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "techshanUrl": {
+     "type": "string"
+    },
+    "canManage": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "connected",
+    "email",
+    "name",
+    "serverId",
+    "panelUrl",
+    "linkedAt",
+    "lastSyncedAt",
+    "techshanUrl",
+    "canManage"
+   ]
+  },
+  "TechshanConnectUrl": {
+   "description": "POST /me/techshan-account/connect — browser URL to sign in and approve linking on techshan.app.",
+   "type": "object",
+   "properties": {
+    "url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "url"
    ]
   },
   "TelegramChannel": {

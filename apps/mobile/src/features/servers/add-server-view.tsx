@@ -18,11 +18,14 @@ import { PanelProbeError, probePanel } from '@/lib/auth';
 import { activateDemoServer, isDemoAddressInput } from '@/lib/demo-mode';
 import { t } from '@/lib/i18n';
 import { upsertServer } from '@/lib/servers';
+import { type TechshanSyncResult } from '@/lib/techshan';
 import { colors, radii, spacing } from '@/lib/theme';
+import { TechshanConnectCard } from './techshan-connect-card';
 
 export interface AddServerViewProps {
   onServerReady: (serverId: string) => void;
   onDemoReady?: (serverId: string) => void;
+  onSyncedMultiple?: () => void;
   onCancel?: () => void;
   initialAddress?: string;
 }
@@ -33,6 +36,7 @@ export interface AddServerViewProps {
 export function AddServerView({
   onServerReady,
   onDemoReady,
+  onSyncedMultiple,
   onCancel,
   initialAddress = '',
 }: AddServerViewProps) {
@@ -225,6 +229,17 @@ export function AddServerView({
         <Text style={styles.dividerText}>{t('or')}</Text>
         <View style={styles.dividerLine} />
       </View>
+
+      <TechshanConnectCard
+        compact
+        onSynced={(sync: TechshanSyncResult) => {
+          if (sync.imported.length === 1) {
+            onServerReady(sync.imported[0]!.id);
+          } else if (sync.imported.length > 1) {
+            onSyncedMultiple?.();
+          }
+        }}
+      />
 
       <Button
         label={t('Try Demo Server')}

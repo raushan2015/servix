@@ -6,6 +6,7 @@ export const qk = {
   feedback: ['feedback'] as const,
   apiKeys: ['me', 'api-keys'] as const,
   sessions: ['me', 'sessions'] as const,
+  techshanAccount: ['me', 'techshan-account'] as const,
   systemsOverview: ['systems', 'overview'] as const,
   services: ['systems', 'services'] as const,
   service: (key: string) => ['systems', 'service', key] as const,

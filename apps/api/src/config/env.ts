@@ -23,6 +23,8 @@ const EnvSchema = z.object({
   HOST_OWNER_ORG: z.string().default(''),
   /** Address people open Servix at, for links in emails (defaults to WEB_URL). */
   PUBLIC_URL: z.string().default(''),
+  /** TECHSHAN account portal URL for panel linking and mobile sync. */
+  TECHSHAN_URL: z.string().default('https://techshan.app'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ApiKeyItem, Me } from '@servix/types';
+import type { ApiKeyItem, Me, TechshanAccountStatus } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
@@ -9,6 +9,9 @@ import { qk, qs } from '@/lib/query-keys';
 export const useMe = () => useQuery({ queryKey: qk.me, queryFn: () => api<Me>('/me') });
 
 export const useApiKeys = () => useQuery({ queryKey: qk.apiKeys, queryFn: () => api<ApiKeyItem[]>('/me/api-keys') });
+
+export const useTechshanAccount = () =>
+  useQuery({ queryKey: qk.techshanAccount, queryFn: () => api<TechshanAccountStatus>('/me/techshan-account') });
 
 export interface SessionItem {
   id: string;

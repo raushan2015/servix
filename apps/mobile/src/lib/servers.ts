@@ -10,6 +10,7 @@ import { createMMKV } from 'react-native-mmkv';
 
 export interface SavedServer {
   id: string;
+  remoteServerId?: string;
   name: string;
   address: string;
   version: string;
@@ -97,20 +98,29 @@ function makeServerId(address: string): string {
 
 export function upsertServer(input: {
   id?: string;
+  remoteServerId?: string;
   name: string;
   address: string;
   version: string;
   sso?: { google: boolean; microsoft: boolean; github: boolean };
   allowPublicHttp?: boolean;
+  setActive?: boolean;
 }): SavedServer {
   const list = getServers();
   const normalizedAddress = input.address.replace(/\/+$/, '');
-  const existing = list.find((s) => (input.id && s.id === input.id) || s.address === normalizedAddress);
+  const existing = list.find(
+    (s) =>
+      (input.id && s.id === input.id) ||
+      (input.remoteServerId && s.remoteServerId === input.remoteServerId) ||
+      s.address === normalizedAddress,
+  );
   const now = new Date().toISOString();
+  const activate = input.setActive !== false;
 
   if (existing) {
     const updated: SavedServer = {
       ...existing,
+      remoteServerId: input.remoteServerId ?? existing.remoteServerId,
       name: input.name.trim() || existing.name,
       address: normalizedAddress,
       version: input.version || existing.version,
@@ -119,13 +129,14 @@ export function upsertServer(input: {
       lastUsedAt: now,
     };
     writeServers(list.map((s) => (s.id === existing.id ? updated : s)));
-    storage.set(ACTIVE_SERVER_KEY, updated.id);
+    if (activate) storage.set(ACTIVE_SERVER_KEY, updated.id);
     notify();
     return updated;
   }
 
   const created: SavedServer = {
     id: input.id ?? makeServerId(normalizedAddress),
+    remoteServerId: input.remoteServerId,
     name: input.name.trim() || normalizedAddress.replace(/^https?:\/\//, ''),
     address: normalizedAddress,
     version: input.version,
@@ -135,7 +146,9 @@ export function upsertServer(input: {
     lastUsedAt: now,
   };
   writeServers([...list, created]);
-  storage.set(ACTIVE_SERVER_KEY, created.id);
+  if (activate || !storage.getString(ACTIVE_SERVER_KEY)) {
+    storage.set(ACTIVE_SERVER_KEY, created.id);
+  }
   notify();
   return created;
 }
