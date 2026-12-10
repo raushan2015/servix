@@ -28,7 +28,7 @@ jobs:
   tag:
     needs: checks
     # Self-hosted runner on the dev server (GitHub-hosted minutes unavailable).
-    runs-on: [self-hosted, ai-office]
+    runs-on: [self-hosted, servix]
     permissions:
       contents: write
     outputs:
@@ -91,7 +91,7 @@ jobs:
   bundle:
     needs: tag
     if: needs.tag.outputs.skip == 'false'
-    runs-on: [self-hosted, ai-office]
+    runs-on: [self-hosted, servix]
     permissions:
       contents: write
     env:
