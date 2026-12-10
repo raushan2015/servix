@@ -3,14 +3,24 @@
 import { CheckCircle2, Cloud, ExternalLink, RefreshCw, Unlink } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { SectionCard } from './section-card';
-import { useTechshanAccount } from '@/features/profile/api/queries';
+import { useMe, useTechshanAccount } from '@/features/profile/api/queries';
 import { useConnectTechshan } from '@/features/profile/api/actions/use-connect-techshan';
 import { useSyncTechshan } from '@/features/profile/api/actions/use-sync-techshan';
 import { useDisconnectTechshan } from '@/features/profile/api/actions/use-disconnect-techshan';
 import { t } from '@/lib/i18n';
 
+function resolveFirstName(remoteName: string | null | undefined, email: string, localUser?: { email: string; name: string }): string | null {
+  const emailLower = email.trim().toLowerCase();
+  const cleanRemote = remoteName?.trim() ?? '';
+  const localMatch = localUser && localUser.email.trim().toLowerCase() === emailLower ? localUser.name.trim() : '';
+  const candidate = (cleanRemote && cleanRemote.toLowerCase() !== emailLower ? cleanRemote : '') || localMatch;
+  if (!candidate || candidate.toLowerCase() === emailLower) return null;
+  return candidate.split(/\s+/)[0] || null;
+}
+
 export function TechshanAccountCard() {
   const { data } = useTechshanAccount();
+  const { data: me } = useMe();
   const connect = useConnectTechshan();
   const sync = useSyncTechshan();
   const disconnect = useDisconnectTechshan();
@@ -58,7 +68,11 @@ export function TechshanAccountCard() {
           <div className="grid grid-cols-[9rem_minmax(0,1fr)]">
             <dt className="text-ink-2">{t('Account')}</dt>
             <dd className="break-words text-ink">
-              {data.name ? `${data.name} (${data.email})` : data.email}
+              {(() => {
+                const email = data.email ?? '';
+                const firstName = email ? resolveFirstName(data.name, email, me?.user) : null;
+                return firstName ? `${email} (${firstName})` : email;
+              })()}
             </dd>
           </div>
         )}

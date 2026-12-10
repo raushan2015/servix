@@ -135,7 +135,14 @@ export function TechshanConnectCard({ onSynced, compact = false }: TechshanConne
             <View style={styles.meta}>
               <Text style={styles.title}>{t('techshan.app Account')}</Text>
               <Text style={styles.subtitle} numberOfLines={1}>
-                {account.user.email}
+                {(() => {
+                  const rawName = (account.user.firstName || account.user.name || '').trim();
+                  const firstName =
+                    rawName && rawName.toLowerCase() !== account.user.email.trim().toLowerCase()
+                      ? rawName.split(/\s+/)[0] || ''
+                      : '';
+                  return firstName ? `${account.user.email} (${firstName})` : account.user.email;
+                })()}
               </Text>
             </View>
           </View>

@@ -13,7 +13,9 @@ const TOKEN_KEY = 'servix.techshan.token';
 export interface TechshanUser {
   id: string;
   email: string;
-  name: string;
+  name?: string;
+  firstName?: string;
+  lastName?: string;
 }
 
 export interface TechshanSessionState {

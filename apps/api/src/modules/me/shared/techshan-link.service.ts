@@ -16,6 +16,11 @@ const SERVER_ID_RE = /^TS(-[0-9A-F]{4}){5}$/;
 const STATE_TTL_MS = 10 * 60_000;
 const CHECKIN_INTERVAL_MS = 5 * 60_000;
 
+function sanitizeAccountName(rawName: string | undefined, email: string): string {
+  const trimmed = rawName?.trim() ?? '';
+  return trimmed && trimmed.toLowerCase() !== email.trim().toLowerCase() ? trimmed : '';
+}
+
 interface StoredLink {
   email: string;
   name: string;
@@ -137,10 +142,11 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
 
   async status(canManage: boolean): Promise<TechshanAccountStatus> {
     const [serverId, link] = await Promise.all([this.serverId(), this.storedLink()]);
+    const cleanName = link ? sanitizeAccountName(link.name, link.email) : '';
     return {
       connected: !!link,
       email: link?.email ?? null,
-      name: link?.name ?? null,
+      name: cleanName || null,
       serverId,
       panelUrl: link ? this.effectivePanelUrl(link.panelUrl) : this.panelAddress.url(),
       linkedAt: link?.linkedAt ?? null,
@@ -237,7 +243,7 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
       const now = new Date().toISOString();
       await this.settings.set(SETTING_LINK_KEY, {
         email: data.account.email,
-        name: data.account.name ?? data.account.email,
+        name: sanitizeAccountName(data.account.name, data.account.email),
         syncToken: this.settings.seal(data.syncToken),
         panelUrl: normalizeHttpUrl(data.server?.panelUrl) || pending.panelUrl,
         linkedAt: now,
@@ -283,10 +289,15 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
     const body = (await res.json().catch(() => null)) as { account?: { email?: string; name?: string } } | null;
     const saved = this.settings.get<StoredLink>(SETTING_LINK_KEY);
     if (saved) {
+      const nextEmail = body?.account?.email || saved.email;
+      const nextName =
+        body?.account?.name !== undefined
+          ? sanitizeAccountName(body.account.name, nextEmail)
+          : sanitizeAccountName(saved.name, nextEmail);
       await this.settings.set(SETTING_LINK_KEY, {
         ...saved,
-        email: body?.account?.email || saved.email,
-        name: body?.account?.name || saved.name,
+        email: nextEmail,
+        name: nextName,
         panelUrl,
         lastSyncedAt: new Date().toISOString(),
       } satisfies StoredLink);
