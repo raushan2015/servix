@@ -2,16 +2,20 @@
 
 import type { serviceCommandSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateServices } from '../invalidate';
 
 /** Run an allow-listed systemctl / init-script command for one service. */
 export function useRunServiceCommand() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof serviceCommandSchema>) => withStepUp(() => api<{ code: number | null; output: string }>('/server/services/command', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateServices(qc),
-  });
+  return useScopedMutation<z.input<typeof serviceCommandSchema>, { code: number | null; output: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ code: number | null; output: string }>(serverId, '/server/services/command', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+      }),
+    (qc, serverId) => invalidateServices(qc, serverId),
+  );
 }

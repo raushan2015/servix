@@ -1,14 +1,18 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Create a network. */
 export function useCreateNetwork() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name: string; driver: string }) => api<{ ok: true }>('/server/docker/networks', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<{ name: string; driver: string }, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/docker/networks', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

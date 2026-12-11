@@ -62,7 +62,13 @@ export function RemotePeerBanner() {
           ? t('Remote server is {status}. Live metrics are unavailable.', {
               status: statusText,
             })
-          : t('Read-only remote monitoring via Servix Connect.')}
+          : activePeer?.outboundAccessLevel === 'full_admin' && activePeer?.supportsRemoteAdmin
+            ? t('Full remote administration active via Servix Connect.')
+            : activePeer?.outboundAccessLevel === 'custom' && activePeer?.supportsRemoteAdmin
+              ? t('Custom remote access ({count} permissions) via Servix Connect.', {
+                  count: activePeer.outboundPermissions.length,
+                })
+              : t('Read-only remote monitoring via Servix Connect.')}
       </Text>
     </View>
   );

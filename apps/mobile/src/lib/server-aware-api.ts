@@ -25,6 +25,7 @@ export interface MobileServerAwareRequestInit extends RequestInit {
   operationUuid?: string;
   targetServer?: MobileRemoteTargetDescriptor;
   skipRemoteConfirm?: boolean;
+  requiresStepUp?: boolean;
 }
 
 export function scopedServerId(serverId: string, activePeerId: string | null): string {
@@ -74,7 +75,9 @@ export async function peerAwareServerApi<T>(
     : init?.remoteCapability;
 
   if (!activePeerId) {
-    return serverApi<T>(serverId, localPath, init);
+    return init?.requiresStepUp
+      ? withStepUp(serverId, () => serverApi<T>(serverId, localPath, init))
+      : serverApi<T>(serverId, localPath, init);
   }
 
   const method = (init?.method ?? 'GET').toUpperCase();

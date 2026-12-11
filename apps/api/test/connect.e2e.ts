@@ -754,5 +754,74 @@ describe('Servix Connect e2e', () => {
     expect(delOk.status, JSON.stringify(delOk.body)).toBe(200);
     const peer2ChatsFinal = await peer2Owner.client.get('/chats');
     expect(peer2ChatsFinal.body.some((c: any) => c.id === createdChatId)).toBe(false);
+
+    // 10. Phase 2 Milestone 4: Docker & System Services remote permission isolation
+    // peer2OnA currently lacks 'docker:manage' & 'services:manage', so both fail closed (403 PEER_SCOPE_DENIED)
+    const deniedDockerAction = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.docker.containers.action`,
+      {
+        body: { id: 'nginx', action: 'restart' },
+        confirmation: {
+          installationId: peer2IdentityOnB.installationId,
+          displayName: peer2IdentityOnB.displayName,
+          targetResource: 'nginx',
+        },
+      },
+    );
+    expect(deniedDockerAction.status).toBe(403);
+    expect(deniedDockerAction.body.code).toBe('PEER_SCOPE_DENIED');
+
+    const deniedServiceAction = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.services.action`,
+      {
+        body: { name: 'nginx', action: 'restart' },
+        confirmation: {
+          installationId: peer2IdentityOnB.installationId,
+          displayName: peer2IdentityOnB.displayName,
+          targetResource: 'nginx',
+        },
+      },
+    );
+    expect(deniedServiceAction.status).toBe(403);
+    expect(deniedServiceAction.body.code).toBe('PEER_SCOPE_DENIED');
+
+    // Grant docker:manage + services:read + services:manage on Peer 2 and sync on Host A
+    await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: ['docker:read', 'docker:manage', 'services:read', 'services:manage'],
+    });
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    // Now operations pass Origin RBAC/scope/confirmation AND Destination delegation/RBAC (failing only on test host-agent socket)
+    const dockerReachDest = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.docker.containers.action`,
+      {
+        body: { id: 'nginx', action: 'restart' },
+        targetResource: 'nginx',
+        confirmation: {
+          installationId: peer2IdentityOnB.installationId,
+          displayName: peer2IdentityOnB.displayName,
+          targetResource: 'nginx',
+        },
+      },
+    );
+    expect([502, 503]).toContain(dockerReachDest.status);
+    expect(dockerReachDest.body.code).not.toBe('PEER_SCOPE_DENIED');
+    expect(dockerReachDest.body.code).not.toBe('FORBIDDEN');
+
+    const serviceReachDest = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.services.action`,
+      {
+        body: { name: 'nginx', action: 'restart' },
+        targetResource: 'nginx',
+        confirmation: {
+          installationId: peer2IdentityOnB.installationId,
+          displayName: peer2IdentityOnB.displayName,
+          targetResource: 'nginx',
+        },
+      },
+    );
+    expect([502, 503]).toContain(serviceReachDest.status);
+    expect(serviceReachDest.body.code).not.toBe('PEER_SCOPE_DENIED');
+    expect(serviceReachDest.body.code).not.toBe('FORBIDDEN');
   }, 60_000);
 });

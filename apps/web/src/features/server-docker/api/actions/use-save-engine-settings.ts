@@ -1,10 +1,9 @@
 'use client';
 
 import type { engineSettingsSchema } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 export interface SaveEngineResult {
@@ -14,9 +13,14 @@ export interface SaveEngineResult {
 
 /** Save the Docker engine settings: the form's fields, or the whole file. */
 export function useSaveEngineSettings() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof engineSettingsSchema>) => withStepUp(() => api<SaveEngineResult>('/server/docker/engine', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<z.input<typeof engineSettingsSchema>, SaveEngineResult>(
+    (serverId, input) =>
+      serverAwareApi<SaveEngineResult>(serverId, '/server/docker/engine', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'docker-engine',
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

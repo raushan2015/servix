@@ -12,18 +12,21 @@ import type {
 } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
 import { useOptionalCurrentServer } from '@/features/servers/server-context';
-import { serverApi } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
 import { peerAwareServerApi, scopedServerId } from '@/lib/server-aware-api';
 
 function usePeerScope(serverId: string) {
   const ctx = useOptionalCurrentServer();
-  const peerId = ctx?.serverId === serverId ? ctx.activePeerId : null;
-  return { peerId, scopeId: scopedServerId(serverId, peerId) };
+  const isThisServer = ctx?.serverId === serverId;
+  const peerId = isThisServer ? ctx.activePeerId : null;
+  const canRead = !peerId || (isThisServer && ctx.hasScope('docker:read'));
+  const canAdminRead =
+    !peerId || (isThisServer && Boolean(ctx.activePeer?.supportsRemoteAdmin) && ctx.hasScope('docker:read'));
+  return { peerId, scopeId: scopedServerId(serverId, peerId), canRead, canAdminRead };
 }
 
 export const useDockerSummary = (serverId: string) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.summary,
     queryFn: () =>
@@ -31,12 +34,12 @@ export const useDockerSummary = (serverId: string) => {
         capability: 'server.docker.summary',
       }),
     refetchInterval: 30_000,
-    enabled: Boolean(serverId),
+    enabled: Boolean(serverId) && canRead,
   });
 };
 
 export const useContainers = (serverId: string) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.containers,
     queryFn: () =>
@@ -44,91 +47,92 @@ export const useContainers = (serverId: string) => {
         capability: 'server.docker.containers',
       }),
     refetchInterval: peerId ? 20_000 : 10_000,
-    enabled: Boolean(serverId),
+    enabled: Boolean(serverId) && canRead,
   });
 };
 
 export const useDockerUpdates = (serverId: string) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.updates,
-    queryFn: () => serverApi<DockerUpdates>(serverId, '/server/docker/updates'),
+    queryFn: () => peerAwareServerApi<DockerUpdates>(serverId, peerId, '/server/docker/updates'),
     refetchInterval: (q) => (q.state.data?.checking ? 3_000 : 60_000),
-    enabled: Boolean(serverId) && !peerId,
+    enabled: Boolean(serverId) && canAdminRead,
   });
 };
 
 export const useContainer = (serverId: string, id: string | undefined) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.container(id ?? ''),
-    queryFn: () => serverApi<ContainerDetail>(serverId, `/server/docker/containers/${id}`),
-    enabled: Boolean(serverId) && Boolean(id) && !peerId,
+    queryFn: () => peerAwareServerApi<ContainerDetail>(serverId, peerId, `/server/docker/containers/${id}`),
+    enabled: Boolean(serverId) && Boolean(id) && canAdminRead,
     refetchInterval: 10_000,
   });
 };
 
 export const useContainerLogs = (serverId: string, id: string | undefined, tail = 200) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.logs(id ?? '', tail),
-    queryFn: () => serverApi<{ logs: string }>(serverId, `/server/docker/containers/${id}/logs?tail=${tail}`),
-    enabled: Boolean(serverId) && Boolean(id) && !peerId,
+    queryFn: () =>
+      peerAwareServerApi<{ logs: string }>(serverId, peerId, `/server/docker/containers/${id}/logs?tail=${tail}`),
+    enabled: Boolean(serverId) && Boolean(id) && canAdminRead,
     refetchInterval: 5_000,
   });
 };
 
 export const useDockerImages = (serverId: string, enabled = true) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.images,
-    queryFn: () => serverApi<ImageItem[]>(serverId, '/server/docker/images'),
-    enabled: Boolean(serverId) && enabled && !peerId,
+    queryFn: () => peerAwareServerApi<ImageItem[]>(serverId, peerId, '/server/docker/images'),
+    enabled: Boolean(serverId) && enabled && canAdminRead,
   });
 };
 
 export const useDockerVolumes = (serverId: string, enabled = true) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.volumes,
-    queryFn: () => serverApi<VolumeItem[]>(serverId, '/server/docker/volumes'),
-    enabled: Boolean(serverId) && enabled && !peerId,
+    queryFn: () => peerAwareServerApi<VolumeItem[]>(serverId, peerId, '/server/docker/volumes'),
+    enabled: Boolean(serverId) && enabled && canAdminRead,
   });
 };
 
 export const useDockerNetworks = (serverId: string, enabled = true) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.networks,
-    queryFn: () => serverApi<NetworkItem[]>(serverId, '/server/docker/networks'),
-    enabled: Boolean(serverId) && enabled && !peerId,
+    queryFn: () => peerAwareServerApi<NetworkItem[]>(serverId, peerId, '/server/docker/networks'),
+    enabled: Boolean(serverId) && enabled && canAdminRead,
   });
 };
 
 export const useDockerStacks = (serverId: string, enabled = true) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.stacks,
-    queryFn: () => serverApi<StackItem[]>(serverId, '/server/docker/stacks'),
-    enabled: Boolean(serverId) && enabled && !peerId,
+    queryFn: () => peerAwareServerApi<StackItem[]>(serverId, peerId, '/server/docker/stacks'),
+    enabled: Boolean(serverId) && enabled && canAdminRead,
   });
 };
 
 export const useDockerTemplates = (serverId: string, enabled = true) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.templates,
-    queryFn: () => serverApi<StackTemplate[]>(serverId, '/server/docker/templates'),
-    enabled: Boolean(serverId) && enabled && !peerId,
+    queryFn: () => peerAwareServerApi<StackTemplate[]>(serverId, peerId, '/server/docker/templates'),
+    enabled: Boolean(serverId) && enabled && canAdminRead,
   });
 };
 
 export const useDockerCreateOptions = (serverId: string, enabled = true) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, canAdminRead } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).docker.createOptions,
-    queryFn: () => serverApi<DockerCreateOptions>(serverId, '/server/docker/create-options'),
-    enabled: Boolean(serverId) && enabled && !peerId,
+    queryFn: () => peerAwareServerApi<DockerCreateOptions>(serverId, peerId, '/server/docker/create-options'),
+    enabled: Boolean(serverId) && enabled && canAdminRead,
     staleTime: 30_000,
   });
 };

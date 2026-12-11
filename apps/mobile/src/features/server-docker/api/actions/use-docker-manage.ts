@@ -1,7 +1,6 @@
 import type { ExecResult, PruneKind, PruneResult } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
+import { useMobileScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 export interface CreateContainerPayload {
@@ -30,9 +29,9 @@ export interface CreateContainerPayload {
 }
 
 export function useCreateContainer(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateContainerPayload) => {
+  return useMobileScopedMutation<CreateContainerPayload, { id: string }>(
+    serverId,
+    (ctx, body) => {
       const payload: CreateContainerPayload = {
         name: body.name.trim(),
         image: body.image.trim(),
@@ -60,151 +59,158 @@ export function useCreateContainer(serverId: string) {
       if (body.extraHosts && body.extraHosts.length > 0) payload.extraHosts = body.extraHosts;
       if (body.labels && body.labels.length > 0) payload.labels = body.labels;
 
-      return withStepUp(serverId, () =>
-        serverApi<{ id: string }>(serverId, '/server/docker/containers', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
-      );
+      return peerAwareServerApi<{ id: string }>(ctx.serverId, ctx.peerId, '/server/docker/containers', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        requiresStepUp: true,
+        targetResource: payload.name,
+      });
     },
-    onSuccess: async () => {
-      await invalidateDocker(qc, serverId);
-    },
-  });
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useUpdateContainer(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: {
+  return useMobileScopedMutation<
+    {
       id: string;
       name?: string;
       restart?: 'no' | 'always' | 'unless-stopped' | 'on-failure';
       memoryMb?: number | null;
       cpus?: number | null;
-    }) =>
-      serverApi(serverId, '/server/docker/containers/update', {
+    },
+    unknown
+  >(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/containers/update', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.name || body.id,
       }),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useExecInContainer(serverId: string) {
-  return useMutation({
-    mutationFn: (body: { id: string; command: string }) =>
-      withStepUp(serverId, () =>
-        serverApi<ExecResult>(serverId, '/server/docker/containers/exec', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
-  });
+  return useMobileScopedMutation<{ id: string; command: string }, ExecResult>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi<ExecResult>(ctx.serverId, ctx.peerId, '/server/docker/containers/exec', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.id,
+      }),
+    () => undefined,
+  );
 }
 
 export function usePullImage(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (image: string) =>
-      serverApi(serverId, '/server/docker/images/pull', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, image) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/images/pull', {
         method: 'POST',
         body: JSON.stringify({ image }),
+        targetResource: image,
       }),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useRemoveImage(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { id: string; force?: boolean }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/docker/images/remove', {
-          method: 'POST',
-          body: JSON.stringify({ id: body.id, force: body.force ?? false }),
-        }),
-      ),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+  return useMobileScopedMutation<{ id: string; force?: boolean }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/images/remove', {
+        method: 'POST',
+        body: JSON.stringify({ id: body.id, force: body.force ?? false }),
+        requiresStepUp: true,
+        targetResource: body.id,
+      }),
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useCreateVolume(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) =>
-      serverApi(serverId, '/server/docker/volumes', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, name) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/volumes', {
         method: 'POST',
         body: JSON.stringify({ name }),
+        targetResource: name,
       }),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useRemoveVolume(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/docker/volumes/remove', {
-          method: 'POST',
-          body: JSON.stringify({ name }),
-        }),
-      ),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, name) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/volumes/remove', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        requiresStepUp: true,
+        targetResource: name,
+      }),
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useCreateNetwork(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; driver?: string }) =>
-      serverApi(serverId, '/server/docker/networks', {
+  return useMobileScopedMutation<{ name: string; driver?: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/networks', {
         method: 'POST',
         body: JSON.stringify({ name: body.name, driver: body.driver ?? 'bridge' }),
+        targetResource: body.name,
       }),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useRemoveNetwork(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/docker/networks/remove', {
-          method: 'POST',
-          body: JSON.stringify({ name }),
-        }),
-      ),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, name) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/networks/remove', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        requiresStepUp: true,
+        targetResource: name,
+      }),
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useDockerPrune(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (kind: PruneKind) =>
-      withStepUp(serverId, () =>
-        serverApi<PruneResult>(serverId, '/server/docker/prune', {
-          method: 'POST',
-          body: JSON.stringify({ kind }),
-        }),
-      ),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+  return useMobileScopedMutation<PruneKind, PruneResult>(
+    serverId,
+    (ctx, kind) =>
+      peerAwareServerApi<PruneResult>(ctx.serverId, ctx.peerId, '/server/docker/prune', {
+        method: 'POST',
+        body: JSON.stringify({ kind }),
+        requiresStepUp: true,
+        targetResource: kind,
+      }),
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }
 
 export function useRestartDockerEngine(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/docker/engine/restart', {
-          method: 'POST',
-          body: JSON.stringify({}),
-        }),
-      ),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+  return useMobileScopedMutation<void, unknown>(
+    serverId,
+    (ctx) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/docker/engine/restart', {
+        method: 'POST',
+        body: JSON.stringify({}),
+        requiresStepUp: true,
+        targetResource: 'docker-engine',
+      }),
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }

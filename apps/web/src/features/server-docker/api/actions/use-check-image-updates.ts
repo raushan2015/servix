@@ -1,18 +1,21 @@
 'use client';
 
 import type { DockerUpdates } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Ask the registries now whether newer images are out for the containers. */
 export function useCheckImageUpdates() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<DockerUpdates>('/server/docker/updates/check', { method: 'POST', body: '{}' }),
-    onSuccess: (d) => {
-      qc.setQueryData(qk.docker.updates, d);
-      void qc.invalidateQueries({ queryKey: qk.docker.containers });
+  return useScopedMutation<void, DockerUpdates>(
+    (serverId) =>
+      serverAwareApi<DockerUpdates>(serverId, '/server/docker/updates/check', {
+        method: 'POST',
+        body: '{}',
+      }),
+    async (qc, serverId, d) => {
+      qc.setQueryData(qk.scoped(serverId, qk.docker.updates), d);
+      await qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.docker.containers) });
     },
-  });
+  );
 }

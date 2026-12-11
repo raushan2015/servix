@@ -1,15 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Save a stack's compose file and apply it. */
 export function useUpdateStack() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name: string; content: string }) => withStepUp(() => api<{ output: string }>('/server/docker/stacks/update', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<{ name: string; content: string }, { output: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ output: string }>(serverId, '/server/docker/stacks/update', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

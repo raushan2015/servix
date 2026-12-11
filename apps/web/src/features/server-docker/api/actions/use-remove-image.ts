@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Remove an image. */
 export function useRemoveImage() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { id: string; force?: boolean }) => withStepUp(() => api<{ ok: true }>('/server/docker/images/remove', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<{ id: string; force?: boolean }, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/docker/images/remove', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.id,
+        remoteActionLabel: `Remove Docker image ${input.id}`,
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

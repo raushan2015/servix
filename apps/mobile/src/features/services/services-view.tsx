@@ -27,10 +27,13 @@ import { colors, radii, spacing } from '@/lib/theme';
 type ServiceFilter = 'all' | 'running' | 'failed' | 'stopped';
 
 export function ServicesView() {
-  const { serverId, isRemotePeer } = useCurrentServer();
+  const { serverId, activePeer, isRemotePeer, hasScope } = useCurrentServer();
   const meQuery = useMe(serverId);
   const canOpenSettings = !meQuery.data || hasAreaAccess(meQuery.data, 'settings');
-  const canManage = !isRemotePeer && hasPermission(meQuery.data, 'server:manage');
+  const canManage =
+    hasPermission(meQuery.data, 'server:manage') && (!isRemotePeer || hasScope('services:manage'));
+  const canViewDetail =
+    !isRemotePeer || (Boolean(activePeer?.supportsRemoteAdmin) && hasScope('services:read'));
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ServiceFilter>('all');
@@ -165,13 +168,13 @@ export function ServicesView() {
             canManage={canManage}
             busy={serviceAction.isPending || startupAction.isPending}
             onPress={() => {
-              if (!isRemotePeer) setSelectedService(item.name);
+              if (canViewDetail) setSelectedService(item.name);
             }}
             onAction={(action) => {
-              if (!isRemotePeer) serviceAction.mutate({ name: item.name, action });
+              if (canManage) serviceAction.mutate({ name: item.name, action });
             }}
             onToggleStartup={(enabled) => {
-              if (!isRemotePeer) {
+              if (canManage) {
                 startupAction.mutate({
                   name: item.name,
                   action: enabled ? 'enable' : 'disable',

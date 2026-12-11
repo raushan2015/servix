@@ -102,13 +102,13 @@ describe('peerAwareServerApi', () => {
     mockedServerApi.mockResolvedValueOnce({ hostname: 'legacy', version: CONNECT_PROTOCOL_VERSION });
 
     await peerAwareServerApi('srv-1', 'legacy-peer', '/server/overview', {
-      capability: 'overview',
+      capability: 'server.overview',
       window: '5m',
     });
 
     expect(mockedServerApi).toHaveBeenCalledWith(
       'srv-1',
-      '/connect/peers/legacy-peer/remote?capability=overview&window=5m',
+      '/connect/peers/legacy-peer/remote?capability=server.overview&window=5m',
     );
   });
 });

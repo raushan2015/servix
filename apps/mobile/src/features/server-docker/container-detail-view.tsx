@@ -29,6 +29,7 @@ import { Skeleton } from '@/components/skeleton';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
+import { useOptionalCurrentServer } from '@/features/servers/server-context';
 import { SparklineSvg } from '@/features/server/components/sparkline-svg';
 import { bytes, dateTime } from '@/lib/format';
 import { t, tk } from '@/lib/i18n';
@@ -78,9 +79,14 @@ export function ContainerDetailView({
   const [execInput, setExecInput] = useState('ls -la');
   const [execOutput, setExecOutput] = useState<string>('');
 
+  const { isRemotePeer, hasScope } = useOptionalCurrentServer() ?? { isRemotePeer: false, hasScope: () => true };
   const meQuery = useMe(serverId);
-  const canOperate = hasPermission(meQuery.data, 'server:operate');
-  const canManage = hasPermission(meQuery.data, 'server:manage');
+  const canOperate =
+    hasPermission(meQuery.data, 'server:operate') && (!isRemotePeer || hasScope('docker:manage'));
+  const canManage =
+    hasPermission(meQuery.data, 'server:manage') && (!isRemotePeer || hasScope('docker:manage'));
+  const canConsole =
+    hasPermission(meQuery.data, 'server:manage') && (!isRemotePeer || hasScope('docker:console'));
 
   const containerQuery = useContainer(serverId, containerId);
   const logsQuery = useContainerLogs(serverId, containerId, tail);
@@ -384,6 +390,12 @@ export function ContainerDetailView({
         {tab === 'console' ? (
           <Card style={styles.card}>
             <Text style={styles.cardSectionTitle}>{t('Container Console (Exec)')}</Text>
+            {!canConsole ? (
+              <Text style={styles.logsText}>
+                {t('Container console access (docker:console) is not enabled for this server.')}
+              </Text>
+            ) : (
+              <>
             <View style={styles.quickExecRow}>
               {['ls -la', 'env', 'ps aux', 'df -h', 'whoami'].map((cmd) => (
                 <Pressable
@@ -420,6 +432,8 @@ export function ContainerDetailView({
                 {execOutput || t('Run a command inside {name} to inspect output.', { name: c.name })}
               </Text>
             </View>
+              </>
+            )}
           </Card>
         ) : null}
 

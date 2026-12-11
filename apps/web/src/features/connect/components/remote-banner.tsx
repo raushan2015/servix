@@ -80,7 +80,13 @@ export function RemoteReadOnlyBanner() {
                   when: lastSeen,
                 })
               : t('Remote server is {status}. Live metrics are unavailable.', { status: activeServer.status })
-            : t('Read-only remote monitoring via Servix Connect. Control actions are disabled.')}
+            : activeServer.accessLevel === 'full_admin' && activeServer.supportsRemoteAdmin
+              ? t('Full remote administration active via Servix Connect.')
+              : activeServer.accessLevel === 'custom' && activeServer.supportsRemoteAdmin
+                ? t('Custom remote access ({count} permissions) via Servix Connect.', {
+                    count: activeServer.permissions.length,
+                  })
+                : t('Read-only remote monitoring via Servix Connect. Control actions are disabled.')}
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-[0.45rem]">

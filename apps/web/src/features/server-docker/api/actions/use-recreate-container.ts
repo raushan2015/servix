@@ -1,16 +1,20 @@
 'use client';
 
 import type { RecreateContainerInput } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Make a container again with a changed image, ports, volumes, devices…; answers the new container's id. */
 export function useRecreateContainer() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: RecreateContainerInput) => withStepUp(() => api<{ id: string }>('/server/docker/containers/recreate', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<RecreateContainerInput, { id: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ id: string }>(serverId, '/server/docker/containers/recreate', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name || input.id,
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

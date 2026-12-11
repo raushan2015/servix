@@ -1,16 +1,21 @@
 'use client';
 
-import type { z } from 'zod';
 import type { containerActionSchema } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import type { z } from 'zod';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Start / stop / restart / pause / unpause / kill. */
 export function useContainerAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.infer<typeof containerActionSchema>) => api<{ ok: true }>('/server/docker/containers/action', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<z.infer<typeof containerActionSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/docker/containers/action', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name || input.id,
+        remoteActionLabel: `${input.action} container ${input.name || input.id}`,
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

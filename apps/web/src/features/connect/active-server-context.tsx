@@ -6,6 +6,7 @@ import {
   type ConnectAvailabilityStatus,
   type ConnectPeerView,
   type ConnectRoleLabel,
+  type ConnectScope,
 } from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -76,6 +77,7 @@ interface ActiveServerContextValue {
   localServer: ActiveServerDescriptor;
   peers: ConnectPeerView[];
   trustedPeers: ConnectPeerView[];
+  hasScope: (scope: ConnectScope) => boolean;
   selectServer: (id: string) => void;
   clearPeerCache: (peerId: string) => void;
   openAddServer: (prefill?: { address?: string; port?: number }) => void;
@@ -114,6 +116,7 @@ const ActiveServerCtx = createContext<ActiveServerContextValue>({
   localServer: DEFAULT_LOCAL,
   peers: [],
   trustedPeers: [],
+  hasScope: () => true,
   selectServer: () => undefined,
   clearPeerCache: () => undefined,
   openAddServer: () => undefined,
@@ -240,6 +243,16 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
     });
   }, [activeServer]);
 
+  const hasScope = useCallback(
+    (scope: ConnectScope) => {
+      if (activeId === 'local') return true;
+      if (!activePeer || !activeServer.online) return false;
+      if (!activeServer.supportsRemoteAdmin && !scope.endsWith(':read')) return false;
+      return activeServer.permissions.includes(scope);
+    },
+    [activeId, activePeer, activeServer.online, activeServer.permissions, activeServer.supportsRemoteAdmin],
+  );
+
   const selectServer = useCallback(
     (nextId: string) => {
       const prevId = readSessionActiveId();
@@ -281,6 +294,7 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
       localServer,
       peers,
       trustedPeers,
+      hasScope,
       selectServer,
       clearPeerCache,
       openAddServer,
@@ -296,6 +310,7 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
       localServer,
       peers,
       trustedPeers,
+      hasScope,
       selectServer,
       clearPeerCache,
       openAddServer,

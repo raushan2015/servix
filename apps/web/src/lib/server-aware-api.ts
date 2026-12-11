@@ -30,6 +30,8 @@ export interface ServerAwareRequestInit extends RequestInit {
   targetServer?: RemoteTargetDescriptor;
   /** Skip confirmation dialog only if caller already ran a target-bound confirmation */
   skipRemoteConfirm?: boolean;
+  /** Wrap local call in password step-up (remote calls always respect backend stepUp) */
+  requiresStepUp?: boolean;
 }
 
 function createOperationUuid(): string {
@@ -76,7 +78,7 @@ export async function serverAwareApi<T>(
     : init?.remoteCapability;
 
   if (activeServerId === 'local') {
-    return api<T>(localPath, init);
+    return init?.requiresStepUp ? withStepUp(() => api<T>(localPath, init)) : api<T>(localPath, init);
   }
 
   const method = (init?.method ?? 'GET').toUpperCase();

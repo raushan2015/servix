@@ -52,12 +52,15 @@ const DONE: Record<Action, string> = { start: 'Started', stop: 'Stopped', restar
 /** My Server › Settings › Services (My-server-Settings-Services.png). */
 export function ServicesView() {
   const { activeId, isRemote } = useActiveServer();
-  return <ServicesViewContent key={activeId} isRemote={isRemote} />;
+  return <ServicesViewContent key={activeId} activeId={activeId} isRemote={isRemote} />;
 }
 
-function ServicesViewContent({ isRemote }: { isRemote: boolean }) {
+function ServicesViewContent({ activeId, isRemote }: { activeId: string; isRemote: boolean }) {
   const qc = useQueryClient();
-  const canManage = !isRemote && (useMe().data?.permissions.includes('server:manage') ?? false);
+  const { hasScope } = useActiveServer();
+  const canManage =
+    (useMe().data?.permissions.includes('server:manage') ?? false) &&
+    (!isRemote || hasScope('services:manage'));
   const svc = useServices();
   const o = svc.data;
   const os = useServerOverview().data?.system.osName.split(' ')[0];
@@ -78,7 +81,7 @@ function ServicesViewContent({ isRemote }: { isRemote: boolean }) {
   const reloadUnits = useDaemonReload();
   const del = useDeleteService();
 
-  const refresh = () => void qc.invalidateQueries({ queryKey: isRemote ? ['remote'] : ['server', 'services'] });
+  const refresh = () => void qc.invalidateQueries({ queryKey: isRemote ? ['remote', activeId] : ['server', 'services'] });
   const act = <T,>(b: typeof busy, p: Promise<T>, done: string | ((r: T) => string)) => {
     setBusy(b);
     return fb.run(p, done).finally(() => setBusy(null));

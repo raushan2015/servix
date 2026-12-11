@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
+import { useMobileScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateHostServices } from '../invalidate';
 
 export interface ServiceStartupInput {
@@ -8,13 +8,14 @@ export interface ServiceStartupInput {
 }
 
 export function useSetServiceStartup(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: ServiceStartupInput) =>
-      serverApi<{ ok: true }>(serverId, '/server/services/startup', {
+  return useMobileScopedMutation<ServiceStartupInput, { ok: true }>(
+    serverId,
+    (ctx, input) =>
+      peerAwareServerApi<{ ok: true }>(ctx.serverId, ctx.peerId, '/server/services/startup', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: input.name,
       }),
-    onSuccess: () => invalidateHostServices(qc, serverId),
-  });
+    (qc, ctx) => invalidateHostServices(qc, ctx.scopeId),
+  );
 }

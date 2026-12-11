@@ -2,15 +2,19 @@
 
 import type { serviceStartupSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateServices } from '../invalidate';
 
 /** Start a service at boot, not, or mask it (systemd). */
 export function useSetServiceStartup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof serviceStartupSchema>) => api<{ ok: true }>('/server/services/startup', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateServices(qc),
-  });
+  return useScopedMutation<z.input<typeof serviceStartupSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/services/startup', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+      }),
+    (qc, serverId) => invalidateServices(qc, serverId),
+  );
 }

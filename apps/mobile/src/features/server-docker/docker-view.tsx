@@ -72,7 +72,7 @@ export function DockerView({
   initialTab = 'overview',
   onOpenContainer,
 }: DockerViewProps) {
-  const { server, activePeer, isRemotePeer } = useCurrentServer();
+  const { server, activePeer, isRemotePeer, hasScope } = useCurrentServer();
   const [activeTab, setActiveTab] = useState<DockerTab>(initialTab);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKind>('all');
@@ -89,8 +89,13 @@ export function DockerView({
 
   const meQuery = useMe(serverId);
   const allowed = !meQuery.data || hasAreaAccess(meQuery.data, 'docker');
-  const canOperate = !isRemotePeer && hasPermission(meQuery.data, 'server:operate');
-  const canManage = !isRemotePeer && (!meQuery.data || hasPermission(meQuery.data, 'server:manage'));
+  const canOperate =
+    hasPermission(meQuery.data, 'server:operate') && (!isRemotePeer || hasScope('docker:manage'));
+  const canManage =
+    (!meQuery.data || hasPermission(meQuery.data, 'server:manage')) &&
+    (!isRemotePeer || hasScope('docker:manage'));
+  const canInspectDetail =
+    !isRemotePeer || (Boolean(activePeer?.supportsRemoteAdmin) && hasScope('docker:read'));
 
   const execInstallMutation = useExecFileCommand(serverId);
 
@@ -658,10 +663,10 @@ export function DockerView({
                     canOperate={canOperate}
                     busyAction={actionMutation.isPending}
                     onPress={() => {
-                      if (!isRemotePeer) onOpenContainer(item.id);
+                      if (canInspectDetail) onOpenContainer(item.id);
                     }}
                     onAction={(action) => {
-                      if (!isRemotePeer) actionMutation.mutate({ id: item.id, action });
+                      if (canOperate) actionMutation.mutate({ id: item.id, name: item.name, action });
                     }}
                   />
                 ))}

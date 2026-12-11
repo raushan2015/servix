@@ -2,15 +2,20 @@
 
 import type { serviceActionSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateServices } from '../invalidate';
 
 /** Start, stop, restart or reload a service. */
 export function useServiceAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof serviceActionSchema>) => api<{ ok: true }>('/server/services/action', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateServices(qc),
-  });
+  return useScopedMutation<z.input<typeof serviceActionSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/services/action', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `${input.action} service ${input.name}`,
+      }),
+    (qc, serverId) => invalidateServices(qc, serverId),
+  );
 }

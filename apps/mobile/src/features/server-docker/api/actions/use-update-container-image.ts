@@ -1,20 +1,19 @@
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
+import { useMobileScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Update a container to the newest image of its tag (step-up required). */
 export function useUpdateContainerImage(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (container: { id: string; name: string }) =>
-      withStepUp(serverId, () =>
-        serverApi<HostTask>(serverId, '/server/docker/containers/update-image', {
-          method: 'POST',
-          body: JSON.stringify({ id: container.id, label: container.name }),
-        }),
-      ),
-    onSuccess: () => invalidateDocker(qc, serverId),
-  });
+  return useMobileScopedMutation<{ id: string; name: string }, HostTask>(
+    serverId,
+    (ctx, container) =>
+      peerAwareServerApi<HostTask>(ctx.serverId, ctx.peerId, '/server/docker/containers/update-image', {
+        method: 'POST',
+        body: JSON.stringify({ id: container.id, label: container.name }),
+        requiresStepUp: true,
+        targetResource: container.name || container.id,
+      }),
+    (qc, ctx) => invalidateDocker(qc, ctx.scopeId),
+  );
 }

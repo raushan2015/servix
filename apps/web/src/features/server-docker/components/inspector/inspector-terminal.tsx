@@ -7,6 +7,7 @@ import { CommandConsole } from '@/components/terminal/command-console';
 import { TerminalKeys } from '@/components/terminal/terminal-keys';
 import { XtermSession, type XtermHandle, type XtermState } from '@/components/terminal/xterm-session';
 import { wsOrigin } from '@/lib/ws-origin';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { useExecContainer } from '../../api/actions/use-exec-container';
 import { useOpenContainerShell } from '../../api/actions/use-open-container-shell';
 import { t } from '@/lib/i18n';
@@ -19,11 +20,13 @@ type Gate = { kind: 'asking' } | { kind: 'ready' } | { kind: 'refused'; message:
  * whose shell cannot hold a terminal.
  */
 export function InspectorTerminal({ c }: { c: ContainerDetail }) {
+  const { isRemote, hasScope } = useActiveServer();
+  const canConsole = !isRemote || hasScope('docker:console');
   const exec = useExecContainer();
   const openShell = useOpenContainerShell();
   const frame = useRef<HTMLDivElement>(null);
   const term = useRef<XtermHandle>(null);
-  const [mode, setMode] = useState<'shell' | 'single'>('shell');
+  const [mode, setMode] = useState<'shell' | 'single'>(isRemote ? 'single' : 'shell');
   const [gate, setGate] = useState<Gate>({ kind: 'asking' });
   const [state, setState] = useState<XtermState>({ kind: 'connecting' });
   const [ctrl, setCtrl] = useState(false);
@@ -36,6 +39,15 @@ export function InspectorTerminal({ c }: { c: ContainerDetail }) {
   const asked = useRef<{ key: string; answer: Promise<unknown> } | null>(null);
   useEffect(() => {
     if (mode !== 'shell') return;
+    if (isRemote) {
+      setGate({
+        kind: 'refused',
+        message: canConsole
+          ? t('Interactive container shell streaming for remote peers will be enabled in Milestone 5. Use One command below.')
+          : t('Container console access (docker:console) is not granted for this connected server.'),
+      });
+      return;
+    }
     let gone = false;
     const key = `${c.id}:${session}`;
     if (asked.current?.key !== key) {
@@ -82,11 +94,15 @@ export function InspectorTerminal({ c }: { c: ContainerDetail }) {
       </div>
 
       {mode === 'single' ? (
-        <CommandConsole className="flex-1" prompt={`${c.name}$`} run={(command) => exec.mutateAsync({ id: c.id, name: c.name, command })} placeholder={t("Runs `sh -c <command>` inside the container (30 s limit). You'll be asked for your password once.")} />
+        canConsole ? (
+          <CommandConsole className="flex-1" prompt={`${c.name}$`} run={(command) => exec.mutateAsync({ id: c.id, name: c.name, command })} placeholder={t("Runs `sh -c <command>` inside the container (30 s limit). You'll be asked for your password once.")} />
+        ) : (
+          <p className="text-[0.8rem] text-ink-2">{t('Container console access (docker:console) is not granted for this connected server.')}</p>
+        )
       ) : (
         <>
           <div className="relative min-h-[14rem] flex-1 overflow-hidden rounded-[0.4rem] border border-line bg-[#020a14] p-[0.35rem]">
-            {gate.kind === 'ready' && (
+            {!isRemote && gate.kind === 'ready' && (
               <XtermSession
                 key={session}
                 ref={term}

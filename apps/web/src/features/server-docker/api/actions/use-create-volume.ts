@@ -1,14 +1,18 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Create a named volume. */
 export function useCreateVolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) => api<{ ok: true }>('/server/docker/volumes', { method: 'POST', body: JSON.stringify({ name }) }),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<string, { ok: true }>(
+    (serverId, name) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/docker/volumes', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        targetResource: name,
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

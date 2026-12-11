@@ -1,14 +1,18 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateDocker } from '../invalidate';
 
 /** Pull an image (waits until done). */
 export function usePullImage() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (image: string) => api<{ ok: true }>('/server/docker/images/pull', { method: 'POST', body: JSON.stringify({ image }) }),
-    onSuccess: () => invalidateDocker(qc),
-  });
+  return useScopedMutation<string, { ok: true }>(
+    (serverId, image) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/docker/images/pull', {
+        method: 'POST',
+        body: JSON.stringify({ image }),
+        targetResource: image,
+      }),
+    (qc, serverId) => invalidateDocker(qc, serverId),
+  );
 }

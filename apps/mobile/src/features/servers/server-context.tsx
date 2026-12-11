@@ -1,4 +1,4 @@
-import type { ConnectPeerView } from '@servix/types';
+import type { ConnectPeerView, ConnectScope } from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { RemoteConfirmSheet } from '@/features/connect/components/remote-confirm-sheet';
@@ -18,6 +18,7 @@ interface ServerContextValue {
   isRemotePeer: boolean;
   effectiveServerKey: string;
   trustedPeers: ConnectPeerView[];
+  hasScope: (scope: ConnectScope) => boolean;
   setActivePeerId: (peerId: string | null) => void;
   clearPeerCache: (peerId: string) => void;
 }
@@ -86,6 +87,16 @@ export function ServerProvider({
     [activePeerId, qc, server.id],
   );
 
+  const hasScope = useCallback(
+    (scope: ConnectScope) => {
+      if (!resolvedPeerId) return true;
+      if (!activePeer || activePeer.availabilityStatus !== 'online') return false;
+      if (!activePeer.supportsRemoteAdmin && !scope.endsWith(':read')) return false;
+      return activePeer.outboundPermissions.includes(scope);
+    },
+    [activePeer, resolvedPeerId],
+  );
+
   const value = useMemo<ServerContextValue>(
     () => ({
       serverId: server.id,
@@ -97,6 +108,7 @@ export function ServerProvider({
       isRemotePeer: Boolean(resolvedPeerId),
       effectiveServerKey: scopedServerId(server.id, resolvedPeerId),
       trustedPeers,
+      hasScope,
       setActivePeerId,
       clearPeerCache,
     }),
@@ -107,6 +119,7 @@ export function ServerProvider({
       peersQuery.isError,
       peerStatusLabel,
       trustedPeers,
+      hasScope,
       setActivePeerId,
       clearPeerCache,
     ],

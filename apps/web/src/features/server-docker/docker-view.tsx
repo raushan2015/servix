@@ -49,6 +49,7 @@ import { StacksTable } from './components/tabs/stacks-table';
 import { VolumesTable } from './components/tabs/volumes-table';
 import { useActiveServer } from '@/features/connect/active-server-context';
 import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
+import { useMe } from '@/features/profile/api/queries';
 import { t, tk } from '@/lib/i18n';
 
 type Dialog =
@@ -75,10 +76,16 @@ const STATES = [
 /** My-server-docker.png — ?container= selects, ?action= comes from the sidebar Quick Actions. */
 export function DockerView() {
   const { activeId, isRemote } = useActiveServer();
-  return <DockerViewContent key={activeId} isRemote={isRemote} />;
+  return <DockerViewContent key={activeId} activeId={activeId} isRemote={isRemote} />;
 }
 
-function DockerViewContent({ isRemote }: { isRemote: boolean }) {
+function DockerViewContent({ activeId, isRemote }: { activeId: string; isRemote: boolean }) {
+  const { hasScope } = useActiveServer();
+  const me = useMe().data;
+  const localManage = me?.permissions.includes('server:manage') ?? false;
+  const localOperate = me?.permissions.includes('server:operate') ?? false;
+  const canOperateDocker = localOperate && (!isRemote || hasScope('docker:manage'));
+  const canManageDocker = localManage && (!isRemote || hasScope('docker:manage'));
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -161,15 +168,24 @@ function DockerViewContent({ isRemote }: { isRemote: boolean }) {
   const counts = { '': all.length, running: all.filter((c) => c.state === 'running').length, exited: all.filter((c) => c.state === 'exited' || c.state === 'created' || c.state === 'dead').length, paused: all.filter((c) => c.state === 'paused').length };
 
   function onToggle(c: ContainerItem) {
-    if (isRemote) return;
+    if (!canOperateDocker) {
+      setError(t('Docker management permission is not enabled for this server.'));
+      return;
+    }
     void run(action.mutateAsync({ id: c.id, name: c.name, action: c.state === 'running' ? 'stop' : c.state === 'paused' ? 'unpause' : 'start' }));
   }
   function onRowAction(c: ContainerItem, a: RowAction) {
-    if (isRemote) return;
     // Logs, terminal, files and inspect are tabs of the details; the other actions leave the selection alone.
-    if (a === 'logs' || a === 'inspect' || a === 'terminal' || a === 'files') select(c.id);
-    if (a === 'logs' || a === 'inspect' || a === 'terminal' || a === 'files') setInspectorTab(a);
-    else if (a === 'edit') setDialog({ kind: 'edit', id: c.id });
+    if (a === 'logs' || a === 'inspect' || a === 'terminal' || a === 'files') {
+      select(c.id);
+      setInspectorTab(a);
+      return;
+    }
+    if (!canOperateDocker || ((a === 'edit' || a === 'update' || a === 'remove') && !canManageDocker)) {
+      setError(t('Docker management permission is not enabled for this server.'));
+      return;
+    }
+    if (a === 'edit') setDialog({ kind: 'edit', id: c.id });
     else if (a === 'update') void run(updateImage.mutateAsync({ id: c.id, name: c.name }).then((task) => setDialog({ kind: 'task', title: t('Update {name}', { name: c.name }), taskId: task.id })));
     else if (a === 'remove')
       setDialog({ kind: 'confirm', title: t('Remove {name}?', { name: c.name }), body: t('The container is deleted{v1}. Its named volumes stay unless you tick the box.', { v1: c.state === 'running' ? ' (it is running and will be stopped first)' : '' }), confirm: t('Remove container'), option: 'Also remove its anonymous volumes', run: (opt) => remove.mutateAsync({ id: c.id, name: c.name, force: true, volumes: opt }) });
@@ -177,7 +193,10 @@ function DockerViewContent({ isRemote }: { isRemote: boolean }) {
   }
   /** One action on every chosen container, one after the other; the first failure stops it and is shown. */
   function onBulk(chosen: ContainerItem[], a: BulkAction): Promise<unknown> {
-    if (isRemote) return Promise.resolve();
+    if (!canOperateDocker || (a === 'remove' && !canManageDocker)) {
+      setError(t('Docker management permission is not enabled for this server.'));
+      return Promise.resolve();
+    }
     if (a === 'remove')
       return new Promise((done) =>
         setDialog({
@@ -205,12 +224,19 @@ function DockerViewContent({ isRemote }: { isRemote: boolean }) {
     dockerDown ? setError(dockerReason ?? t('Docker is not installed or not running on this server.')) : fn();
 
   function onImageAction(i: { id: string; repository: string; tag: string }, a: ImageAction) {
+    if (!canManageDocker) {
+      setError(t('Docker management permission is not enabled for this server.'));
+      return;
+    }
     if (a === 'run') needDocker(() => setDialog({ kind: 'create', image: `${i.repository}:${i.tag}` }));
     else if (a === 'pull') needDocker(() => void run(pull.mutateAsync(`${i.repository}:${i.tag}`)));
     else confirmImage(i);
   }
   function onCreate(k: CreateKind) {
-    if (isRemote) return;
+    if (!canManageDocker) {
+      setError(t('Docker management permission is not enabled for this server.'));
+      return;
+    }
     needDocker(() => {
       if (k === 'container') setDialog({ kind: 'create' });
       else if (k === 'pull') setDialog({ kind: 'pull' });
@@ -252,8 +278,8 @@ function DockerViewContent({ isRemote }: { isRemote: boolean }) {
                   return (
                     <button
                       type="button"
-                      disabled={isRemote || checking || dockerDown}
-                      onClick={() => !isRemote && void run(checkUpdates.mutateAsync())}
+                      disabled={!canManageDocker || checking || dockerDown}
+                      onClick={() => canManageDocker && void run(checkUpdates.mutateAsync())}
                       title={u?.checkedAt ? t('Last checked {v1} ago. Check the registries again now.', { v1: since(u.checkedAt, now) }) : t('Ask the registries whether newer images are out for these containers')}
                       className={`flex h-[1.75rem] shrink-0 items-center gap-[0.35rem] rounded-[0.35rem] border px-[0.7rem] text-[0.72rem] disabled:opacity-60 ${u?.available ? 'border-brand bg-brand-deep text-white' : 'border-line-strong text-ink hover:border-brand/60'}`}
                     >
@@ -316,7 +342,7 @@ function DockerViewContent({ isRemote }: { isRemote: boolean }) {
         {/* Phones: the details of the tapped container cover the page below the top bar; closing them returns to the list. */}
         <div className={`min-h-0 flex-col ${phone ? (picked ? 'fixed inset-x-0 top-[3.5rem] bottom-0 z-30 flex overscroll-contain bg-[#020b18] p-[0.5rem]' : 'hidden') : 'flex'}`}>
           {detail.data ? (
-            <ContainerInspector c={detail.data} tab={inspectorTab} onTab={setInspectorTab} onMenu={(a) => onRowAction(detail.data!, a)} now={now} onClose={() => router.replace(pathname, { scroll: false })} />
+            <ContainerInspector key={`${activeId}:${detail.data.id}`} c={detail.data} tab={inspectorTab} onTab={setInspectorTab} onMenu={(a) => onRowAction(detail.data!, a)} now={now} onClose={() => router.replace(pathname, { scroll: false })} />
           ) : (
             <div className="flex flex-1 items-center justify-center rounded-card border border-dashed border-line text-[0.82rem] text-ink-2">
               {picked ? (
@@ -349,7 +375,7 @@ function DockerViewContent({ isRemote }: { isRemote: boolean }) {
       {shown?.kind === 'volume' && <SimpleInputDialog title={t('Create Volume')} label={t('Name')} placeholder={t('app_data')} submit={t('Create')} pending={t('Creating…')} onSubmit={(v) => createVolume.mutateAsync(v)} onClose={closeDialog} />}
       {shown?.kind === 'network' && <SimpleInputDialog title={t('Create Network')} subtitle={t('A user-defined bridge network.')} label={t('Name')} placeholder={t('app_network')} submit={t('Create')} pending={t('Creating…')} onSubmit={(v) => createNetwork.mutateAsync({ name: v, driver: 'bridge' })} onClose={closeDialog} />}
       {shown?.kind === 'deploy' && <DeployStackDialog source={shown.source} onClose={closeDialog} />}
-      {shown?.kind === 'task' && <HostTaskDialog title={shown.title} taskId={shown.taskId} onDone={() => invalidateDocker(qc)} onClose={closeDialog} />}
+      {shown?.kind === 'task' && <HostTaskDialog title={shown.title} taskId={shown.taskId} onDone={() => invalidateDocker(qc, activeId)} onClose={closeDialog} />}
       {shown?.kind === 'confirm' && <ConfirmDialog title={shown.title} body={shown.body} confirm={shown.confirm} option={shown.option} onConfirm={shown.run} onClose={closeDialog} />}
     </section>
   );
