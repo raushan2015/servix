@@ -2,12 +2,15 @@
 
 import type { MonitoringOverviewData } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { useServerApi } from '@/lib/use-server-api';
 
-export const useMonitoringOverview = () =>
-  useQuery({
-    queryKey: qk.monitoring.overview,
+export const useMonitoringOverview = () => {
+  const { activeId, api, key } = useServerApi();
+  return useQuery({
+    queryKey: key(qk.monitoring.overview),
     queryFn: () => api<MonitoringOverviewData>('/server/monitoring'),
     refetchInterval: 10_000,
+    enabled: !!activeId,
   });
+};

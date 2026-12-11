@@ -3,16 +3,21 @@
 import type { SshServiceStatus } from '@servix/types';
 import type { sshServiceSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateRemoteAccess } from '../invalidate';
 
 /** Start, stop, restart, enable or disable the SSH server. */
 export function useSshService() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof sshServiceSchema>) => withStepUp(() => api<SshServiceStatus>('/server/remote-access/service', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateRemoteAccess(qc),
-  });
+  return useScopedMutation<z.input<typeof sshServiceSchema>, SshServiceStatus>(
+    (serverId, input) =>
+      serverAwareApi<SshServiceStatus>(serverId, '/server/remote-access/service', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'sshd',
+        remoteActionLabel: `${input.action} SSH service`,
+      }),
+    (qc, serverId) => invalidateRemoteAccess(qc, serverId),
+  );
 }

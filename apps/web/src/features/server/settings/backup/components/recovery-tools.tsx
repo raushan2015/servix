@@ -7,8 +7,7 @@ import { Panel } from '@/features/server/settings/components/panel';
 import { Btn } from '@/features/server/settings/components/btn';
 import { HostTaskDialog } from '@/features/server/settings/components/host-task-dialog';
 import { Dialog } from '@/components/form/dialog';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { useServerApi } from '@/lib/use-server-api';
 import { useFeedback } from '../../use-feedback';
 import { t as tr } from '@/lib/i18n';
 
@@ -17,6 +16,8 @@ const TOOL_BUTTON =
 
 export function RecoveryTools({ recoveryReady, onRestore }: { recoveryReady?: boolean; onRestore?: () => void }) {
   const fb = useFeedback();
+  const { api: serverApi, can } = useServerApi();
+  const canManage = can('storage:manage');
   const [dialog, setDialog] = useState<'restore' | 'media' | 'system' | null>(null);
   const [testing, setTesting] = useState(false);
   const [task, setTask] = useState<HostTask | null>(null);
@@ -30,7 +31,7 @@ export function RecoveryTools({ recoveryReady, onRestore }: { recoveryReady?: bo
   const openSystemRestore = () => {
     setDialog('system');
     // Real list of the agent's own config-file backups (…/.servix-bak on /etc).
-    void api<{ path: string; at: string }[]>('/server/config-files/backups')
+    void serverApi<{ path: string; at: string }[]>('/server/config-files/backups')
       .then(setConfigBackups)
       .catch(() => setConfigBackups([]));
   };
@@ -38,7 +39,12 @@ export function RecoveryTools({ recoveryReady, onRestore }: { recoveryReady?: bo
   const runTest = async () => {
     setTesting(true);
     try {
-      const r = await api<{ ok: boolean; message: string }>('/server/backup/test', { method: 'POST', body: '{}' });
+      const r = await serverApi<{ ok: boolean; message: string }>('/server/backup/test', {
+        method: 'POST',
+        body: '{}',
+        targetResource: 'backup',
+        remoteActionLabel: 'Test backup recovery',
+      });
       r.ok ? fb.setNotice(r.message) : fb.setError(r.message);
     } catch (e) {
       fb.setError((e as Error).message || tr('Backup verification failed'));
@@ -82,9 +88,15 @@ export function RecoveryTools({ recoveryReady, onRestore }: { recoveryReady?: bo
               <Btn onClick={() => setDialog(null)}>{tr('Cancel')}</Btn>
               <Btn
                 variant="primary"
-                disabled={!iso || !device}
+                disabled={!canManage || !iso || !device}
                 onClick={() =>
-                  withStepUp(() => api<HostTask>('/server/backup/recovery-media', { method: 'POST', body: JSON.stringify({ iso, device }) }))
+                  serverApi<HostTask>('/server/backup/recovery-media', {
+                    method: 'POST',
+                    body: JSON.stringify({ iso, device }),
+                    requiresStepUp: true,
+                    targetResource: device,
+                    remoteActionLabel: `Write recovery media to ${device}`,
+                  })
                     .then((t) => {
                       setTask(t);
                       setDialog(null);
@@ -131,8 +143,15 @@ export function RecoveryTools({ recoveryReady, onRestore }: { recoveryReady?: bo
                       <td className="py-2 text-xs text-ink-2">{b.at ? new Date(b.at).toLocaleString() : '—'}</td>
                       <td className="py-2 text-right">
                         <Btn
+                          disabled={!canManage}
                           onClick={() =>
-                            withStepUp(() => api('/server/config-files/restore', { method: 'POST', body: JSON.stringify({ path: b.path }) }))
+                            serverApi('/server/config-files/restore', {
+                              method: 'POST',
+                              body: JSON.stringify({ path: b.path }),
+                              requiresStepUp: true,
+                              targetResource: b.path,
+                              remoteActionLabel: `Restore config backup ${b.path}`,
+                            })
                               .then(() => {
                                 fb.setNotice(tr('{path} restored', { path: b.path }));
                                 setDialog(null);

@@ -4,9 +4,11 @@ import type { AutoUpdates, HostTask, PackagesOverview } from '@servix/types';
 import { Clock } from 'lucide-react';
 import { Panel, PanelHeader, Button, CheckBox } from '@servix/ui';
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { useQuery } from '@tanstack/react-query';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries, useServerApi } from '@/lib/use-server-api';
 import { useFeedback } from '../../use-feedback';
 import { HostTaskDialog } from '../../components/host-task-dialog';
 import { t as tr } from '@/lib/i18n';
@@ -15,32 +17,52 @@ import { t as tr } from '@/lib/i18n';
 export function AutomaticUpdatesCard({ data }: { data: PackagesOverview }) {
   void data;
   const fb = useFeedback();
-  const qc = useQueryClient();
+  const { activeId, api: serverApi, key, can } = useServerApi();
+  const canManage = can('packages:manage');
   const [draft, setDraft] = useState<AutoUpdates | null>(null);
   const [task, setTask] = useState<HostTask | null>(null);
 
   const { data: current } = useQuery({
-    queryKey: qk.packages.auto,
-    queryFn: () => api<AutoUpdates>('/server/packages/auto'),
+    queryKey: key(qk.packages.auto),
+    queryFn: () => serverApi<AutoUpdates>('/server/packages/auto'),
+    enabled: !!activeId,
   });
 
   const value = draft ?? current ?? null;
 
-  const save = useMutation({
-    mutationFn: (v: AutoUpdates) => api('/server/packages/auto', { method: 'POST', body: JSON.stringify(v) }),
-    onSuccess: () => {
-      fb.setNotice(tr('Automatic update settings saved'));
-      setDraft(null);
-      void qc.invalidateQueries({ queryKey: qk.packages.auto });
+  const save = useScopedMutation<AutoUpdates, unknown>(
+    (serverId, v) =>
+      serverAwareApi(serverId, '/server/packages/auto', {
+        method: 'POST',
+        body: JSON.stringify(v),
+        targetResource: 'automatic-updates',
+        remoteActionLabel: 'Save automatic update settings',
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [qk.packages.auto]),
+    {
+      onSuccess: () => {
+        fb.setNotice(tr('Automatic update settings saved'));
+        setDraft(null);
+      },
+      onError: (e: Error) => fb.setError(e.message || tr('Could not save')),
     },
-    onError: (e: Error) => fb.setError(e.message || tr('Could not save')),
-  });
+  );
 
-  const install = useMutation({
-    mutationFn: () => api<HostTask>('/server/packages/auto/install', { method: 'POST', body: '{}' }),
-    onSuccess: (t) => setTask(t),
-    onError: (e: Error) => fb.setError(e.message || tr('Could not install the updater')),
-  });
+  const install = useScopedMutation<void, HostTask>(
+    (serverId) =>
+      serverAwareApi<HostTask>(serverId, '/server/packages/auto/install', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'automatic-updates',
+        remoteActionLabel: 'Install automatic updater',
+      }),
+    () => undefined,
+    {
+      onSuccess: (t) => setTask(t),
+      onError: (e: Error) => fb.setError(e.message || tr('Could not install the updater')),
+    },
+  );
 
   const set = (patch: Partial<AutoUpdates>) => setDraft({ ...(value ?? ({} as AutoUpdates)), ...patch } as AutoUpdates);
 
@@ -95,7 +117,7 @@ export function AutomaticUpdatesCard({ data }: { data: PackagesOverview }) {
           <p className="mb-2 text-xs text-ink-2">
             {tr('Install')} <span className="text-white">{value.package}</span> {tr('to enable unattended updates on this host.')}
           </p>
-          <Button variant="primary" onClick={() => install.mutate()} disabled={install.isPending}>
+          <Button variant="primary" onClick={() => install.mutate()} disabled={!canManage || install.isPending}>
             {install.isPending ? tr('Starting…') : tr('Install {package}', { package: value.package })}
           </Button>
         </div>
@@ -157,7 +179,7 @@ export function AutomaticUpdatesCard({ data }: { data: PackagesOverview }) {
             </button>
           </div>
           <div className="mt-2 flex justify-end">
-            <Button variant="primary" disabled={!draft || !value?.installed} onClick={() => value && save.mutate(value)}>
+            <Button variant="primary" disabled={!canManage || !draft || !value?.installed} onClick={() => value && save.mutate(value)}>
               {tr('Apply Settings')}
             </Button>
           </div>

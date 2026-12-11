@@ -1,12 +1,13 @@
 'use client';
 
 import type { HostGroup, HostTask, HostUser } from '@servix/types';
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Users } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
 import { useServerOverview } from '@/features/server/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '../components/feedback-bar';
 import { HostTaskDialog } from '../components/host-task-dialog';
 import { SettingsHeader } from '../components/settings-header';
@@ -57,12 +58,13 @@ type Dialog =
 
 /** My Server › Settings › Users & Groups (My-server-Settings-Users-Groups.png). */
 export function AccountsView() {
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('accounts:manage');
   const acc = useAccounts();
   const os = useServerOverview().data?.system.osName.split(' ')[0];
   const a = acc.data;
-  const fetching = useIsFetching({ queryKey: ['server', 'accounts'] }) > 0;
+  const fetching = acc.isFetching;
   const fb = useFeedback();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pickedUser, setPickedUser] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export function AccountsView() {
     setBusy(b);
     return fb.run(p, done).finally(() => setBusy(null));
   };
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['server', 'accounts'] });
+  const refresh = () => void invalidate([['server', 'accounts']]);
 
   const toggleLock = (u: HostUser) =>
     u.locked
@@ -121,7 +123,8 @@ export function AccountsView() {
   const startTask = (title: string, p: Promise<HostTask>) => void fb.run(p).then((t) => t && setDialog({ kind: 'task', title, id: t.id }));
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader icon={Users} crumb={tr('Users & Groups')} title={tr('Users & Groups')} subtitle={tr('Manage system users, groups, permissions and sudo access for your {v1} server.', { v1: os ?? 'Linux' })} updatedAt={acc.dataUpdatedAt || undefined} refreshing={fetching} onRefresh={refresh} />
       {(fb.error || fb.notice || acc.error) && (
         <div className="mt-[0.4rem]">

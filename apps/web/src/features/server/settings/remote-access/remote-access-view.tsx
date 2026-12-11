@@ -1,13 +1,13 @@
 'use client';
 
 import type { HostTask, SshAuthorizedKey, SshSession, SshUser } from '@servix/types';
-import { useQueryClient } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { useMe } from '@/features/profile/api/queries';
 import { useServerOverview } from '@/features/server/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '../components/feedback-bar';
 import { HostTaskDialog } from '../components/host-task-dialog';
 import { SettingsHeader } from '../components/settings-header';
@@ -65,8 +65,9 @@ type Busy = 'service' | 'auth' | 'sftp' | 'f2b' | 'test' | null;
 /** My Server › Settings › Remote Access (My-server-Settings-Remote-Access.png). */
 export function RemoteAccessView() {
   const router = useRouter();
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('security:manage');
   const ra = useRemoteAccess();
   const net = useNetworkOverview();
   const os = useServerOverview().data?.system.osName.split(' ')[0];
@@ -97,7 +98,7 @@ export function RemoteAccessView() {
   const startTask = (title: string, p: Promise<HostTask>) => void fb.run(p).then((t) => t && setDialog({ kind: 'task', title, id: t.id }));
   const addresses = (net.data?.interfaces ?? []).filter((i) => !i.managedBy).flatMap((i) => [...i.ipv4, ...i.ipv6.filter((a) => a.scope === 'global')].map((a) => a.address));
   const users = o?.users ?? [];
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['server', 'remote-access'] });
+  const refresh = () => void invalidate([['server', 'remote-access']]);
 
   const onService = (a: 'start' | 'stop' | 'restart' | 'enable' | 'disable') => {
     if (a === 'stop' || a === 'disable') return setDialog({ kind: 'confirm', title: a === 'stop' ? tr('Stop the SSH service?') : tr('Turn SSH off?'), body: tr('New SSH and SFTP logins are refused{v1}. People already logged in stay connected. This page keeps working.', { v1: a === 'disable' ? ' and SSH stays off after a restart' : ' until it is started again' }), confirm: a === 'stop' ? tr('Stop') : tr('Turn Off'), run: () => service.mutateAsync({ action: a }).then(() => fb.setNotice(a === 'stop' ? tr('SSH service stopped.') : tr('SSH turned off.'))) });
@@ -131,6 +132,7 @@ export function RemoteAccessView() {
         />
       }
     >
+      <div key={activeId}>
       {/* Feedback floats over the cards: this page has no spare height to push down. */}
       <div className="relative shrink-0">
         <RaStats o={o} />
@@ -180,6 +182,7 @@ export function RemoteAccessView() {
       {dialog?.kind === 'view' && <ViewSshdConfigDialog path={o?.status.configPath ?? '/etc/ssh/sshd_config'} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'edit' && <ConfigFileDialog path={o?.status.configPath ?? '/etc/ssh/sshd_config'} onSaved={(m) => (fb.setNotice(tr('{m} Restart SSH to use it.', { m })), refresh())} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'confirm' && <ConfirmDialog title={dialog.title} body={dialog.body} confirm={dialog.confirm} onConfirm={dialog.run} onClose={() => setDialog(null)} />}
+      </div>
     </SettingsShell>
   );
 }

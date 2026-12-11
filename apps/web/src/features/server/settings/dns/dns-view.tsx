@@ -1,9 +1,9 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
 import { Activity, CheckCircle2, FileText, Globe, Search, Server } from 'lucide-react';
 import { useMe } from '@/features/profile/api/queries';
 import { useServerOverview } from '@/features/server/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '../components/feedback-bar';
 import { useFeedback } from '../use-feedback';
 import { SettingsHeader } from '../components/settings-header';
@@ -20,9 +20,10 @@ import { HostFileEntries } from './components/host-file-entries';
 import { t } from '@/lib/i18n';
 
 export function DnsView() {
-  const qc = useQueryClient();
+  const { activeId, can, invalidate } = useServerApi();
   const { data: dns, isFetching, dataUpdatedAt } = useDnsOverview();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('network:manage');
   const fb = useFeedback();
   const os = useServerOverview().data?.system.osName ?? 'server';
   const tone = dns?.status === 'Offline' ? 'red' : dns?.status === 'Degraded' ? 'amber' : 'green';
@@ -38,10 +39,11 @@ export function DnsView() {
           subtitle={t('Configure DNS servers, local name resolution, domain search, and host overrides for your {os}.', { os })}
           updatedAt={dataUpdatedAt || undefined}
           refreshing={isFetching}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'dns'] })}
+          onRefresh={() => void invalidate([['server', 'dns']])}
         />
       }
     >
+      <div key={activeId}>
       <div className="mt-[0.5rem] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-[0.8rem]">
         <StatTile icon={CheckCircle2} tone={tone} label={t('DNS Status')} value={dns?.status ?? '…'} sub={dns ? (dns.servers.length ? t('{up} of {length} servers responding', { up, length: dns.servers.length }) : t('No upstream server configured')) : ''} compact />
         <StatTile icon={Server} tone="blue" label={t('Active DNS Servers')} value={dns?.activeServers ?? '…'} sub={dns ? t('Managed by {manager}', { manager: dns.manager }) : ''} compact />
@@ -62,6 +64,7 @@ export function DnsView() {
           <DnsResolutionTest />
           <CacheStatistics overview={dns} canManage={canManage} report={fb.run} />
         </div>
+      </div>
       </div>
     </SettingsShell>
   );

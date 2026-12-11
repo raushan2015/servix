@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Switch the Wi-Fi radio on or off. */
 export function useSetWifiRadio() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { on: boolean }) => withStepUp(() => api<unknown>('/server/network/wifi/radio', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ on: boolean }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/wifi/radio', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'wifi',
+        remoteActionLabel: `${input.on ? 'Enable' : 'Disable'} Wi-Fi radio${input.on ? '' : ' (may disrupt remote connection)'}`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

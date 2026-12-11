@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateLvm } from '../invalidate';
 
 /** Create a volume group from free drives (they are erased). */
 export function useCreateLvmGroup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name: string; devices: string[] }) => withStepUp(() => api<{ name: string }>('/server/backup/lvm/group/create', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateLvm(qc),
-  });
+  return useScopedMutation<{ name: string; devices: string[] }, { name: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ name: string }>(serverId, '/server/backup/lvm/group/create', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Create LVM group ${input.name}`,
+      }),
+    (qc, serverId) => invalidateLvm(qc, serverId),
+  );
 }

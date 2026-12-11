@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Search, Folder, File as FileIcon, RefreshCw, ChevronRight, ChevronDown } from 'lucide-react';
 import type { ConfigDirEntry } from '@servix/types';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { t as tr } from '@/lib/i18n';
 
 type TreeNodeProps = {
@@ -14,6 +14,7 @@ type TreeNodeProps = {
 };
 
 function TreeNode({ node, level, onSelectFile, refreshKey }: TreeNodeProps) {
+  const { activeId, api: serverApi } = useServerApi();
   const [expanded, setExpanded] = useState(level === 0);
   const [children, setChildren] = useState<ConfigDirEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -23,13 +24,13 @@ function TreeNode({ node, level, onSelectFile, refreshKey }: TreeNodeProps) {
     if (expanded && node.dir) {
       setLoading(true);
       setError('');
-      api<ConfigDirEntry[]>(`/server/config-files/list?path=${encodeURIComponent(node.path)}`)
+      serverApi<ConfigDirEntry[]>(`/server/config-files/list?path=${encodeURIComponent(node.path)}`)
         // Folders first, then by name.
         .then((data) => setChildren([...data].sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1))))
         .catch((e: Error) => setError(e.message || tr('Could not read this folder')))
         .finally(() => setLoading(false));
     }
-  }, [expanded, node.path, node.dir, refreshKey]);
+  }, [expanded, node.path, node.dir, refreshKey, activeId, serverApi]);
 
   const handleClick = () => {
     if (node.dir) {
@@ -75,6 +76,7 @@ function TreeNode({ node, level, onSelectFile, refreshKey }: TreeNodeProps) {
 
 /** The server's real /etc as a tree, with a name search across the whole folder. */
 export function FileExplorer({ onSelectFile, refreshKey, onRefresh }: { onSelectFile: (path: string) => void; refreshKey: number; onRefresh: () => void }) {
+  const { activeId, api: serverApi } = useServerApi();
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ConfigDirEntry[] | null>(null);
@@ -95,14 +97,14 @@ export function FileExplorer({ onSelectFile, refreshKey, onRefresh }: { onSelect
     let alive = true;
     setSearching(true);
     setError('');
-    api<ConfigDirEntry[]>(`/server/config-files/search?q=${encodeURIComponent(query)}`)
+    serverApi<ConfigDirEntry[]>(`/server/config-files/search?q=${encodeURIComponent(query)}`)
       .then((r) => alive && setHits(r))
       .catch((e: Error) => alive && (setHits([]), setError(e.message || tr('Search failed'))))
       .finally(() => alive && setSearching(false));
     return () => {
       alive = false;
     };
-  }, [query, refreshKey]);
+  }, [query, refreshKey, activeId, serverApi]);
 
   return (
     <div className="flex w-[280px] flex-shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-[#020a14] max-lg:max-h-[24rem] max-lg:w-full">

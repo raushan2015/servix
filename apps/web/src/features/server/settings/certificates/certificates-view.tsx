@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Shield } from 'lucide-react';
+import { useServerApi } from '@/lib/use-server-api';
 import { SettingsHeader } from '../components/settings-header';
 import { SettingsShell } from '../components/settings-shell';
 import { useCertificatesOverview } from './api/queries';
@@ -20,9 +21,11 @@ import { CertificatesSummary } from './components/certificates-summary';
 import { t } from '@/lib/i18n';
 
 export function CertificatesView() {
+  const { activeId: serverKey, can } = useServerApi();
   const { data, dataUpdatedAt, isFetching, refetch } = useCertificatesOverview();
   const [tab, setTab] = useState<CertificateTab>('certificates');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const canManageCerts = can('security:manage');
 
   const certs = data?.certificates ?? [];
   // Ensure we have a selected certificate if data is loaded and none is selected
@@ -43,11 +46,12 @@ export function CertificatesView() {
         />
       }
     >
+      <div key={serverKey} className="contents">
       <CertificatesSummary data={data} />
 
       <div className="mt-[0.9rem] flex items-center justify-between">
         <CertificatesNavTabs active={tab} onTab={setTab} />
-        <AddCertificateButton />
+        {canManageCerts && <AddCertificateButton />}
       </div>
 
       <div className="mt-[0.8rem] flex min-h-0 flex-1 flex-col gap-[0.8rem]">
@@ -71,6 +75,7 @@ export function CertificatesView() {
             </div>
           </>
         )}
+      </div>
       </div>
     </SettingsShell>
   );

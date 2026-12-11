@@ -3,16 +3,21 @@
 import type { MacStatus } from '@servix/types';
 import type { selinuxModeSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateSecurity } from '../invalidate';
 
 /** SELinux enforcing or permissive. */
 export function useSetSelinuxMode() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof selinuxModeSchema>) => withStepUp(() => api<MacStatus>('/server/security/selinux', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateSecurity(qc),
-  });
+  return useScopedMutation<z.input<typeof selinuxModeSchema>, MacStatus>(
+    (serverId, input) =>
+      serverAwareApi<MacStatus>(serverId, '/server/security/selinux', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'selinux',
+        remoteActionLabel: `Set SELinux mode to ${input.mode}`,
+      }),
+    (qc, serverId) => invalidateSecurity(qc, serverId),
+  );
 }

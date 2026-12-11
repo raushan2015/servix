@@ -3,6 +3,7 @@
 import type { CertificateInfo } from '@servix/types';
 import { Download, Upload } from 'lucide-react';
 import { useState } from 'react';
+import { useServerApi } from '@/lib/use-server-api';
 import { Btn } from '../../components/btn';
 import { Panel } from '../../components/panel';
 import { downloadText } from '../../settings-format';
@@ -14,6 +15,7 @@ import { t } from '@/lib/i18n';
 
 /** Bring a certificate onto the server, or take one off it as a PEM file. */
 export function ImportExportTab({ certificates }: { certificates: CertificateInfo[] }) {
+  const { activeId } = useServerApi();
   const fb = useFeedback();
   const importCert = useImportCertificate();
   const [name, setName] = useState('');
@@ -33,7 +35,7 @@ export function ImportExportTab({ certificates }: { certificates: CertificateInf
   const exportOne = async (c: CertificateInfo) => {
     setBusy(c.id);
     try {
-      const file = await fetchCertFile(c.id);
+      const file = await fetchCertFile(c.id, activeId);
       downloadText(`${c.name.replace(/^\*\./, 'wildcard.')}.pem`, file.pem, 'application/x-pem-file');
       fb.setNotice(t('{name} exported', { name: c.name }));
     } catch (e) {

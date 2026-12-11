@@ -7,9 +7,8 @@ import { Card } from '@/components/card';
 import { ConfirmSheet } from '@/components/confirm-sheet';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -24,36 +23,50 @@ export function BootSection({
   serverId: string;
   canManage: boolean;
 }) {
+  const { scopeId, api, can, activePeer } = useMobileServerApi(serverId);
+  const canRead = can('packages:manage');
+  const canPower = canManage && can('system:power');
   const [confirmReboot, setConfirmReboot] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const bootQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'boot'],
-    queryFn: () => serverApi<BootSummary>(serverId, '/server/boot'),
+    queryKey: ['server', scopeId, 'settings', 'boot'],
+    queryFn: () => api<BootSummary>('/server/boot'),
+    enabled: Boolean(serverId && canRead),
   });
   const kernelQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'boot', 'kernel'],
-    queryFn: () => serverApi<KernelInfo>(serverId, '/server/boot/kernel'),
+    queryKey: ['server', scopeId, 'settings', 'boot', 'kernel'],
+    queryFn: () => api<KernelInfo>('/server/boot/kernel'),
+    enabled: Boolean(serverId && canRead),
   });
   const loaderQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'boot', 'bootloader'],
-    queryFn: () => serverApi<BootloaderConfig>(serverId, '/server/boot/bootloader'),
+    queryKey: ['server', scopeId, 'settings', 'boot', 'bootloader'],
+    queryFn: () => api<BootloaderConfig>('/server/boot/bootloader'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const rebootMutation = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/boot/reboot', { method: 'POST', body: '{}' }),
-      ),
+      api('/server/boot/reboot', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: activePeer?.displayName ?? 'server',
+        remoteActionLabel: 'Reboot server',
+      }),
     onSuccess: () => {
       setConfirmReboot(false);
-      setFeedback({ tone: 'ok', text: t('Server reboot initiated.') });
+      setFeedback({
+        tone: 'ok',
+        text: t('Server is restarting. Connectivity will resume automatically once it is back online.'),
+      });
     },
     onError: (err) => {
       setConfirmReboot(false);
+      const msg = err instanceof Error ? err.message : t('Reboot failed.');
       setFeedback({
-        tone: 'error',
-        text: err instanceof Error ? err.message : t('Reboot failed.'),
+        tone: /restarting|disconnect|timed out/i.test(msg) ? 'ok' : 'error',
+        text: msg,
       });
     },
   });
@@ -94,7 +107,7 @@ export function BootSection({
             <Card padded={false}>
               <View style={sectionStyles.cardHeader}>
                 <Text style={sectionStyles.sectionTitle}>{t('Running Kernel')}</Text>
-                {canManage ? (
+                {canPower ? (
                   <Button
                     label={t('Reboot')}
                     size="sm"

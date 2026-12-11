@@ -1,16 +1,21 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateRemoteAccess } from '../invalidate';
 
 /** Install the OpenSSH server (background task). */
 export function useInstallSsh() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => withStepUp(() => api<HostTask>('/server/remote-access/install', { method: 'POST', body: '{}' })),
-    onSuccess: () => invalidateRemoteAccess(qc),
-  });
+  return useScopedMutation<void, HostTask>(
+    (serverId) =>
+      serverAwareApi<HostTask>(serverId, '/server/remote-access/install', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'openssh-server',
+        remoteActionLabel: 'Install OpenSSH server',
+      }),
+    (qc, serverId) => invalidateRemoteAccess(qc, serverId),
+  );
 }

@@ -2,16 +2,21 @@
 
 import type { kernelModuleSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateBoot } from '../invalidate';
 
 /** Load or unload a kernel module. */
 export function useKernelModule() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof kernelModuleSchema>) => withStepUp(() => api<{ ok: true }>('/server/boot/modules', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateBoot(qc),
-  });
+  return useScopedMutation<z.input<typeof kernelModuleSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/boot/modules', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `${input.action} kernel module ${input.name}`,
+      }),
+    (qc, serverId) => invalidateBoot(qc, serverId),
+  );
 }

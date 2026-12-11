@@ -1,16 +1,21 @@
 'use client';
 
 import type { ZfsLayout } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateZfs } from '../invalidate';
 
 /** Build a new ZFS pool from free drives (they are erased). */
 export function useCreateZfsPool() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name: string; layout: ZfsLayout; devices: string[]; mountPoint?: string }) => withStepUp(() => api<{ name: string; mountPoint: string }>('/server/backup/zfs/create', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateZfs(qc),
-  });
+  return useScopedMutation<{ name: string; layout: ZfsLayout; devices: string[]; mountPoint?: string }, { name: string; mountPoint: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ name: string; mountPoint: string }>(serverId, '/server/backup/zfs/create', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Create ZFS pool ${input.name}`,
+      }),
+    (qc, serverId) => invalidateZfs(qc, serverId),
+  );
 }

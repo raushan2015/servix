@@ -1,5 +1,5 @@
 import type { SecurityOverview } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -8,9 +8,8 @@ import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   FilterPills,
@@ -28,7 +27,8 @@ export function SecuritySection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('security:manage');
   const [tab, setTab] = useState<SecTab>('overview');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [addRuleOpen, setAddRuleOpen] = useState(false);
@@ -38,21 +38,23 @@ export function SecuritySection({
   const [ruleSource, setRuleSource] = useState('');
 
   const secQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'security'],
-    queryFn: () => serverApi<SecurityOverview>(serverId, '/server/security'),
+    queryKey: ['server', scopeId, 'settings', 'security'],
+    queryFn: () => api<SecurityOverview>('/server/security'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const toggleFirewall = useMutation({
     mutationFn: (enabled: boolean) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/security/firewall/enabled', {
-          method: 'POST',
-          body: JSON.stringify({ enabled }),
-        }),
-      ),
+      api('/server/security/firewall/enabled', {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+        requiresStepUp: true,
+        targetResource: 'firewall',
+        remoteActionLabel: `${enabled ? 'Enable' : 'Disable'} host firewall (may affect remote connectivity)`,
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Firewall state updated.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'security'] });
+      void invalidate(['server', scopeId, 'settings', 'security']);
     },
     onError: (err) =>
       setFeedback({
@@ -63,24 +65,25 @@ export function SecuritySection({
 
   const addRule = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/security/firewall/rules', {
-          method: 'POST',
-          body: JSON.stringify({
-            action: ruleAction,
-            direction: 'in',
-            protocol: ruleProto,
-            port: rulePort.trim() || undefined,
-            source: ruleSource.trim() || undefined,
-          }),
+      api('/server/security/firewall/rules', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: ruleAction,
+          direction: 'in',
+          protocol: ruleProto,
+          port: rulePort.trim() || undefined,
+          source: ruleSource.trim() || undefined,
         }),
-      ),
+        requiresStepUp: true,
+        targetResource: `${ruleAction} ${ruleProto}/${rulePort.trim() || 'any'}`,
+        remoteActionLabel: `Add firewall rule (${ruleAction} ${ruleProto}/${rulePort.trim() || 'any'})`,
+      }),
     onSuccess: () => {
       setAddRuleOpen(false);
       setRulePort('443');
       setRuleSource('');
       setFeedback({ tone: 'ok', text: t('Firewall rule added.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'security'] });
+      void invalidate(['server', scopeId, 'settings', 'security']);
     },
     onError: (err) =>
       setFeedback({
@@ -91,15 +94,16 @@ export function SecuritySection({
 
   const deleteRule = useMutation({
     mutationFn: (id: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/security/firewall/rules/delete', {
-          method: 'POST',
-          body: JSON.stringify({ id }),
-        }),
-      ),
+      api('/server/security/firewall/rules/delete', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+        requiresStepUp: true,
+        targetResource: id,
+        remoteActionLabel: `Delete firewall rule ${id}`,
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Firewall rule removed.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'security'] });
+      void invalidate(['server', scopeId, 'settings', 'security']);
     },
     onError: (err) =>
       setFeedback({
@@ -110,15 +114,16 @@ export function SecuritySection({
 
   const unbanIp = useMutation({
     mutationFn: (body: { jail: string; ip: string }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/security/fail2ban/unban', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
+      api('/server/security/fail2ban/unban', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: `${body.jail}:${body.ip}`,
+        remoteActionLabel: `Unban IP ${body.ip} from ${body.jail}`,
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('IP address unbanned.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'security'] });
+      void invalidate(['server', scopeId, 'settings', 'security']);
     },
     onError: (err) =>
       setFeedback({

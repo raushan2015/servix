@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Switch the Bluetooth adapter on or off. */
 export function useSetBluetoothPower() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { on: boolean }) => api<unknown>('/server/network/bluetooth/power', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ on: boolean }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/bluetooth/power', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: 'bluetooth',
+        remoteActionLabel: `${input.on ? 'Enable' : 'Disable'} Bluetooth radio`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

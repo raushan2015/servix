@@ -2,6 +2,8 @@
 
 import { SettingsHeader } from '../components/settings-header';
 import { SettingsNav } from '../components/settings-nav';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
+import { useServerApi } from '@/lib/use-server-api';
 import { useTimeOverview } from './api/use-time-overview';
 import { Clock } from 'lucide-react';
 import { useState } from 'react';
@@ -15,12 +17,14 @@ import { QuickActions } from './components/quick-actions';
 import { t } from '@/lib/i18n';
 
 export function TimeView() {
+  const { activeId } = useServerApi();
   const { data, dataUpdatedAt, isFetching, refetch } = useTimeOverview();
   // Counts the clicks on "Change Time Zone": each one opens the picker in Time Information.
   const [zonePick, setZonePick] = useState(0);
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={Clock}
         crumb={t('Time Synchronization')}

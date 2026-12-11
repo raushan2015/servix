@@ -651,9 +651,9 @@ describe('Servix Connect e2e', () => {
     expect(deniedScopeOp.status).toBe(403);
     expect(deniedScopeOp.body.code).toBe('PEER_SCOPE_DENIED');
 
-    // Upgrade Peer 2 grant for Peer 1 to include ai:chat + packages:manage (for step-up/destructive checks) and sync A
+    // Upgrade Peer 2 grant for Peer 1 to include ai:chat + packages:manage + system:power (for step-up/destructive checks) and sync A
     const grantChatOnB = await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
-      inboundPermissions: ['docker:read', 'ai:chat', 'packages:manage'],
+      inboundPermissions: ['docker:read', 'ai:chat', 'packages:manage', 'system:power'],
     });
     expect(grantChatOnB.status).toBe(200);
     await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
@@ -1035,5 +1035,118 @@ describe('Servix Connect e2e', () => {
       body: 'unauthorized',
     });
     expect([401, 403]).toContain(directPeerUp.status);
+
+    // 13. Phase 2 Milestone 7: Remote Advanced Administration & Power Scope Enforcement
+    // Grant packages:manage WITHOUT system:power first — reboot must STILL be denied
+    await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: ['docker:read', 'packages:manage'],
+    });
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    const rebootDeniedWithPackages = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.boot.reboot`,
+      {
+        body: { mode: 'normal' },
+        confirmation: {
+          installationId: peer2OnA.peerInstallationId,
+          displayName: peer2OnA.displayName,
+          targetResource: 'server',
+        },
+        operationUuid: randomUUID(),
+      },
+    );
+    expect(rebootDeniedWithPackages.status).toBe(403);
+    expect(rebootDeniedWithPackages.body.code).toBe('PEER_SCOPE_DENIED');
+
+    for (const op of [
+      'post.server.storage.format',
+      'post.server.smb.shares',
+      'post.server.network.config',
+      'post.server.security.firewall.enabled',
+      'post.server.system.shutdown',
+    ]) {
+      const res = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/${op}`, {
+        body: {},
+        operationUuid: randomUUID(),
+      });
+      expect(res.status, op).toBe(403);
+      expect(res.body.code, op).toBe('PEER_SCOPE_DENIED');
+    }
+
+    // Grant full Milestone 7 scopes and verify step-up + destructive confirmation + delegation
+    await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: [
+        'docker:read',
+        'storage:read',
+        'storage:manage',
+        'smb:read',
+        'smb:manage',
+        'network:read',
+        'network:manage',
+        'security:manage',
+        'packages:manage',
+        'accounts:manage',
+        'system:config',
+        'system:power',
+      ],
+    });
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    // Fresh admin without step-up gets STEP_UP_REQUIRED on storage format, reboot, and shutdown
+    for (const [op, body, targetResource] of [
+      ['post.server.storage.format', { device: '/dev/sdb1', fsType: 'ext4' }, '/dev/sdb1'],
+      ['post.server.boot.reboot', { mode: 'normal' }, 'server'],
+      ['post.server.system.shutdown', {}, 'server'],
+    ] as const) {
+      const noStepUp = await freshAdmin.client.post(`/connect/peers/${peer2OnA.id}/operations/${op}`, {
+        body,
+        confirmation: {
+          installationId: peer2OnA.peerInstallationId,
+          displayName: peer2OnA.displayName,
+          targetResource,
+        },
+        operationUuid: randomUUID(),
+      });
+      expect(noStepUp.status, op).toBe(403);
+      expect(noStepUp.body.code, op).toBe('STEP_UP_REQUIRED');
+    }
+
+    // Missing destructive confirmation fails closed with CONFIRMATION_REQUIRED
+    for (const [op, body] of [
+      ['post.server.storage.format', { device: '/dev/sdb1', fsType: 'ext4' }],
+      ['post.server.boot.reboot', { mode: 'normal' }],
+      ['post.server.system.shutdown', {}],
+      ['post.server.network.config', { name: 'eth0', ipv4: { method: 'dhcp' }, ipv6: { method: 'ignore' } }],
+      ['post.server.security.firewall.enabled', { enabled: true }],
+    ] as const) {
+      const noConfirm = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/${op}`, {
+        body,
+        operationUuid: randomUUID(),
+      });
+      expect(noConfirm.status, op).toBe(400);
+      expect(noConfirm.body.code, op).toBe('CONFIRMATION_REQUIRED');
+    }
+
+    // Valid target confirmation + step-up passes peer authorization & reaches destination dispatcher
+    for (const [op, body, targetResource] of [
+      ['post.server.storage.format', { device: '/dev/sdb1', fsType: 'ext4' }, '/dev/sdb1'],
+      ['post.server.boot.reboot', { mode: 'normal' }, 'server'],
+      ['post.server.system.shutdown', {}, 'server'],
+      ['post.server.network.config', { name: 'eth0', ipv4: { method: 'dhcp', addresses: [], gateway: null }, ipv6: { method: 'auto', addresses: [] }, dns: [], mtu: null, routes: [] }, 'eth0'],
+    ] as const) {
+      const reach = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/${op}`, {
+        body,
+        confirmation: {
+          installationId: peer2OnA.peerInstallationId,
+          displayName: peer2OnA.displayName,
+          targetResource,
+        },
+        operationUuid: randomUUID(),
+      });
+      expect([502, 503], op).toContain(reach.status);
+      expect(reach.body.code, op).not.toBe('PEER_SCOPE_DENIED');
+      expect(reach.body.code, op).not.toBe('STEP_UP_REQUIRED');
+      expect(reach.body.code, op).not.toBe('CONFIRMATION_REQUIRED');
+    }
   }, 60_000);
 });

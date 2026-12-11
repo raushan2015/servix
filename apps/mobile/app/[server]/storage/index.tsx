@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 
 export default function StorageScreen() {
   return (
-    <RemoteScreenGate feature={t('Storage')}>
+    <RemoteScreenGate feature={t('Storage')} requiredScope="storage:read" requiresRemoteAdmin>
       <StorageView />
     </RemoteScreenGate>
   );

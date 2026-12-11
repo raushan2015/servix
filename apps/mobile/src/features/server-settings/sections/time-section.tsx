@@ -9,9 +9,8 @@ import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { Switch } from '@/components/switch';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -27,31 +26,39 @@ export function TimeSection({
   canManage: boolean;
 }) {
   const qc = useQueryClient();
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [tzSheetOpen, setTzSheetOpen] = useState(false);
   const [tzSearch, setTzSearch] = useState('');
 
   const timeQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'time'],
-    queryFn: () => serverApi<TimeSettings>(serverId, '/server/time'),
+    queryKey: ['server', scopeId, 'settings', 'time'],
+    queryFn: () => api<TimeSettings>('/server/time'),
+    enabled: Boolean(serverId && canRead),
   });
   const overviewQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'time', 'overview'],
-    queryFn: () => serverApi<TimeSyncOverview>(serverId, '/server/time/overview'),
+    queryKey: ['server', scopeId, 'settings', 'time', 'overview'],
+    queryFn: () => api<TimeSyncOverview>('/server/time/overview'),
+    enabled: Boolean(serverId && canRead),
   });
   const zonesQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'time', 'zones'],
-    queryFn: () => serverApi<string[]>(serverId, '/server/time/zones'),
-    enabled: tzSheetOpen,
+    queryKey: ['server', scopeId, 'settings', 'time', 'zones'],
+    queryFn: () => api<string[]>('/server/time/zones'),
+    enabled: tzSheetOpen && canRead,
   });
 
   const syncNow = useMutation({
     mutationFn: () =>
-      serverApi(serverId, '/server/time/sync', { method: 'POST', body: '{}' }),
+      api('/server/time/sync', {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Synchronize system clock via NTP',
+      }),
     onSuccess: async () => {
       setFeedback({ tone: 'ok', text: t('Clock synchronized with NTP.') });
-      await qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'time'] });
-      await qc.refetchQueries({ queryKey: ['server', serverId, 'settings', 'time'], type: 'active' });
+      await qc.invalidateQueries({ queryKey: ['server', scopeId, 'settings', 'time'] });
+      await qc.refetchQueries({ queryKey: ['server', scopeId, 'settings', 'time'], type: 'active' });
     },
     onError: (err) =>
       setFeedback({
@@ -62,20 +69,21 @@ export function TimeSection({
 
   const toggleNtp = useMutation({
     mutationFn: (enabled: boolean) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/time/ntp', {
-          method: 'POST',
-          body: JSON.stringify({ enabled }),
-        }),
-      ),
+      api('/server/time/ntp', {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+        requiresStepUp: true,
+        targetResource: 'ntp',
+        remoteActionLabel: `${enabled ? 'Enable' : 'Disable'} NTP synchronization`,
+      }),
     onSuccess: async (_res, enabled) => {
       qc.setQueryData<TimeSettings | undefined>(
-        ['server', serverId, 'settings', 'time'],
+        ['server', scopeId, 'settings', 'time'],
         (prev) => (prev ? { ...prev, ntpEnabled: enabled } : prev),
       );
       setFeedback({ tone: 'ok', text: t('NTP synchronization updated.') });
-      await qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'time'] });
-      await qc.refetchQueries({ queryKey: ['server', serverId, 'settings', 'time'], type: 'active' });
+      await qc.invalidateQueries({ queryKey: ['server', scopeId, 'settings', 'time'] });
+      await qc.refetchQueries({ queryKey: ['server', scopeId, 'settings', 'time'], type: 'active' });
     },
     onError: (err) =>
       setFeedback({
@@ -86,21 +94,22 @@ export function TimeSection({
 
   const setZone = useMutation({
     mutationFn: (timeZone: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/time/zone', {
-          method: 'POST',
-          body: JSON.stringify({ timeZone }),
-        }),
-      ),
+      api('/server/time/zone', {
+        method: 'POST',
+        body: JSON.stringify({ timeZone }),
+        requiresStepUp: true,
+        targetResource: timeZone,
+        remoteActionLabel: `Set time zone to ${timeZone}`,
+      }),
     onSuccess: async (_res, tz) => {
       qc.setQueryData<TimeSettings | undefined>(
-        ['server', serverId, 'settings', 'time'],
+        ['server', scopeId, 'settings', 'time'],
         (prev) => (prev ? { ...prev, timeZone: tz } : prev),
       );
       setTzSheetOpen(false);
       setFeedback({ tone: 'ok', text: t('Time zone changed to {tz}.', { tz }) });
-      await qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'time'] });
-      await qc.refetchQueries({ queryKey: ['server', serverId, 'settings', 'time'], type: 'active' });
+      await qc.invalidateQueries({ queryKey: ['server', scopeId, 'settings', 'time'] });
+      await qc.refetchQueries({ queryKey: ['server', scopeId, 'settings', 'time'], type: 'active' });
     },
     onError: (err) =>
       setFeedback({

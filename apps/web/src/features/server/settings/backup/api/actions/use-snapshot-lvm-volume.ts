@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateLvm } from '../invalidate';
 
 /** Take a snapshot of a logical volume. */
 export function useSnapshotLvmVolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { group: string; volume: string }) => api<{ name: string }>('/server/backup/lvm/volume/snapshot', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateLvm(qc),
-  });
+  return useScopedMutation<{ group: string; volume: string }, { name: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ name: string }>(serverId, '/server/backup/lvm/volume/snapshot', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: `${input.group}/${input.volume}`,
+        remoteActionLabel: `Snapshot LVM volume ${input.group}/${input.volume}`,
+      }),
+    (qc, serverId) => invalidateLvm(qc, serverId),
+  );
 }

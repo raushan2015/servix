@@ -2,15 +2,20 @@
 
 import type { ipOnlySchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateSecurity } from '../invalidate';
 
 /** Lift a ban in every jail. */
 export function useUnbanEverywhere() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof ipOnlySchema>) => api<{ ok: true }>('/server/security/fail2ban/unban', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateSecurity(qc),
-  });
+  return useScopedMutation<z.input<typeof ipOnlySchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/security/fail2ban/unban', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.ip,
+        remoteActionLabel: `Unban IP ${input.ip}`,
+      }),
+    (qc, serverId) => invalidateSecurity(qc, serverId),
+  );
 }

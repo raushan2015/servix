@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidatePackages } from '../invalidate';
 
 /** Trust a repository signing key (pasted, or fetched on the host from an https URL). */
 export function useAddRepoKey() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name?: string; text?: string; url?: string }) => withStepUp(() => api<{ ok: true; path: string | null }>('/server/packages/keys/add', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidatePackages(qc),
-  });
+  return useScopedMutation<{ name?: string; text?: string; url?: string }, { ok: true; path: string | null }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true; path: string | null }>(serverId, '/server/packages/keys/add', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name ?? input.url ?? 'repo-key',
+        remoteActionLabel: `Trust repository signing key ${input.name ?? ''}`.trim(),
+      }),
+    (qc, serverId) => invalidatePackages(qc, serverId),
+  );
 }

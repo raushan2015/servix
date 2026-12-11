@@ -2,16 +2,15 @@ import type {
   CertificateAuthoritiesOverview,
   CertificatesOverview,
 } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -26,30 +25,34 @@ export function CertificatesSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('security:manage');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const certsQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'certificates'],
-    queryFn: () => serverApi<CertificatesOverview>(serverId, '/server/certificates'),
+    queryKey: ['server', scopeId, 'settings', 'certificates'],
+    queryFn: () => api<CertificatesOverview>('/server/certificates'),
+    enabled: Boolean(serverId && canRead),
   });
   const caQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'certificates', 'authorities'],
+    queryKey: ['server', scopeId, 'settings', 'certificates', 'authorities'],
     queryFn: () =>
-      serverApi<CertificateAuthoritiesOverview>(serverId, '/server/certificates/authorities'),
+      api<CertificateAuthoritiesOverview>('/server/certificates/authorities'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const renewCert = useMutation({
     mutationFn: (id: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/certificates/renew', {
-          method: 'POST',
-          body: JSON.stringify({ id }),
-        }),
-      ),
+      api('/server/certificates/renew', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+        requiresStepUp: true,
+        targetResource: id,
+        remoteActionLabel: `Renew TLS certificate ${id}`,
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Certificate renewal triggered.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'certificates'] });
+      void invalidate(['server', scopeId, 'settings', 'certificates']);
     },
     onError: (err) =>
       setFeedback({

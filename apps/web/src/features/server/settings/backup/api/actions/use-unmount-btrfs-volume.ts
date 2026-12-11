@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateBtrfs } from '../invalidate';
 
 /** Unmount a volume. */
 export function useUnmountBtrfsVolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { uuid: string; name: string }) => api<unknown>('/server/backup/btrfs/unmount', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateBtrfs(qc),
-  });
+  return useScopedMutation<{ uuid: string; name: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/backup/btrfs/unmount', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `Unmount Btrfs volume ${input.name}`,
+      }),
+    (qc, serverId) => invalidateBtrfs(qc, serverId),
+  );
 }

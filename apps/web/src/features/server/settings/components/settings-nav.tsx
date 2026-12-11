@@ -1,15 +1,18 @@
 'use client';
 
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { settingsSlugRule } from '@/features/connect/components/remote-route-gate';
 import { SETTINGS_NAV, settingsItemHref } from '../settings-nav-items';
 import { t } from '@/lib/i18n';
 
 /** Left list of Settings sections; sections without a page yet are shown but not linked. */
 export function SettingsNav() {
   const pathname = usePathname();
+  const { isRemote, activeServer, hasScope } = useActiveServer();
   // Phones: the list is folded under the current section's name, so the page itself starts near the top.
   const [open, setOpen] = useState(false);
   const current = SETTINGS_NAV.find((i) => i.slug && pathname === settingsItemHref(i));
@@ -27,16 +30,23 @@ export function SettingsNav() {
           const { label, slug, icon: Icon, hint } = item;
           const href = settingsItemHref(item);
           const active = !!href && pathname === href;
+          const rule = slug ? settingsSlugRule(slug) : undefined;
+          const remoteBlocked =
+            isRemote &&
+            (!rule ||
+              (rule.requiresRemoteAdmin && !activeServer.supportsRemoteAdmin) ||
+              (rule.scope && !hasScope(rule.scope)));
           const body = (
             <>
               <Icon className="h-[1.1rem] w-[1.1rem] shrink-0" strokeWidth={2} fill={active ? 'none' : 'currentColor'} fillOpacity={0.15} />
-              <span className="min-w-0 leading-[1.05rem]">
+              <span className="min-w-0 flex-1 leading-[1.05rem]">
                 <span className="block truncate">{label}</span>
                 {active && <span className="block truncate text-[0.66rem] text-[#c9dbff]">{hint}</span>}
               </span>
+              {remoteBlocked && <Lock className="mr-[0.55rem] h-[0.75rem] w-[0.75rem] shrink-0 text-ink-2" />}
             </>
           );
-          const cls = `flex items-center gap-[0.85rem] rounded-[0.4rem] pl-[0.75rem] text-[0.84rem] ${active ? 'my-[0.1rem] h-[3rem] bg-gradient-to-r from-[#0c3aa6] to-[#0a2f86] font-medium text-white shadow-[0_0_0.9rem_rgba(30,107,255,0.35)]' : 'h-[2.05rem] text-ink max-lg:h-[2.6rem]'}`;
+          const cls = `flex items-center gap-[0.85rem] rounded-[0.4rem] pl-[0.75rem] text-[0.84rem] ${active ? 'my-[0.1rem] h-[3rem] bg-gradient-to-r from-[#0c3aa6] to-[#0a2f86] font-medium text-white shadow-[0_0_0.9rem_rgba(30,107,255,0.35)]' : 'h-[2.05rem] text-ink max-lg:h-[2.6rem]'} ${remoteBlocked ? 'opacity-55' : ''}`;
           return (
             <li key={label} className="border-line-soft">
               {slug && href ? (

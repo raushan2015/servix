@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { t } from '@/lib/i18n';
 
 export interface CandidateFile {
@@ -12,6 +12,7 @@ export interface CandidateFile {
 
 /** A curated list of /etc paths, filtered to the files that really exist on this host. */
 export function useExisting(candidates: CandidateFile[]) {
+  const { activeId, api: serverApi } = useServerApi();
   const key = candidates.map((c) => c.path).join('|');
   const [known, setKnown] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -24,7 +25,7 @@ export function useExisting(candidates: CandidateFile[]) {
       await Promise.all(
         candidates.map(async (c) => {
           try {
-            const f = await api<{ exists: boolean }>(`/server/config-files?path=${encodeURIComponent(c.path)}`);
+            const f = await serverApi<{ exists: boolean }>(`/server/config-files?path=${encodeURIComponent(c.path)}`);
             out[c.path] = f.exists;
           } catch {
             out[c.path] = false;
@@ -40,7 +41,7 @@ export function useExisting(candidates: CandidateFile[]) {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, activeId]);
 
   return { known, loading };
 }

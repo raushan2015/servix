@@ -1,7 +1,6 @@
 'use client';
 
 import type { NetDiagTool, NetInterface, NetPending, NetRoute } from '@servix/types';
-import { useQueryClient } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -9,7 +8,7 @@ import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { SimpleInputDialog } from '@/components/form/simple-input-dialog';
 import { useMe } from '@/features/profile/api/queries';
 import { ServerTerminal } from '@/features/server/components/server-terminal';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '../components/feedback-bar';
 import { SettingsHeader } from '../components/settings-header';
 import { SettingsShell } from '../components/settings-shell';
@@ -60,8 +59,9 @@ type Dialog =
 /** My Server › Settings › Network (My-server-Settings-Network.png). */
 export function NetworkView() {
   const router = useRouter();
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, api: serverApi, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('network:manage');
   const net = useNetworkOverview();
   const bluetooth = useBluetoothOverview(false);
   const n = net.data;
@@ -153,17 +153,29 @@ export function NetworkView() {
           subtitle={tr('Configure network interfaces, IP settings, DNS, routing and network diagnostics.')}
           updatedAt={net.dataUpdatedAt || undefined}
           refreshing={net.isFetching}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'network'] })}
+          onRefresh={() => void invalidate([['server', 'network']])}
         />
       }
     >
+      <div key={activeId}>
       <NetworkStats n={n} />
       {n?.pending && (
         <div className="mt-[0.5rem]">
           <PendingBar
             p={n.pending}
             busy={busy === 'pending'}
-            onKeep={() => void act('pending', api('/server/network/confirm', { method: 'POST', body: JSON.stringify({ id: n.pending!.id }) }), () => fb.setNotice(tr('Change kept.')))}
+            onKeep={() =>
+              void act(
+                'pending',
+                serverApi('/server/network/confirm', {
+                  method: 'POST',
+                  body: JSON.stringify({ id: n.pending!.id }),
+                  targetResource: n.pending!.id,
+                  remoteActionLabel: 'Confirm network change',
+                }),
+                () => fb.setNotice(tr('Change kept.')),
+              )
+            }
             onUndo={() => void act('pending', revert.mutateAsync({ id: n.pending!.id }), () => fb.setNotice(tr('Change undone.')))}
           />
         </div>
@@ -174,7 +186,7 @@ export function NetworkView() {
         </div>
       )}
       <div className="mt-[0.8rem] grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[35.8rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_13.25rem_12.1rem] gap-x-[0.8rem] gap-y-[0.5rem]">
-        <InterfacesCard rows={rows} selected={name} canManage={canManage} refreshing={net.isFetching} onSelect={setPicked} onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'network'] })} onAdd={() => setDialog({ kind: 'vlan' })} onAction={onRow} onWifi={(n?.interfaces ?? []).some((i) => i.kind === 'wifi') ? () => setDialog({ kind: 'wifi', name: null }) : undefined} onBluetooth={bluetooth.data?.adapter ? () => setDialog({ kind: 'bluetooth' }) : undefined} onVpn={() => setDialog({ kind: 'vpn' })} />
+        <InterfacesCard rows={rows} selected={name} canManage={canManage} refreshing={net.isFetching} onSelect={setPicked} onRefresh={() => void invalidate([['server', 'network']])} onAdd={() => setDialog({ kind: 'vlan' })} onAction={onRow} onWifi={(n?.interfaces ?? []).some((i) => i.kind === 'wifi') ? () => setDialog({ kind: 'wifi', name: null }) : undefined} onBluetooth={bluetooth.data?.adapter ? () => setDialog({ kind: 'bluetooth' }) : undefined} onVpn={() => setDialog({ kind: 'vpn' })} />
         <InterfaceDetailCard
           i={iface}
           cfg={cfg.data}
@@ -199,7 +211,7 @@ export function NetworkView() {
             onCopy={copyRoute}
             onDelete={(r) => setDialog({ kind: 'confirm', title: tr('Delete route {destination}?', { destination: r.destination }), body: tr('Traffic for {destination} stops going {v2}.{v3}', { destination: r.destination, v2: r.gateway ? `via ${r.gateway}` : `out of ${r.dev}`, v3: r.destination === 'default' ? ' Without a default route the server loses internet access — the change is undone after two minutes unless this page can still reach it.' : '' }), confirm: tr('Delete'), run: () => delRoute.mutateAsync({ dev: r.dev ?? '', destination: r.destination, gateway: r.gateway, metric: r.metric, protocol: r.protocol }).then(confirmReach) })}
           />
-          <DiagnosticsCard canManage={canManage} reporting={busy === 'report'} onRun={(tool) => setDialog({ kind: 'diag', tool })} onReport={() => void act('report', api<{ text: string; name: string }>('/server/network/report'), (r) => (downloadText(r.name, r.text), fb.setNotice(tr('Network report downloaded.'))))} />
+          <DiagnosticsCard canManage={canManage} reporting={busy === 'report'} onRun={(tool) => setDialog({ kind: 'diag', tool })} onReport={() => void act('report', serverApi<{ text: string; name: string }>('/server/network/report'), (r) => (downloadText(r.name, r.text), fb.setNotice(tr('Network report downloaded.'))))} />
         </div>
       </div>
 
@@ -213,6 +225,7 @@ export function NetworkView() {
       {dialog?.kind === 'file' && <ConfigFileDialog path={dialog.path} onSaved={(m) => fb.setNotice(tr('{m} Apply it with Restart on the interface.', { m }))} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'terminal' && <ServerTerminal onClose={() => setDialog(null)} />}
       {dialog?.kind === 'confirm' && <ConfirmDialog title={dialog.title} body={dialog.body} confirm={dialog.confirm} onConfirm={dialog.run} onClose={() => setDialog(null)} />}
+      </div>
     </SettingsShell>
   );
 }

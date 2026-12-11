@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateBtrfs } from '../invalidate';
 
 /** Wipe every drive of an unmounted volume. */
 export function useDeleteBtrfsVolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { uuid: string; name: string }) => withStepUp(() => api<unknown>('/server/backup/btrfs/delete', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateBtrfs(qc),
-  });
+  return useScopedMutation<{ uuid: string; name: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/backup/btrfs/delete', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Delete Btrfs volume ${input.name}`,
+      }),
+    (qc, serverId) => invalidateBtrfs(qc, serverId),
+  );
 }

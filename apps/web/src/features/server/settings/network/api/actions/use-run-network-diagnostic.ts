@@ -3,15 +3,18 @@
 import type { netDiagSchema } from '@servix/validation';
 import type { z } from 'zod';
 import type { NetDiagResult } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Run ping, traceroute, a DNS lookup, a port, interface or speed test from the server. */
 export function useRunNetworkDiagnostic() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof netDiagSchema>) => api<NetDiagResult>('/server/network/diagnose', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<z.input<typeof netDiagSchema>, NetDiagResult>(
+    (serverId, input) =>
+      serverAwareApi<NetDiagResult>(serverId, '/server/network/diagnose', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

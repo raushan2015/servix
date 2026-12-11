@@ -2,15 +2,20 @@
 
 import type { mountPartitionSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateStorage } from '../invalidate';
 
 /** Mount a filesystem under /mnt, /media or /srv. */
 export function useMountPartition() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof mountPartitionSchema>) => api<{ mountPoint: string }>('/server/storage/mount', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateStorage(qc),
-  });
+  return useScopedMutation<z.input<typeof mountPartitionSchema>, { mountPoint: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ mountPoint: string }>(serverId, '/server/storage/mount', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.device,
+        remoteActionLabel: `Mount ${input.device}`,
+      }),
+    (qc, serverId) => invalidateStorage(qc, serverId),
+  );
 }

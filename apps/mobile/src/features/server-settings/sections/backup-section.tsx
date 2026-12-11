@@ -6,9 +6,9 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { bytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -23,19 +23,28 @@ export function BackupSection({
   serverId: string;
   canManage: boolean;
 }) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  const canRead = can('storage:read');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const backupQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'backup'],
-    queryFn: () => serverApi<BackupOverviewData>(serverId, '/server/backup'),
+    queryKey: ['server', scopeId, 'settings', 'backup'],
+    queryFn: () => api<BackupOverviewData>('/server/backup'),
+    enabled: Boolean(serverId && canRead),
   });
   const raidQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'backup', 'raid'],
-    queryFn: () => serverApi<RaidOverview>(serverId, '/server/backup/raid'),
+    queryKey: ['server', scopeId, 'settings', 'backup', 'raid'],
+    queryFn: () => api<RaidOverview>('/server/backup/raid'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const testBackup = useMutation({
-    mutationFn: () => serverApi(serverId, '/server/backup/test', { method: 'POST', body: '{}' }),
+    mutationFn: () =>
+      api('/server/backup/test', {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Run backup verification test',
+      }),
     onSuccess: () => setFeedback({ tone: 'ok', text: t('Backup verification completed.') }),
     onError: (err) =>
       setFeedback({

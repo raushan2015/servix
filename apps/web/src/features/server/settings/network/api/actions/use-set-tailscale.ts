@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Change Tailscale settings; only the ones given are touched. */
 export function useSetTailscale() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { acceptRoutes?: boolean; advertiseExitNode?: boolean; advertisedRoutes?: string[]; ssh?: boolean; shieldsUp?: boolean; exitNode?: string | null; summary?: string }) => withStepUp(() => api<unknown>('/server/network/tailscale/settings', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ acceptRoutes?: boolean; advertiseExitNode?: boolean; advertisedRoutes?: string[]; ssh?: boolean; shieldsUp?: boolean; exitNode?: string | null; summary?: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/tailscale/settings', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'tailscale',
+        remoteActionLabel: input.summary ?? 'Update Tailscale settings',
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

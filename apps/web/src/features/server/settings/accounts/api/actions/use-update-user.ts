@@ -3,16 +3,21 @@
 import type { HostUser } from '@servix/types';
 import type { updateUserSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateAccounts } from '../invalidate';
 
 /** Change full name, shell, groups or sudo. */
 export function useUpdateUser() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof updateUserSchema>) => withStepUp(() => api<HostUser>('/server/accounts/users/update', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateAccounts(qc),
-  });
+  return useScopedMutation<z.input<typeof updateUserSchema>, HostUser>(
+    (serverId, input) =>
+      serverAwareApi<HostUser>(serverId, '/server/accounts/users/update', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Update user ${input.name}`,
+      }),
+    (qc, serverId) => invalidateAccounts(qc, serverId),
+  );
 }

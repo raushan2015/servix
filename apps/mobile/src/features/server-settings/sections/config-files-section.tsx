@@ -1,5 +1,5 @@
 import type { ConfigDirEntry, ConfigFile } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -7,11 +7,10 @@ import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { bytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { qs } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import { colors, radii, spacing } from '@/lib/theme';
 import {
   type FeedbackBannerState,
@@ -26,41 +25,44 @@ export function ConfigFilesSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
   const [dir, setDir] = useState('/etc');
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const listQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'config-files', 'list', dir],
+    queryKey: ['server', scopeId, 'settings', 'config-files', 'list', dir],
     queryFn: () =>
-      serverApi<ConfigDirEntry[]>(serverId, `/server/config-files/list${qs({ path: dir })}`),
+      api<ConfigDirEntry[]>(`/server/config-files/list${qs({ path: dir })}`),
+    enabled: Boolean(serverId && canRead),
   });
   const fileQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'config-files', 'read', activeFile],
+    queryKey: ['server', scopeId, 'settings', 'config-files', 'read', activeFile],
     queryFn: () =>
-      serverApi<ConfigFile>(serverId, `/server/config-files${qs({ path: activeFile })}`),
-    enabled: Boolean(activeFile),
+      api<ConfigFile>(`/server/config-files${qs({ path: activeFile })}`),
+    enabled: Boolean(activeFile && canRead),
   });
 
   const saveFile = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi<ConfigFile>(serverId, '/server/config-files', {
-          method: 'POST',
-          body: JSON.stringify({
-            path: activeFile,
-            content: draft ?? fileQuery.data?.content ?? '',
-            expectedModifiedAt: fileQuery.data?.modifiedAt ?? undefined,
-          }),
+      api<ConfigFile>('/server/config-files', {
+        method: 'POST',
+        body: JSON.stringify({
+          path: activeFile,
+          content: draft ?? fileQuery.data?.content ?? '',
+          expectedModifiedAt: fileQuery.data?.modifiedAt ?? undefined,
         }),
-      ),
+        requiresStepUp: true,
+        targetResource: activeFile ?? undefined,
+        remoteActionLabel: `Save configuration file ${activeFile ?? ''}`,
+      }),
     onSuccess: () => {
       setDraft(null);
       setActiveFile(null);
       setFeedback({ tone: 'ok', text: t('Configuration file saved (backup kept).') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'config-files'] });
+      void invalidate(['server', scopeId, 'settings', 'config-files']);
     },
     onError: (err) =>
       setFeedback({
@@ -71,16 +73,17 @@ export function ConfigFilesSection({
 
   const restoreFile = useMutation({
     mutationFn: (path: string) =>
-      withStepUp(serverId, () =>
-        serverApi<ConfigFile>(serverId, '/server/config-files/restore', {
-          method: 'POST',
-          body: JSON.stringify({ path }),
-        }),
-      ),
+      api<ConfigFile>('/server/config-files/restore', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+        requiresStepUp: true,
+        targetResource: path,
+        remoteActionLabel: `Restore configuration backup for ${path}`,
+      }),
     onSuccess: () => {
       setDraft(null);
       setFeedback({ tone: 'ok', text: t('Restored previous backup.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'config-files'] });
+      void invalidate(['server', scopeId, 'settings', 'config-files']);
     },
     onError: (err) =>
       setFeedback({

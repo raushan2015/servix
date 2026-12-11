@@ -13,6 +13,7 @@ import { StatusPill } from '@/components/status-pill';
 import { Switch } from '@/components/switch';
 import { TextField } from '@/components/text-field';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useCurrentServer } from '@/features/servers/server-context';
 import {
   type FeedbackBannerState,
@@ -21,20 +22,22 @@ import {
   SettingsSectionShell,
   StatMiniGrid,
 } from '@/features/server-settings/shared';
-import { serverApi } from '@/lib/api';
 import { bytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
 import { colors } from '@/lib/theme';
+import { useMobileServerApi } from '@/lib/use-server-api';
 
 type SmbTab = 'shares' | 'connections' | 'users';
 
 export function SmbView() {
-  const qc = useQueryClient();
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeer, isRemotePeer, hasScope } = useCurrentServer();
+  const { peerId, scopeId, api, can, invalidate } = useMobileServerApi(serverId);
   const meQuery = useMe(serverId);
   const allowed = !meQuery.data || hasAreaAccess(meQuery.data, 'files');
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canRead = can('smb:read');
+  const canManage = isRemotePeer
+    ? Boolean(activePeer?.supportsRemoteAdmin) && hasScope('smb:manage')
+    : !meQuery.data || hasPermission(meQuery.data, 'server:manage');
 
   const [tab, setTab] = useState<SmbTab>('shares');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
@@ -48,35 +51,38 @@ export function SmbView() {
   const [readOnly, setReadOnly] = useState(false);
 
   const summaryQuery = useQuery({
-    queryKey: ['server', serverId, 'smb', 'summary'],
-    queryFn: () => serverApi<SmbSummary>(serverId, '/server/smb'),
-    enabled: Boolean(serverId && allowed),
+    queryKey: ['server', scopeId, 'smb', 'summary'],
+    queryFn: () => api<SmbSummary>('/server/smb'),
+    enabled: Boolean(serverId && allowed && canRead),
   });
   const sharesQuery = useQuery({
-    queryKey: ['server', serverId, 'smb', 'shares'],
-    queryFn: () => serverApi<SmbShare[]>(serverId, '/server/smb/shares'),
-    enabled: Boolean(serverId && allowed),
+    queryKey: ['server', scopeId, 'smb', 'shares'],
+    queryFn: () => api<SmbShare[]>('/server/smb/shares'),
+    enabled: Boolean(serverId && allowed && canRead),
   });
   const connQuery = useQuery({
-    queryKey: ['server', serverId, 'smb', 'connections'],
-    queryFn: () => serverApi<SmbConnection[]>(serverId, '/server/smb/connections'),
-    enabled: Boolean(serverId && allowed && tab === 'connections'),
+    queryKey: ['server', scopeId, 'smb', 'connections'],
+    queryFn: () => api<SmbConnection[]>('/server/smb/connections'),
+    enabled: Boolean(serverId && allowed && canRead && tab === 'connections'),
   });
   const usersQuery = useQuery({
-    queryKey: ['server', serverId, 'smb', 'users'],
-    queryFn: () => serverApi<SmbUser[]>(serverId, '/server/smb/users'),
-    enabled: Boolean(serverId && allowed && tab === 'users'),
+    queryKey: ['server', scopeId, 'smb', 'users'],
+    queryFn: () => api<SmbUser[]>('/server/smb/users'),
+    enabled: Boolean(serverId && allowed && canRead && tab === 'users'),
   });
 
   const installSamba = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/smb/install', { method: 'POST', body: '{}' }),
-      ),
+      api('/server/smb/install', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        remoteActionLabel: 'Install Samba service',
+      }),
     onSuccess: () => {
       setConfirmInstallSamba(false);
       setFeedback({ tone: 'ok', text: t('Samba installation started.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'smb'] });
+      void invalidate(['server', scopeId, 'smb']);
     },
     onError: (err) => {
       setConfirmInstallSamba(false);
@@ -89,15 +95,16 @@ export function SmbView() {
 
   const serviceMutation = useMutation({
     mutationFn: (action: 'start' | 'stop' | 'restart') =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/smb/service', {
-          method: 'POST',
-          body: JSON.stringify({ action }),
-        }),
-      ),
+      api('/server/smb/service', {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+        requiresStepUp: true,
+        targetResource: 'smbd',
+        remoteActionLabel: `${action} Samba service`,
+      }),
     onSuccess: (_res, action) => {
       setFeedback({ tone: 'ok', text: t('Samba service {action} completed.', { action }) });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'smb'] });
+      void invalidate(['server', scopeId, 'smb']);
     },
     onError: (err) =>
       setFeedback({
@@ -108,35 +115,36 @@ export function SmbView() {
 
   const createShare = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/smb/shares', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: shareName.trim(),
-            path: sharePath.trim(),
-            comment: shareComment.trim(),
-            enabled: true,
-            browseable: true,
-            guestOk,
-            readOnly,
-            hideUnreadable: false,
-            recycleBin: false,
-            audit: false,
-            customVfs: '',
-            hostsAllow: '',
-            hostsDeny: '',
-            grants: guestOk
-              ? [{ kind: 'everyone', name: '', level: readOnly ? 'read' : 'write' }]
-              : [{ kind: 'users', name: '', level: readOnly ? 'read' : 'write' }],
-          }),
+      api('/server/smb/shares', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: shareName.trim(),
+          path: sharePath.trim(),
+          comment: shareComment.trim(),
+          enabled: true,
+          browseable: true,
+          guestOk,
+          readOnly,
+          hideUnreadable: false,
+          recycleBin: false,
+          audit: false,
+          customVfs: '',
+          hostsAllow: '',
+          hostsDeny: '',
+          grants: guestOk
+            ? [{ kind: 'everyone', name: '', level: readOnly ? 'read' : 'write' }]
+            : [{ kind: 'users', name: '', level: readOnly ? 'read' : 'write' }],
         }),
-      ),
+        requiresStepUp: true,
+        targetResource: shareName.trim(),
+        remoteActionLabel: `Create SMB share ${shareName.trim()}`,
+      }),
     onSuccess: () => {
       setCreateOpen(false);
       setShareName('');
       setShareComment('');
       setFeedback({ tone: 'ok', text: t('SMB share created.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'smb'] });
+      void invalidate(['server', scopeId, 'smb']);
     },
     onError: (err) =>
       setFeedback({
@@ -147,16 +155,17 @@ export function SmbView() {
 
   const deleteShare = useMutation({
     mutationFn: (name: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/smb/shares/delete', {
-          method: 'POST',
-          body: JSON.stringify({ name }),
-        }),
-      ),
+      api('/server/smb/shares/delete', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        requiresStepUp: true,
+        targetResource: name,
+        remoteActionLabel: `Delete SMB share ${name}`,
+      }),
     onSuccess: () => {
       setPendingDeleteShare(null);
       setFeedback({ tone: 'ok', text: t('SMB share deleted.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'smb'] });
+      void invalidate(['server', scopeId, 'smb']);
     },
     onError: (err) => {
       setPendingDeleteShare(null);
@@ -170,7 +179,7 @@ export function SmbView() {
   if (!allowed) {
     return (
       <View style={styles.screen}>
-        <AppHeader showBack activeNav="smb" title={t('SMB Shares')} subtitle={server.name} />
+        <AppHeader showBack activeNav="smb" title={t('SMB Shares')} subtitle={activePeer?.displayName ?? server.name} />
         <View style={styles.centered}>
           <EmptyState
             title={t('Access restricted')}
@@ -188,9 +197,18 @@ export function SmbView() {
 
   return (
     <View style={styles.screen}>
-      <AppHeader showBack activeNav="smb" title={t('SMB Shares')} subtitle={server.name} />
+      <AppHeader
+        showBack
+        activeNav="smb"
+        title={t('SMB Shares')}
+        subtitle={activePeer?.displayName ?? server.name}
+      />
 
-      <SettingsSectionShell
+      <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
+        <RemotePeerBanner />
+      </View>
+
+      <SettingsSectionShell key={peerId ?? serverId}
         loading={summaryQuery.isPending && !summary}
         error={summaryQuery.isError && !summary ? summaryQuery.error : null}
         onRetry={() => void summaryQuery.refetch()}

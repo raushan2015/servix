@@ -2,16 +2,21 @@
 
 import type { storageDeviceSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateStorage } from '../invalidate';
 
 /** Delete an unmounted partition. */
 export function useDeletePartition() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof storageDeviceSchema>) => withStepUp(() => api<{ ok: true }>('/server/storage/partitions/delete', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateStorage(qc),
-  });
+  return useScopedMutation<z.input<typeof storageDeviceSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/storage/partitions/delete', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.device,
+        remoteActionLabel: `Delete partition ${input.device}`,
+      }),
+    (qc, serverId) => invalidateStorage(qc, serverId),
+  );
 }

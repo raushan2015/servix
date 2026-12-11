@@ -1,15 +1,19 @@
 'use client';
 
 import type { StorageOverview } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateStorage } from '../invalidate';
 
 /** Look for newly attached drives. */
 export function useRescanDrives() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<StorageOverview>('/server/storage/rescan', { method: 'POST' }),
-    onSuccess: () => invalidateStorage(qc),
-  });
+  return useScopedMutation<void, StorageOverview>(
+    (serverId) =>
+      serverAwareApi<StorageOverview>(serverId, '/server/storage/rescan', {
+        method: 'POST',
+        targetResource: 'storage',
+        remoteActionLabel: 'Rescan drives',
+      }),
+    (qc, serverId) => invalidateStorage(qc, serverId),
+  );
 }

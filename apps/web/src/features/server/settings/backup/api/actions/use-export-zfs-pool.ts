@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateZfs } from '../invalidate';
 
 /** Detach a pool cleanly so its drives can move to another server. */
 export function useExportZfsPool() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { pool: string }) => withStepUp(() => api<unknown>('/server/backup/zfs/export', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateZfs(qc),
-  });
+  return useScopedMutation<{ pool: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/backup/zfs/export', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.pool,
+        remoteActionLabel: `Export ZFS pool ${input.pool}`,
+      }),
+    (qc, serverId) => invalidateZfs(qc, serverId),
+  );
 }

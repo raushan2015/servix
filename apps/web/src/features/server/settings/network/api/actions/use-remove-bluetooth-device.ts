@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Forget a device: its pairing is deleted. */
 export function useRemoveBluetoothDevice() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { address: string; label: string }) => withStepUp(() => api<unknown>('/server/network/bluetooth/remove', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ address: string; label: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/bluetooth/remove', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.address,
+        remoteActionLabel: `Forget Bluetooth device ${input.label}`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

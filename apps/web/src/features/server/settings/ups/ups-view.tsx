@@ -2,12 +2,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Plus, Settings, Zap } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
 import type { UpsDeviceSummary, UpsQuickActionPayload } from '@servix/types';
 import { FormDialog } from '@/components/form/form-dialog';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { useServerApi } from '@/lib/use-server-api';
 import { SettingsHeader } from '../components/settings-header';
 import { SettingsNav } from '../components/settings-nav';
 import { TextViewerDialog } from '../components/text-viewer-dialog';
@@ -23,10 +22,10 @@ import { SummaryCards } from './components/summary-cards';
 import { t } from '@/lib/i18n';
 
 export function UpsView() {
-  const qc = useQueryClient();
+  const { activeId, can, api: serverApi, invalidate } = useServerApi();
   const permissions = useMe().data?.permissions ?? [];
-  const canManage = permissions.includes('server:manage');
-  const canOperate = permissions.includes('server:operate');
+  const canManage = permissions.includes('server:manage') && can('system:config');
+  const canOperate = permissions.includes('server:operate') && can('system:config');
   const [selectedId, setSelectedId] = useState<string>();
   const [timeRange, setTimeRange] = useState('24h');
   const { data, isFetching, isPending, error, dataUpdatedAt } = useUpsOverview(
@@ -44,7 +43,7 @@ export function UpsView() {
   const [action, setAction] = useState<UpsQuickActionPayload>();
   const [removing, setRemoving] = useState<UpsDeviceSummary>();
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['server', 'ups'] });
+    void invalidate([['server', 'ups']]);
   };
   const configure = (device: UpsDeviceSummary) => {
     setEditing(device);
@@ -63,7 +62,8 @@ export function UpsView() {
     }
   }
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 min-w-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 min-w-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={Zap}
         crumb={t('UPS')}
@@ -251,12 +251,13 @@ export function UpsView() {
           danger
           onClose={() => setRemoving(undefined)}
           onSubmit={async () => {
-            await withStepUp(() =>
-              api('/server/ups/remove', {
-                method: 'POST',
-                body: JSON.stringify({ id: removing.id }),
-              }),
-            );
+            await serverApi('/server/ups/remove', {
+              method: 'POST',
+              body: JSON.stringify({ id: removing.id }),
+              requiresStepUp: true,
+              targetResource: removing.name,
+              remoteActionLabel: `Remove UPS ${removing.name}`,
+            });
             setSelectedId(undefined);
             refresh();
           }}

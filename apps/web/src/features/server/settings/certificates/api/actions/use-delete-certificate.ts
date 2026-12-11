@@ -1,16 +1,22 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { HostTask } from '@servix/types';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** Delete a Let's Encrypt or imported certificate from the host. */
 export function useDeleteCertificate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { id: string }) => withStepUp(() => api<HostTask | { ok: true }>('/server/certificates/delete', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.certificates.overview }),
-  });
+  return useScopedMutation<{ id: string }, HostTask | { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<HostTask | { ok: true }>(serverId, '/server/certificates/delete', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.id,
+        remoteActionLabel: `Delete certificate ${input.id}`,
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [qk.certificates.overview]),
+  );
 }

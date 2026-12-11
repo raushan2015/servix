@@ -5,10 +5,10 @@ import { Text, View } from 'react-native';
 import { Card } from '@/components/card';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { qs } from '@/lib/query-keys';
 import { colors } from '@/lib/theme';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   FilterPills,
   sectionStyles,
@@ -17,23 +17,26 @@ import {
 } from '../shared';
 
 export function LogsSection({ serverId }: { serverId: string }) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
   const [sourceId, setSourceId] = useState<string>('journal');
   const [level, setLevel] = useState<'all' | LogLevel>('all');
   const [search, setSearch] = useState('');
 
   const sourcesQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'logs', 'sources'],
-    queryFn: () => serverApi<LogSource[]>(serverId, '/server/logs/sources'),
+    queryKey: ['server', scopeId, 'settings', 'logs', 'sources'],
+    queryFn: () => api<LogSource[]>('/server/logs/sources'),
+    enabled: Boolean(serverId && canRead),
   });
   const statsQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'logs', 'stats'],
-    queryFn: () => serverApi<LogStats>(serverId, '/server/logs/stats'),
+    queryKey: ['server', scopeId, 'settings', 'logs', 'stats'],
+    queryFn: () => api<LogStats>('/server/logs/stats'),
+    enabled: Boolean(serverId && canRead),
   });
   const entriesQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'logs', 'entries', sourceId, level, search],
+    queryKey: ['server', scopeId, 'settings', 'logs', 'entries', sourceId, level, search],
     queryFn: () =>
-      serverApi<LogQueryResult>(
-        serverId,
+      api<LogQueryResult>(
         `/server/logs/entries${qs({
           source: sourceId,
           level: level === 'all' ? undefined : level,
@@ -41,6 +44,7 @@ export function LogsSection({ serverId }: { serverId: string }) {
           limit: 120,
         })}`,
       ),
+    enabled: Boolean(serverId && canRead),
   });
 
   const sources = sourcesQuery.data ?? [];

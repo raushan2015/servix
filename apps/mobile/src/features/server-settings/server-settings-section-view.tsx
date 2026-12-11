@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppHeader } from '@/components/app-header';
 import { EmptyState } from '@/components/empty-state';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { t, tk } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
@@ -57,13 +58,26 @@ const SECTION_TITLES: Record<string, string> = {
 };
 
 export function ServerSettingsSectionView({ section }: { section: string }) {
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeer, isRemotePeer, hasScope } = useCurrentServer();
   const meQuery = useMe(serverId);
   const canOpenSettings = !meQuery.data || hasAreaAccess(meQuery.data, 'settings');
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const localManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
 
   const key = section.toLowerCase();
   const titleKey = SECTION_TITLES[key] ?? tk('Server Settings');
+
+  const remoteScopeForSection = (k: string): boolean => {
+    if (!isRemotePeer) return localManage;
+    if (!activePeer?.supportsRemoteAdmin) return false;
+    if (k === 'network' || k === 'dns') return hasScope('network:manage');
+    if (k === 'security' || k === 'remote-access' || k === 'certificates') return hasScope('security:manage');
+    if (k === 'packages-updates' || k === 'packages' || k === 'boot-kernel' || k === 'boot' || k === 'tools') return hasScope('packages:manage');
+    if (k === 'users-groups' || k === 'accounts' || k === 'processes') return hasScope('accounts:manage');
+    if (k === 'backup-recovery' || k === 'backup') return hasScope('storage:manage');
+    if (k === 'scheduled-jobs' || k === 'jobs') return hasScope('automation:manage');
+    return hasScope('system:config');
+  };
+  const canManage = remoteScopeForSection(key);
 
   if (!canOpenSettings) {
     return (
@@ -141,7 +155,15 @@ export function ServerSettingsSectionView({ section }: { section: string }) {
 
   return (
     <View style={styles.screen}>
-      <AppHeader showBack activeNav="settings" title={t(titleKey)} subtitle={server.name} />
+      <AppHeader
+        showBack
+        activeNav="settings"
+        title={t(titleKey)}
+        subtitle={activePeer?.displayName ?? server.name}
+      />
+      <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
+        <RemotePeerBanner />
+      </View>
       {renderSection()}
     </View>
   );

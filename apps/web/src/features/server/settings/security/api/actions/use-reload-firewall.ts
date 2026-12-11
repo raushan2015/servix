@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateSecurity } from '../invalidate';
 
 /** Reload the firewall rules. */
 export function useReloadFirewall() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<{ ok: true }>('/server/security/firewall/reload', { method: 'POST', body: '{}' }),
-    onSuccess: () => invalidateSecurity(qc),
-  });
+  return useScopedMutation<void, { ok: true }>(
+    (serverId) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/security/firewall/reload', {
+        method: 'POST',
+        body: '{}',
+        targetResource: 'firewall',
+        remoteActionLabel: 'Reload firewall',
+      }),
+    (qc, serverId) => invalidateSecurity(qc, serverId),
+  );
 }

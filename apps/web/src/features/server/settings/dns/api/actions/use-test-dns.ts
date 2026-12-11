@@ -1,12 +1,17 @@
 'use client';
 
 import type { DnsTestResult } from '@servix/types';
-import { useMutation } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Resolve a name on the host and time the answer — a real resolution test. */
 export function useTestDns() {
-  return useMutation({
-    mutationFn: (name: string) => api<DnsTestResult>('/server/dns/test', { method: 'POST', body: JSON.stringify({ name }) }),
-  });
+  return useScopedMutation<string, DnsTestResult>(
+    (serverId, name) =>
+      serverAwareApi<DnsTestResult>(serverId, '/server/dns/test', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      }),
+    () => undefined,
+  );
 }

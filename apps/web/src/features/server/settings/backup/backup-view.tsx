@@ -1,11 +1,11 @@
 'use client';
 
 import { ArchiveRestore } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { SettingsHeader } from '@/features/server/settings/components/settings-header';
 import { SettingsShell } from '@/features/server/settings/components/settings-shell';
 import { useMe } from '@/features/profile/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '../components/feedback-bar';
 import { useFeedback } from '../use-feedback';
 import { useBackupOverview } from './api/queries';
@@ -21,10 +21,11 @@ import { DisasterRecovery } from './components/disaster-recovery';
 import { t } from '@/lib/i18n';
 
 export function BackupView() {
-  const qc = useQueryClient();
+  const { activeId, can, invalidate } = useServerApi();
   const backup = useBackupOverview();
   const [tab, setTab] = useState('overview');
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('storage:manage');
   const fb = useFeedback();
 
   const b = backup.data;
@@ -39,11 +40,11 @@ export function BackupView() {
           subtitle={t('Protect your data with automated backups, snapshot management, and disaster recovery. Configure RAID for storage redundancy.')}
           updatedAt={backup.dataUpdatedAt || undefined}
           refreshing={backup.isFetching}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'backup'] })}
+          onRefresh={() => void invalidate([['server', 'backup']])}
         />
       }
     >
-      <div className="flex flex-col gap-[0.7rem] h-full min-h-0 flex-1">
+      <div key={activeId} className="flex flex-col gap-[0.7rem] h-full min-h-0 flex-1">
         <BackupNav active={tab} onSelect={setTab} />
         <FeedbackBar error={fb.error} notice={fb.notice} onDismiss={fb.dismiss} />
         {b && tab === 'overview' && (

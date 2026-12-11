@@ -1,17 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** Drop the host resolver's cached answers. */
 export function useClearDnsCache() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => withStepUp(() => api<{ ok: true; cleared: string }>('/server/dns/cache/clear', { method: 'POST' })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['server', 'dns'] });
-      void qc.invalidateQueries({ queryKey: ['server', 'network'] });
-    },
-  });
+  return useScopedMutation<void, { ok: true; cleared: string }>(
+    (serverId) =>
+      serverAwareApi<{ ok: true; cleared: string }>(serverId, '/server/dns/cache/clear', {
+        method: 'POST',
+        requiresStepUp: true,
+        targetResource: 'dns-cache',
+        remoteActionLabel: 'Clear DNS cache',
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [['server', 'dns'], ['server', 'network']]),
+  );
 }

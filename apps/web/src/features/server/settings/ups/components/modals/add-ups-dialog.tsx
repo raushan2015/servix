@@ -6,7 +6,7 @@ import type { UpsDeviceSummary, UpsDiscoveryResult, UpsGlobalSettings } from '@s
 import { upsSaveDeviceSchema } from '@servix/validation';
 import { Field, TextInput } from '@/components/form/fields';
 import { FormDialog } from '@/components/form/form-dialog';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { t } from '@/lib/i18n';
 
 type Input = ReturnType<typeof upsSaveDeviceSchema.parse>;
@@ -21,6 +21,7 @@ export function AddUpsDialog({
   onSave: (payload: Input) => Promise<unknown>;
   onClose: () => void;
 }) {
+  const { api: serverApi } = useServerApi();
   const [form, setForm] = useState<Input>(() => ({
     id: device?.id,
     name: device?.name ?? '',
@@ -44,7 +45,7 @@ export function AddUpsDialog({
     setDiscovering(true);
     setError('');
     try {
-      setDiscovered(await api<UpsDiscoveryResult>('/server/ups/discover'));
+      setDiscovered(await serverApi<UpsDiscoveryResult>('/server/ups/discover'));
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Discovery failed'));
     } finally {

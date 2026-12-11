@@ -4,16 +4,15 @@ import type {
   WifiOverview,
   WireguardOverview,
 } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   FilterPills,
@@ -31,35 +30,44 @@ export function NetworkSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('network:read');
   const [tab, setTab] = useState<NetTab>('interfaces');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const netQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'network'],
-    queryFn: () => serverApi<NetworkOverview>(serverId, '/server/network'),
+    queryKey: ['server', scopeId, 'settings', 'network'],
+    queryFn: () => api<NetworkOverview>('/server/network'),
+    enabled: Boolean(serverId && canRead),
   });
   const tsQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'tailscale'],
-    queryFn: () => serverApi<TailscaleOverview>(serverId, '/server/network/tailscale'),
+    queryKey: ['server', scopeId, 'settings', 'tailscale'],
+    queryFn: () => api<TailscaleOverview>('/server/network/tailscale'),
+    enabled: Boolean(serverId && canRead),
   });
   const wgQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'wireguard'],
-    queryFn: () => serverApi<WireguardOverview>(serverId, '/server/network/wireguard'),
+    queryKey: ['server', scopeId, 'settings', 'wireguard'],
+    queryFn: () => api<WireguardOverview>('/server/network/wireguard'),
+    enabled: Boolean(serverId && canRead),
   });
   const wifiQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'wifi'],
-    queryFn: () => serverApi<WifiOverview>(serverId, '/server/network/wifi'),
+    queryKey: ['server', scopeId, 'settings', 'wifi'],
+    queryFn: () => api<WifiOverview>('/server/network/wifi'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const restartNet = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/network/restart', { method: 'POST', body: '{}' }),
-      ),
+      api('/server/network/restart', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'network-stack',
+        remoteActionLabel: 'Restart network stack (may temporarily disconnect this remote session)',
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Network stack restarted.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'network'] });
+      void invalidate(['server', scopeId, 'settings', 'network']);
     },
     onError: (err) =>
       setFeedback({
@@ -70,15 +78,16 @@ export function NetworkSection({
 
   const toggleLink = useMutation({
     mutationFn: (body: { name: string; up: boolean }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/network/link', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
+      api('/server/network/link', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.name,
+        remoteActionLabel: `${body.up ? 'Enable' : 'Disable'} network interface ${body.name} (may affect connectivity)`,
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Interface link state updated.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'network'] });
+      void invalidate(['server', scopeId, 'settings', 'network']);
     },
     onError: (err) =>
       setFeedback({
@@ -89,12 +98,16 @@ export function NetworkSection({
 
   const tsDisconnect = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/network/tailscale/disconnect', { method: 'POST', body: '{}' }),
-      ),
+      api('/server/network/tailscale/disconnect', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'tailscale',
+        remoteActionLabel: 'Disconnect Tailscale VPN',
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Tailscale disconnected.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'tailscale'] });
+      void invalidate(['server', scopeId, 'settings', 'tailscale']);
     },
     onError: (err) =>
       setFeedback({

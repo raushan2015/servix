@@ -1,7 +1,6 @@
 'use client';
 
 import type { LogCategory, LogEntry, LogQueryResult } from '@servix/types';
-import { useQueryClient } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -13,8 +12,8 @@ import { SettingsHeader } from '@/features/server/settings/components/settings-h
 import { SettingsShell } from '@/features/server/settings/components/settings-shell';
 import { downloadText } from '@/features/server/settings/settings-format';
 import { useFeedback } from '@/features/server/settings/use-feedback';
-import { api } from '@/lib/api';
 import { qs } from '@/lib/query-keys';
+import { useServerApi } from '@/lib/use-server-api';
 import { useClearLogs } from './api/actions/use-clear-logs';
 import { useLogEntries, useLogSources, useLogStats, type LogQuery } from './api/queries';
 import { CustomLogsDialog } from './components/dialogs/custom-logs-dialog';
@@ -34,8 +33,9 @@ const DEFAULTS: LogFilterState = { q: '', level: '', source: '', range: '24h', s
 export function LogsView() {
   const router = useRouter();
   const params = useSearchParams();
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, api: serverApi, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('system:config');
   const sources = useLogSources();
   const stats = useLogStats();
   const fb = useFeedback();
@@ -81,7 +81,7 @@ export function LogsView() {
   };
   const exportLogs = async () => {
     try {
-      const r = await api<LogQueryResult>(`/server/logs/entries${qs({ ...query, limit: 5000 })}`);
+      const r = await serverApi<LogQueryResult>(`/server/logs/entries${qs({ ...query, limit: 5000 })}`);
       downloadText(`${(source?.label ?? 'logs').replace(/[^\w.-]+/g, '_')}-${new Date().toISOString().slice(0, 19).replace(/:/g, '')}.log`, r.entries.map((e) => e.raw).join('\n'));
     } catch (e) {
       fb.setError(e instanceof Error ? e.message : tr('Export failed'));
@@ -112,10 +112,11 @@ export function LogsView() {
           subtitle={tr('View and analyze system logs, service logs, and application logs. Search, filter, and troubleshoot issues on your server.')}
           updatedAt={entries.dataUpdatedAt || stats.dataUpdatedAt || undefined}
           refreshing={entries.isFetching || stats.isFetching}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'logs'] })}
+          onRefresh={() => void invalidate([['server', 'logs']])}
         />
       }
     >
+      <div key={activeId}>
       <LogStats s={stats.data} />
       <div className="mt-[0.7rem]">
         <LogTabs sources={all} active={tab} onTab={onTab} onCustom={() => setDialog('custom')} />
@@ -187,6 +188,7 @@ export function LogsView() {
           onClose={() => setDialog(null)}
         />
       )}
+      </div>
     </SettingsShell>
   );
 }

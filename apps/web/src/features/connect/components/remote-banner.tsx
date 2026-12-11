@@ -110,7 +110,7 @@ export function RemoteReadOnlyBanner() {
 }
 
 /** Explicit unavailable state for pages that do not support remote server operations yet. */
-export function RemoteUnsupportedState({ featureName }: { featureName: string }) {
+export function RemoteUnsupportedState({ featureName, reason }: { featureName: string; reason?: string }) {
   const { activeServer, selectServer } = useActiveServer();
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col items-center justify-center px-[1rem] py-[3rem] text-center">
@@ -123,10 +123,11 @@ export function RemoteUnsupportedState({ featureName }: { featureName: string })
           <ServerRoleBadge roleLabel={activeServer.roleLabel} customRoleLabel={activeServer.customRoleLabel} />
         </div>
         <p className="mt-[0.55rem] text-[0.86rem] leading-[1.35rem] text-ink-2">
-          {t('{feature} is not enabled for remote server {server}. Servix Connect currently supports read-only monitoring on Dashboard, Docker, Virtual Machines, Systems, and Services.', {
-            feature: featureName,
-            server: activeServer.name,
-          })}
+          {reason ??
+            t('{feature} is not enabled for remote server {server}. Adjust permissions in Servix Connect to enable it.', {
+              feature: featureName,
+              server: activeServer.name,
+            })}
         </p>
         <p className="mt-[0.4rem] text-[0.76rem] text-muted">
           {t('To protect target servers, actions never fall back to your local machine.')}

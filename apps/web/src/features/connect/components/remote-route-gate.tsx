@@ -1,33 +1,74 @@
 'use client';
 
+import type { ConnectScope } from '@servix/types';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { t } from '@/lib/i18n';
 import { useActiveServer } from '../active-server-context';
 import { RemoteUnsupportedState } from './remote-banner';
 
-const ALLOWED_REMOTE_EXACT = new Set([
-  '/server',
-  '/server/docker',
-  '/server/vms',
-  '/server/files',
-  '/server/settings/services',
-  '/server/settings/terminal',
-  '/systems',
-  '/profile',
-]);
+export interface RemoteRouteRule {
+  scope?: ConnectScope;
+  requiresRemoteAdmin: boolean;
+  label: () => string;
+}
 
-function isRemoteSupportedPath(pathname: string): boolean {
-  if (ALLOWED_REMOTE_EXACT.has(pathname)) return true;
-  if (pathname === '/settings' || pathname.startsWith('/settings/')) return true;
-  return false;
+const SETTINGS_SLUG_RULES: Record<string, RemoteRouteRule> = {
+  services: { scope: 'services:read', requiresRemoteAdmin: false, label: () => t('Services') },
+  terminal: { scope: 'terminal:access', requiresRemoteAdmin: true, label: () => t('Terminal') },
+  network: { scope: 'network:read', requiresRemoteAdmin: true, label: () => t('Network') },
+  dns: { scope: 'network:read', requiresRemoteAdmin: true, label: () => t('DNS & Host Resolution') },
+  security: { scope: 'security:manage', requiresRemoteAdmin: true, label: () => t('Security') },
+  'remote-access': { scope: 'security:manage', requiresRemoteAdmin: true, label: () => t('Remote Access') },
+  certificates: { scope: 'security:manage', requiresRemoteAdmin: true, label: () => t('Certificates') },
+  'packages-updates': { scope: 'packages:manage', requiresRemoteAdmin: true, label: () => t('Packages & Updates') },
+  'boot-kernel': { scope: 'packages:manage', requiresRemoteAdmin: true, label: () => t('Boot & Kernel') },
+  tools: { scope: 'packages:manage', requiresRemoteAdmin: true, label: () => t('Server Tools') },
+  'users-groups': { scope: 'accounts:manage', requiresRemoteAdmin: true, label: () => t('Users & Groups') },
+  processes: { scope: 'accounts:manage', requiresRemoteAdmin: true, label: () => t('Processes') },
+  'backup-recovery': { scope: 'storage:read', requiresRemoteAdmin: true, label: () => t('Backup & Recovery') },
+  system: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('System') },
+  time: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Time Synchronization') },
+  logs: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Logs') },
+  monitoring: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Monitoring & Alerts') },
+  diagnostics: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Diagnostics') },
+  'configuration-files': { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Configuration Files') },
+  ups: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('UPS') },
+  advanced: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Advanced') },
+};
+
+const EXACT_ROUTE_RULES: Record<string, RemoteRouteRule> = {
+  '/server': { scope: 'monitoring:read', requiresRemoteAdmin: false, label: () => t('Dashboard') },
+  '/server/docker': { scope: 'docker:summary', requiresRemoteAdmin: false, label: () => t('Docker') },
+  '/server/vms': { scope: 'vms:summary', requiresRemoteAdmin: false, label: () => t('Virtual Machines') },
+  '/server/files': { scope: 'files:read', requiresRemoteAdmin: true, label: () => t('Files') },
+  '/server/storage': { scope: 'storage:read', requiresRemoteAdmin: true, label: () => t('Storage') },
+  '/server/smb': { scope: 'smb:read', requiresRemoteAdmin: true, label: () => t('SMB Shares') },
+  '/server/settings': { requiresRemoteAdmin: false, label: () => t('Server Settings') },
+  '/systems': { scope: 'systems:read', requiresRemoteAdmin: false, label: () => t('Systems') },
+  '/profile': { requiresRemoteAdmin: false, label: () => t('Profile') },
+};
+
+export function settingsSlugRule(slug: string): RemoteRouteRule | undefined {
+  return SETTINGS_SLUG_RULES[slug];
+}
+
+function matchRouteRule(pathname: string): RemoteRouteRule | null {
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+    return { requiresRemoteAdmin: false, label: () => t('Panel Settings') };
+  }
+  const exact = EXACT_ROUTE_RULES[pathname];
+  if (exact) return exact;
+  if (pathname.startsWith('/server/settings/')) {
+    const slug = pathname.slice('/server/settings/'.length).split('/')[0] ?? '';
+    return SETTINGS_SLUG_RULES[slug] ?? null;
+  }
+  return null;
 }
 
 function unsupportedFeatureLabel(pathname: string): string {
-  if (pathname.startsWith('/server/files')) return t('Files');
-  if (pathname.startsWith('/server/storage')) return t('Storage');
-  if (pathname.startsWith('/server/smb')) return t('SMB Shares');
-  if (pathname.startsWith('/server/settings')) return t('Server Settings');
+  if (pathname.startsWith('/settings/automation')) return t('Automation');
+  if (pathname.startsWith('/server/settings/scheduled-jobs')) return t('Scheduled Jobs');
   if (pathname.startsWith('/chat')) return t('AI Chat');
   if (pathname.startsWith('/ai-agents')) return t('AI Agents');
   if (pathname.startsWith('/skills')) return t('Skills');
@@ -35,15 +76,32 @@ function unsupportedFeatureLabel(pathname: string): string {
 }
 
 /**
- * Prevents unsupported server-scoped pages from querying or acting on the local server
+ * Prevents unsupported or unpermitted server-scoped pages from querying or acting on the local server
  * while a remote Servix Connect peer is selected in this tab.
  */
 export function RemoteRouteGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { isRemote } = useActiveServer();
+  const { isRemote, activeServer, hasScope } = useActiveServer();
 
-  if (isRemote && !isRemoteSupportedPath(pathname)) {
+  if (!isRemote) return <>{children}</>;
+
+  const rule = matchRouteRule(pathname);
+  if (!rule) {
     return <RemoteUnsupportedState featureName={unsupportedFeatureLabel(pathname)} />;
+  }
+  if (rule.requiresRemoteAdmin && !activeServer.supportsRemoteAdmin) {
+    return <RemoteUnsupportedState featureName={rule.label()} reason={t('Upgrade the remote Servix peer to v2+ to enable remote administration.')} />;
+  }
+  if (rule.scope && !hasScope(rule.scope)) {
+    return (
+      <RemoteUnsupportedState
+        featureName={rule.label()}
+        reason={t('Permission "{scope}" has not been granted for {name}. Request a permission upgrade in Servix Connect.', {
+          scope: rule.scope,
+          name: activeServer.name,
+        })}
+      />
+    );
   }
   return <>{children}</>;
 }

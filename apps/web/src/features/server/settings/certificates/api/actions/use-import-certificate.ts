@@ -1,15 +1,21 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** Import a pasted PEM certificate onto the host. */
 export function useImportCertificate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name?: string; pem: string }) => withStepUp(() => api<{ ok: true; path: string }>('/server/certificates/import', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.certificates.overview }),
-  });
+  return useScopedMutation<{ name?: string; pem: string }, { ok: true; path: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true; path: string }>(serverId, '/server/certificates/import', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name ?? 'certificate',
+        remoteActionLabel: `Import certificate ${input.name ?? ''}`.trim(),
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [qk.certificates.overview]),
+  );
 }

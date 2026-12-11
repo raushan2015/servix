@@ -1,15 +1,20 @@
 'use client';
 
 import type { SnapshotSchedule, SnapshotTarget } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateSnapshotSchedules } from '../invalidate';
 
 /** Add a snapshot schedule, or change the one with this id. */
 export function useSaveSnapshotSchedule() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: SnapshotTarget & { id?: string; schedule: SnapshotSchedule['schedule']; time: string; weekday: number; keep: number; recursive?: boolean }) => api<{ id: string }>('/server/backup/snapshot-schedules', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateSnapshotSchedules(qc),
-  });
+  return useScopedMutation<SnapshotTarget & { id?: string; schedule: SnapshotSchedule['schedule']; time: string; weekday: number; keep: number; recursive?: boolean }, { id: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ id: string }>(serverId, '/server/backup/snapshot-schedules', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: 'snapshot-schedule',
+        remoteActionLabel: 'Save snapshot schedule',
+      }),
+    (qc, serverId) => invalidateSnapshotSchedules(qc, serverId),
+  );
 }

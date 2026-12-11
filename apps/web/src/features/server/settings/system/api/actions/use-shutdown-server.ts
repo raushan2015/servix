@@ -1,15 +1,21 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateServerSettings } from '../../../invalidate-settings';
 
-/** Power the server off. */
+/** Power the server off. Never retried automatically. */
 export function useShutdownServer() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => withStepUp(() => api<{ ok: true; inSeconds: number }>('/server/system/shutdown', { method: 'POST', body: '{}' })),
-    onSuccess: () => invalidateServerSettings(qc),
-  });
+  return useScopedMutation<void, { ok: true; inSeconds: number }>(
+    (serverId) =>
+      serverAwareApi<{ ok: true; inSeconds: number }>(serverId, '/server/system/shutdown', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'server',
+        remoteActionLabel: 'Shut down server',
+      }),
+    (qc, serverId) => invalidateServerSettings(qc, serverId),
+    { retry: false },
+  );
 }

@@ -1,9 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** The process list and the selected process change after a signal. */
-export function invalidateProcesses(qc: QueryClient) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: ['server', 'processes'] }),
-    qc.invalidateQueries({ queryKey: ['activity'] }),
+export function invalidateProcesses(qc: QueryClient, serverId = 'local') {
+  return invalidateServerQueries(qc, serverId, [
+    ['server', 'processes'],
+    ['activity'],
   ]);
 }

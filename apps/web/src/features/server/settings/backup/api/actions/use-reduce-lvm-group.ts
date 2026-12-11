@@ -1,16 +1,21 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateLvm } from '../invalidate';
 
 /** Take a drive out of a volume group; its data moves to the others first (background task). */
 export function useReduceLvmGroup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { group: string; device: string }) => withStepUp(() => api<HostTask>('/server/backup/lvm/group/reduce', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateLvm(qc),
-  });
+  return useScopedMutation<{ group: string; device: string }, HostTask>(
+    (serverId, input) =>
+      serverAwareApi<HostTask>(serverId, '/server/backup/lvm/group/reduce', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: `${input.group} (${input.device})`,
+        remoteActionLabel: `Remove drive ${input.device} from LVM group ${input.group}`,
+      }),
+    (qc, serverId) => invalidateLvm(qc, serverId),
+  );
 }

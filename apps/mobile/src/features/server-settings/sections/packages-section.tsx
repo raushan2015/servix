@@ -1,5 +1,5 @@
 import type { PackageInfo, UpgradablePackage } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -8,10 +8,9 @@ import { ConfirmSheet } from '@/components/confirm-sheet';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { qs } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -36,36 +35,40 @@ export function PackagesSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('packages:manage');
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [confirmUpgradeAll, setConfirmUpgradeAll] = useState(false);
   const [pendingInstallPkg, setPendingInstallPkg] = useState<PackageInfo | null>(null);
 
   const summaryQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'packages'],
-    queryFn: () => serverApi<PackagesSummary>(serverId, '/server/packages'),
+    queryKey: ['server', scopeId, 'settings', 'packages'],
+    queryFn: () => api<PackagesSummary>('/server/packages'),
+    enabled: Boolean(serverId && canRead),
   });
   const upgradableQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'packages', 'upgradable'],
-    queryFn: () => serverApi<UpgradablePackage[]>(serverId, '/server/packages/upgradable'),
+    queryKey: ['server', scopeId, 'settings', 'packages', 'upgradable'],
+    queryFn: () => api<UpgradablePackage[]>('/server/packages/upgradable'),
+    enabled: Boolean(serverId && canRead),
   });
   const searchQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'packages', 'search', search],
+    queryKey: ['server', scopeId, 'settings', 'packages', 'search', search],
     queryFn: () =>
-      serverApi<PackageInfo[]>(
-        serverId,
-        `/server/packages/search${qs({ q: search.trim() })}`,
-      ),
-    enabled: search.trim().length >= 2,
+      api<PackageInfo[]>(`/server/packages/search${qs({ q: search.trim() })}`),
+    enabled: canRead && search.trim().length >= 2,
   });
 
   const checkUpdates = useMutation({
     mutationFn: () =>
-      serverApi(serverId, '/server/updates/check', { method: 'POST', body: '{}' }),
+      api('/server/updates/check', {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Check system package updates',
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Package index refreshed.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'packages'] });
+      void invalidate(['server', scopeId, 'settings', 'packages']);
     },
     onError: (err) =>
       setFeedback({
@@ -76,13 +79,17 @@ export function PackagesSection({
 
   const upgradeAll = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/updates/upgrade', { method: 'POST', body: '{}' }),
-      ),
+      api('/server/updates/upgrade', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'all-packages',
+        remoteActionLabel: 'Upgrade all system packages',
+      }),
     onSuccess: () => {
       setConfirmUpgradeAll(false);
       setFeedback({ tone: 'ok', text: t('System upgrade started.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'packages'] });
+      void invalidate(['server', scopeId, 'settings', 'packages']);
     },
     onError: (err) => {
       setConfirmUpgradeAll(false);
@@ -95,16 +102,17 @@ export function PackagesSection({
 
   const installPkg = useMutation({
     mutationFn: (name: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/packages/install', {
-          method: 'POST',
-          body: JSON.stringify({ name }),
-        }),
-      ),
+      api('/server/packages/install', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        requiresStepUp: true,
+        targetResource: name,
+        remoteActionLabel: `Install package ${name}`,
+      }),
     onSuccess: (_res, name) => {
       setPendingInstallPkg(null);
       setFeedback({ tone: 'ok', text: t('Started installing {name}.', { name }) });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'packages'] });
+      void invalidate(['server', scopeId, 'settings', 'packages']);
     },
     onError: (err) => {
       setPendingInstallPkg(null);

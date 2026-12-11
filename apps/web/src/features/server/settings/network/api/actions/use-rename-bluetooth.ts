@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Change the name other Bluetooth devices see. */
 export function useRenameBluetooth() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name: string }) => api<unknown>('/server/network/bluetooth/rename', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ name: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/bluetooth/rename', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `Rename Bluetooth adapter to ${input.name}`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

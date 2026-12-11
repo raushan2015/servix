@@ -4,12 +4,13 @@ import { FileText, Download, Eye, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import type { DiagnosticsOverview } from '@servix/types';
 import { Button } from '@servix/ui';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { useFeedback } from '../../use-feedback';
 import { t } from '@/lib/i18n';
 
 export function DiagnosticReports({ reports }: { reports: DiagnosticsOverview['reports'] }) {
   const fb = useFeedback();
+  const { api: serverApi } = useServerApi();
   const [busy, setBusy] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [viewing, setViewing] = useState<{ id: string; text: string } | null>(null);
@@ -18,7 +19,7 @@ export function DiagnosticReports({ reports }: { reports: DiagnosticsOverview['r
   const download = async (id: string) => {
     setBusy(id);
     try {
-      const report = (await api(`/server/diagnostics/report?id=${encodeURIComponent(id.replace(/^report:/, ''))}`)) as unknown as Record<string, unknown>;
+      const report = (await serverApi(`/server/diagnostics/report?id=${encodeURIComponent(id.replace(/^report:/, ''))}`)) as unknown as Record<string, unknown>;
       const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -35,7 +36,7 @@ export function DiagnosticReports({ reports }: { reports: DiagnosticsOverview['r
   const view = async (id: string) => {
     setBusy(id);
     try {
-      const report = (await api(`/server/diagnostics/report?id=${encodeURIComponent(id.replace(/^report:/, ''))}`)) as unknown as Record<string, unknown>;
+      const report = (await serverApi(`/server/diagnostics/report?id=${encodeURIComponent(id.replace(/^report:/, ''))}`)) as unknown as Record<string, unknown>;
       setViewing({ id, text: JSON.stringify(report, null, 2) });
     } catch (e) {
       fb.setError((e as Error).message || t('Could not read the report'));

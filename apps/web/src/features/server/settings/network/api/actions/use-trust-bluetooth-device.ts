@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Whether a paired device may connect without being asked. */
 export function useTrustBluetoothDevice() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { address: string; label: string; on: boolean }) => withStepUp(() => api<unknown>('/server/network/bluetooth/trust', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ address: string; label: string; on: boolean }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/bluetooth/trust', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.address,
+        remoteActionLabel: `${input.on ? 'Trust' : 'Untrust'} Bluetooth device ${input.label}`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

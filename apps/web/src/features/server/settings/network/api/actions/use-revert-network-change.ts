@@ -2,15 +2,20 @@
 
 import type { netChangeIdSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Undo a network change now. */
 export function useRevertNetworkChange() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof netChangeIdSchema>) => api<{ ok: true }>('/server/network/revert', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<z.input<typeof netChangeIdSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/network/revert', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.id,
+        remoteActionLabel: 'Revert pending network change',
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

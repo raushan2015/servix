@@ -1,7 +1,8 @@
 'use client';
 
 import { Activity } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
+import { useServerApi } from '@/lib/use-server-api';
 import { SettingsHeader } from '../components/settings-header';
 import { SettingsNav } from '../components/settings-nav';
 import { useMonitoringOverview } from './api/use-monitoring-overview';
@@ -14,18 +15,19 @@ import { SettingsRow } from './components/settings-row';
 import { t } from '@/lib/i18n';
 
 export function MonitoringView() {
-  const qc = useQueryClient();
+  const { activeId, invalidate } = useServerApi();
   const { data, isFetching, dataUpdatedAt } = useMonitoringOverview();
 
   const [tab, setTab] = useState<MonitoringTab>('Overview');
   const on = (...tabs: MonitoringTab[]) => tab === 'Overview' || tabs.includes(tab);
 
   const refreshAll = () => {
-    void qc.invalidateQueries({ queryKey: ['server', 'monitoring'] });
+    void invalidate([['server', 'monitoring']]);
   };
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={Activity}
         crumb={t('Monitoring & Alerts')}

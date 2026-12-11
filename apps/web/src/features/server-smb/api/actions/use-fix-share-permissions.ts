@@ -2,16 +2,21 @@
 
 import type { smbShareNameSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateSmb } from '../invalidate';
 
 /** Set folder permissions to match the share. */
 export function useFixSharePermissions() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof smbShareNameSchema>) => withStepUp(() => api<{ result: string }>('/server/smb/shares/permissions', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateSmb(qc),
-  });
+  return useScopedMutation<z.input<typeof smbShareNameSchema>, { result: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ result: string }>(serverId, '/server/smb/shares/permissions', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Apply folder permissions for SMB share ${input.name}`,
+      }),
+    (qc, serverId) => invalidateSmb(qc, serverId),
+  );
 }

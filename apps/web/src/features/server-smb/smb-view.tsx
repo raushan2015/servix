@@ -4,7 +4,9 @@ import type { SmbConnection, SmbGroup, SmbShare, SmbUser } from '@servix/types';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
-import { api } from '@/lib/api';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
+import { serverAwareApi } from '@/lib/server-aware-api';
 import { useDeleteShare } from './api/actions/use-delete-share';
 import { useDeleteSmbGroup } from './api/actions/use-delete-smb-group';
 import { useDeleteSmbUser } from './api/actions/use-delete-smb-user';
@@ -55,6 +57,12 @@ const TAB_IDS: SmbTab[] = ['shares', 'users', 'groups', 'permissions', 'access',
 
 /** My-server-SMB-Shares.png — ?share= is the selected share, ?tab= the page tab. */
 export function SmbView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <SmbViewContent key={activeId} activeId={activeId} isRemote={isRemote} />;
+}
+
+function SmbViewContent({ activeId, isRemote }: { activeId: string; isRemote: boolean }) {
+  const { activeServer } = useActiveServer();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -125,7 +133,7 @@ export function SmbView() {
     router.replace(`${pathname}?${next}`, { scroll: false });
   }, [intent, summary.data, params, pathname, router, share?.path]);
 
-  const host = typeof window === 'undefined' ? 'server' : window.location.hostname;
+  const host = isRemote ? activeServer.name : (typeof window === 'undefined' ? 'server' : window.location.hostname);
   const openShare = (s: SmbShare) => {
     // smb:// opens Finder/Files; Windows users paste the \\host\share path (copied too).
     void navigator.clipboard?.writeText(`\\\\${host}\\${s.name}`).catch(() => undefined);
@@ -134,7 +142,7 @@ export function SmbView() {
   };
   const exportConfig = async () => {
     try {
-      const { text } = await api<{ text: string }>('/server/smb/config');
+      const { text } = await serverAwareApi<{ text: string }>(activeId, '/server/smb/config');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
       a.download = 'smb.conf';
@@ -215,6 +223,7 @@ export function SmbView() {
 
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SmbHeader
         summary={summary.data}
         onCreate={() => setDialog({ kind: 'share' })}

@@ -1,9 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** Any network change can show up in every panel of the page (and the activity feed). */
-export function invalidateNetwork(qc: QueryClient) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: ['server', 'network'] }),
-    qc.invalidateQueries({ queryKey: ['activity'] }),
+export function invalidateNetwork(qc: QueryClient, serverId = 'local') {
+  return invalidateServerQueries(qc, serverId, [
+    ['server', 'network'],
+    ['activity'],
   ]);
 }

@@ -7,7 +7,7 @@ export default function AlertsRedirectScreen() {
   const { server } = useLocalSearchParams<{ server: string }>();
   if (!server) return <Redirect href="/" />;
   return (
-    <RemoteScreenGate feature={t('Alerts')}>
+    <RemoteScreenGate feature={t('Alerts')} requiredScope="system:config" requiresRemoteAdmin>
       <Redirect href={`/${server}/settings/monitoring`} />
     </RemoteScreenGate>
   );

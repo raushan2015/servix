@@ -1,15 +1,22 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { NotificationChannel } from '@servix/types';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** Create or update a notification channel (persisted on the host). */
 export function useSaveChannel() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (channel: NotificationChannel) => api('/server/monitoring/channels', { method: 'POST', body: JSON.stringify({ channel }) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.monitoring.overview }),
-  });
+  return useScopedMutation<NotificationChannel, unknown>(
+    (serverId, channel) =>
+      serverAwareApi(serverId, '/server/monitoring/channels', {
+        method: 'POST',
+        body: JSON.stringify({ channel }),
+        requiresStepUp: true,
+        targetResource: channel.id,
+        remoteActionLabel: `Save ${channel.channel} notification channel`,
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [qk.monitoring.overview]),
+  );
 }

@@ -1,12 +1,12 @@
 'use client';
 
 import type { BootKernel, BootOrderEntry } from '@servix/types';
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Power } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { useMe } from '@/features/profile/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '@/features/server/settings/components/feedback-bar';
 import { SettingsHeader } from '@/features/server/settings/components/settings-header';
 import { SettingsShell } from '@/features/server/settings/components/settings-shell';
@@ -59,14 +59,16 @@ const AREAS = `"kernels kernels info info" "grub grub info info" "grub grub orde
 /** My Server › Settings › Boot & Kernel. */
 export function BootView() {
   const router = useRouter();
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('packages:manage');
+  const canPower = localManage && can('system:power');
   const summary = useBootSummary();
   const info = useKernelInfo();
   const cfg = useBootloader();
   const order = useBootOrder();
   const log = useBootLog(400);
-  const fetching = useIsFetching({ queryKey: ['server', 'boot'] }) > 0;
+  const fetching = summary.isFetching || info.isFetching || cfg.isFetching || order.isFetching;
   const fb = useFeedback();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -99,8 +101,10 @@ export function BootView() {
   };
   const onKernelAction = (k: BootKernel, a: KernelAction) => {
     if (a === 'config') return setDialog({ kind: 'config', version: k.version });
-    if (a === 'boot-once' && k.entryId)
-      return setDialog({ kind: 'confirm', title: t('Reboot into {version}?', { version: k.version }), body: t('The server restarts now and boots this kernel once; the next boot uses the default again. Containers, VMs and this app stop until it is back.'), confirm: t('Reboot Now'), run: () => reboot.mutateAsync({ mode: 'once', entryId: k.entryId! }).then(() => fb.setNotice(t('The server is restarting.'))) });
+    if (a === 'boot-once' && k.entryId) {
+      if (!canPower) return fb.setError(t('Power management permission is required to reboot this server.'));
+      return setDialog({ kind: 'confirm', title: t('Reboot into {version}?', { version: k.version }), body: t('The server restarts now and boots this kernel once; the next boot uses the default again. Containers, VMs and this app stop until it is back.'), confirm: t('Reboot Now'), run: () => reboot.mutateAsync({ mode: 'once', entryId: k.entryId! }).then(() => fb.setNotice(t('The server is restarting — temporary disconnection is expected while it reboots.'))) });
+    }
     if (a === 'remove')
       return setDialog({
         kind: 'confirm',
@@ -126,10 +130,11 @@ export function BootView() {
           subtitle={t('Manage GRUB, kernel versions, boot configuration and system startup settings for your {v1} server.', { v1: summary.data?.osName.split(' ')[0] ?? 'Linux' })}
           updatedAt={summary.dataUpdatedAt || undefined}
           refreshing={fetching}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'boot'] })}
+          onRefresh={() => void invalidate([['server', 'boot']])}
         />
       }
     >
+      <div key={activeId}>
       <BootStats s={summary.data} />
       {(fb.error || fb.notice || summary.error) && (
         <div className="mt-[0.5rem]">
@@ -147,7 +152,7 @@ export function BootView() {
             setSelected(v);
             if (c?.perKernelParams) setParamsKernel(v);
           }}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'boot'] })}
+          onRefresh={() => void invalidate([['server', 'boot']])}
           onInstall={() => setDialog({ kind: 'install' })}
           onSetDefault={onSetDefault}
           onAction={onKernelAction}
@@ -168,8 +173,8 @@ export function BootView() {
           <KernelModulesCard canManage={canManage} onList={() => setDialog({ kind: 'modules' })} onLoad={() => setDialog({ kind: 'module' })} />
           <RecoveryCard
             hasRecovery={!!c?.recoveryEntryId}
-            canManage={canManage}
-            onRecovery={() => setDialog({ kind: 'confirm', title: t('Boot to recovery mode?'), body: t('The server restarts now into the recovery entry (single-user, no network). You will need a screen and keyboard on the server to use it; the next normal boot returns to the default.'), confirm: t('Reboot to Recovery'), run: () => reboot.mutateAsync({ mode: 'recovery' }).then(() => fb.setNotice(t('The server is restarting into recovery mode.'))) })}
+            canManage={canPower}
+            onRecovery={() => setDialog({ kind: 'confirm', title: t('Boot to recovery mode?'), body: t('The server restarts now into the recovery entry (single-user, no network). You will need a screen and keyboard on the server to use it; the next normal boot returns to the default.'), confirm: t('Reboot to Recovery'), run: () => reboot.mutateAsync({ mode: 'recovery' }).then(() => fb.setNotice(t('The server is restarting into recovery mode — temporary disconnection is expected while it reboots.'))) })}
             onAdvanced={() => setDialog({ kind: 'advanced' })}
           />
         </div>
@@ -185,6 +190,7 @@ export function BootView() {
       {dialog?.kind === 'config' && <TextViewerDialog title={t('Kernel Config — {version}', { version: dialog.version })} subtitle={config.data?.path} text={config.data?.text} loading={config.isLoading} error={config.error?.message} fileName={`config-${dialog.version}`} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'logs' && <TextViewerDialog title={t('Boot Logs')} subtitle={fullLog.data ? t('This boot, from {source}', { source: fullLog.data.source }) : undefined} text={fullLog.data?.lines.join('\n')} loading={fullLog.isLoading} error={fullLog.error?.message} fileName="boot.log" onClose={() => setDialog(null)} />}
       {dialog?.kind === 'confirm' && <ConfirmDialog title={dialog.title} body={dialog.body} confirm={dialog.confirm} onConfirm={dialog.run} onClose={() => setDialog(null)} />}
+      </div>
     </SettingsShell>
   );
 }

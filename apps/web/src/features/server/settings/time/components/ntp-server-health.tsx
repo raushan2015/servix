@@ -4,7 +4,7 @@ import { Activity } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Panel } from '../../components/panel';
 import { TimeSeries } from '@/components/charts/time-series';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { t } from '@/lib/i18n';
 
 type NtpSample = { at: string; offsets: Record<string, number | null> };
@@ -16,10 +16,12 @@ const COLORS = ['#3b82f6', '#22c55e', '#a855f7', '#eab308', '#f97316', '#ec4899'
  * (one sample per minute while the page is open; kept 24 hours).
  */
 export function NtpServerHealth() {
+  const { activeId, api, key } = useServerApi();
   const { data: samples } = useQuery({
-    queryKey: ['server', 'time', 'history'],
+    queryKey: key(['server', 'time', 'history']),
     queryFn: () => api<NtpSample[]>('/server/time/history'),
     refetchInterval: 60_000,
+    enabled: !!activeId,
   });
 
   const usable = (samples ?? []).filter((s) => Object.keys(s.offsets ?? {}).length > 0);

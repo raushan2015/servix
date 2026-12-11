@@ -5,6 +5,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Boxes, Database, HardDrive, MonitorCog, Network, PackageCheck, Share2, ShieldCheck, Wrench } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useMe } from '@/features/profile/api/queries';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
+import { invalidateServerQueries, useServerApi } from '@/lib/use-server-api';
 import { Btn } from '../components/btn';
 import { FeedbackBar } from '../components/feedback-bar';
 import { deriveHostTaskProgress, HostTaskDialog } from '../components/host-task-dialog';
@@ -37,13 +39,15 @@ interface ActiveToolInstall {
 
 /** My Server › Settings › Server Tools: tick the tools this server should have, install them in one go. */
 export function ServerToolsView() {
+  const { activeId, can } = useServerApi();
   const { data, dataUpdatedAt, isFetching, refetch } = useServerTools();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('packages:manage');
   const qc = useQueryClient();
   const fb = useFeedback();
   const install = useInstallTools();
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [activeInstall, setActiveInstall] = useState<ActiveToolInstall | null>(null);
+  const [activeInstall, setActiveInstall] = useState<(ActiveToolInstall & { serverId: string }) | null>(null);
   const completedTaskRef = useRef<string | null>(null);
 
   const liveTask = useHostTask(activeInstall?.taskId ?? null).data;
@@ -55,7 +59,7 @@ export function ServerToolsView() {
     if (completedTaskRef.current === activeInstall.taskId) return;
     completedTaskRef.current = activeInstall.taskId;
     setTicked(new Set());
-    void qc.invalidateQueries({ queryKey: TOOLS_KEY });
+    void invalidateServerQueries(qc, activeInstall.serverId, [TOOLS_KEY]);
     if (liveTask.state === 'done') fb.setNotice(tr('The selected tools are installed.'));
     else fb.setError(tr('Some tools could not be installed — the log names them.'));
   }, [activeInstall, liveTask, qc, fb]);
@@ -72,7 +76,8 @@ export function ServerToolsView() {
     });
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={PackageCheck}
         crumb={tr('Server Tools')}
@@ -109,7 +114,7 @@ export function ServerToolsView() {
                 completedTaskRef.current = null;
                 void install
                   .mutateAsync({ keys: chosen.map((t) => t.key) })
-                  .then((started) => setActiveInstall({ taskId: started.id, title: started.title, total: count, dialogOpen: true }))
+                  .then((started) => setActiveInstall({ taskId: started.id, title: started.title, total: count, dialogOpen: true, serverId: activeId }))
                   .catch((e: Error) => fb.setError(e.message || tr('The installation could not start')));
               }}
             >

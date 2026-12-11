@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n';
 export default function DriveDetailScreen() {
   const { drive } = useLocalSearchParams<{ drive: string }>();
   return (
-    <RemoteScreenGate feature={t('Storage')}>
+    <RemoteScreenGate feature={t('Storage')} requiredScope="storage:read" requiresRemoteAdmin>
       <DriveDetailView driveName={drive ?? 'sda'} />
     </RemoteScreenGate>
   );

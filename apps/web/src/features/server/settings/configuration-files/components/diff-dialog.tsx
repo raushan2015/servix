@@ -2,15 +2,22 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { Dialog } from '@/components/form/dialog';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { Btn } from '../../components/btn';
 import { lineDiff } from './line-diff';
 import { t } from '@/lib/i18n';
 
 /** What changed: the saved file against your unsaved edits, or the kept previous version against the saved file. */
 export function DiffDialog({ path, saved, draft, onClose }: { path: string; saved: string; draft: string; onClose: () => void }) {
+  const { activeId, api: serverApi, key } = useServerApi();
   const unsaved = draft !== saved;
-  const backup = useQuery({ queryKey: ['server', 'config-files', 'backup', path], queryFn: () => api<{ content: string; modifiedAt: string | null }>(`/server/config-files/backup?path=${encodeURIComponent(path)}`), enabled: !unsaved, retry: false, gcTime: 0 });
+  const backup = useQuery({
+    queryKey: key(['server', 'config-files', 'backup', path]),
+    queryFn: () => serverApi<{ content: string; modifiedAt: string | null }>(`/server/config-files/backup?path=${encodeURIComponent(path)}`),
+    enabled: !!activeId && !unsaved,
+    retry: false,
+    gcTime: 0,
+  });
   const before = unsaved ? saved : backup.data?.content;
   const after = unsaved ? draft : saved;
   const rows = before == null ? [] : lineDiff(before, after);

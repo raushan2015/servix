@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateLvm } from '../invalidate';
 
 /** Create a logical volume, formatted and mounted when a file system is chosen. */
 export function useCreateLvmVolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { group: string; name: string; sizeBytes?: number | null; fsType?: 'ext4' | 'xfs' | 'btrfs' | null }) => api<{ path: string; mountPoint: string | null }>('/server/backup/lvm/volume/create', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateLvm(qc),
-  });
+  return useScopedMutation<{ group: string; name: string; sizeBytes?: number | null; fsType?: 'ext4' | 'xfs' | 'btrfs' | null }, { path: string; mountPoint: string | null }>(
+    (serverId, input) =>
+      serverAwareApi<{ path: string; mountPoint: string | null }>(serverId, '/server/backup/lvm/volume/create', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: `${input.group}/${input.name}`,
+        remoteActionLabel: `Create LVM volume ${input.group}/${input.name}`,
+      }),
+    (qc, serverId) => invalidateLvm(qc, serverId),
+  );
 }

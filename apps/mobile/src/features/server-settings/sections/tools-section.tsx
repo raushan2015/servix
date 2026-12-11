@@ -8,10 +8,9 @@ import { Card } from '@/components/card';
 import { ConfirmSheet } from '@/components/confirm-sheet';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
 import { colors, radii, spacing } from '@/lib/theme';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -97,7 +96,8 @@ export function ToolsSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('packages:manage');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [pendingTools, setPendingTools] = useState<ServerToolItem[] | null>(null);
@@ -106,14 +106,15 @@ export function ToolsSection({
   const completedTaskRef = useRef<string | null>(null);
 
   const toolsQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'tools'],
-    queryFn: () => serverApi<ServerToolsOverview>(serverId, '/server/settings/tools'),
+    queryKey: ['server', scopeId, 'settings', 'tools'],
+    queryFn: () => api<ServerToolsOverview>('/server/settings/tools'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const taskQuery = useQuery({
-    queryKey: ['server', serverId, 'tasks', activeInstall?.taskId ?? ''],
-    queryFn: () => serverApi<HostTask>(serverId, `/server/tasks/${activeInstall!.taskId}`),
-    enabled: Boolean(activeInstall?.taskId),
+    queryKey: ['server', scopeId, 'tasks', activeInstall?.taskId ?? ''],
+    queryFn: () => api<HostTask>(`/server/tasks/${activeInstall!.taskId}`),
+    enabled: Boolean(activeInstall?.taskId && canRead),
     refetchInterval: (q) =>
       !q.state.data || q.state.data.state === 'running' ? 2_000 : false,
   });
@@ -128,17 +129,18 @@ export function ToolsSection({
     if (!activeInstall || !liveTask || liveTask.state === 'running') return;
     if (completedTaskRef.current === activeInstall.taskId) return;
     completedTaskRef.current = activeInstall.taskId;
-    void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'tools'] });
-  }, [activeInstall, liveTask, qc, serverId]);
+    void invalidate(['server', scopeId, 'settings', 'tools']);
+  }, [activeInstall, liveTask, invalidate, scopeId]);
 
   const installTools = useMutation({
     mutationFn: (items: ServerToolItem[]) =>
-      withStepUp(serverId, () =>
-        serverApi<HostTask>(serverId, '/server/settings/tools/install', {
-          method: 'POST',
-          body: JSON.stringify({ keys: items.map((item) => item.key) }),
-        }),
-      ),
+      api<HostTask>('/server/settings/tools/install', {
+        method: 'POST',
+        body: JSON.stringify({ keys: items.map((item) => item.key) }),
+        requiresStepUp: true,
+        targetResource: items.map((i) => i.key).join(', '),
+        remoteActionLabel: `Install server tools (${items.map((i) => i.name).join(', ')})`,
+      }),
     onSuccess: (started, items) => {
       setPendingTools(null);
       setSelectedKeys(new Set());
@@ -160,7 +162,7 @@ export function ToolsSection({
               ? t('Started installing {tool}.', { tool: items[0]!.name })
               : t('Started installing {count} tools.', { count: String(items.length) }),
         });
-        void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'tools'] });
+        void invalidate(['server', scopeId, 'settings', 'tools']);
       }
     },
     onError: (err) => {

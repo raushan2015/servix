@@ -1,5 +1,5 @@
 import type { RemoteAccessOverview } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -9,9 +9,8 @@ import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -26,7 +25,8 @@ export function RemoteAccessSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('security:manage');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [confirmRestartSsh, setConfirmRestartSsh] = useState(false);
   const [pendingEndPid, setPendingEndPid] = useState<number | null>(null);
@@ -35,22 +35,24 @@ export function RemoteAccessSection({
   const [publicKey, setPublicKey] = useState('');
 
   const raQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'remote-access'],
-    queryFn: () => serverApi<RemoteAccessOverview>(serverId, '/server/remote-access'),
+    queryKey: ['server', scopeId, 'settings', 'remote-access'],
+    queryFn: () => api<RemoteAccessOverview>('/server/remote-access'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const serviceAction = useMutation({
     mutationFn: (action: 'start' | 'stop' | 'restart') =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/remote-access/service', {
-          method: 'POST',
-          body: JSON.stringify({ action }),
-        }),
-      ),
+      api('/server/remote-access/service', {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+        requiresStepUp: true,
+        targetResource: 'sshd',
+        remoteActionLabel: `${action} SSH daemon`,
+      }),
     onSuccess: (_res, action) => {
       setConfirmRestartSsh(false);
       setFeedback({ tone: 'ok', text: t('SSH service {action} completed.', { action }) });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'remote-access'] });
+      void invalidate(['server', scopeId, 'settings', 'remote-access']);
     },
     onError: (err) => {
       setConfirmRestartSsh(false);
@@ -63,17 +65,18 @@ export function RemoteAccessSection({
 
   const addSshKey = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/remote-access/keys', {
-          method: 'POST',
-          body: JSON.stringify({ user: keyUser.trim() || 'root', key: publicKey.trim() }),
-        }),
-      ),
+      api('/server/remote-access/keys', {
+        method: 'POST',
+        body: JSON.stringify({ user: keyUser.trim() || 'root', key: publicKey.trim() }),
+        requiresStepUp: true,
+        targetResource: keyUser.trim() || 'root',
+        remoteActionLabel: `Add SSH authorized key for ${keyUser.trim() || 'root'}`,
+      }),
     onSuccess: () => {
       setAddKeyOpen(false);
       setPublicKey('');
       setFeedback({ tone: 'ok', text: t('SSH public key added.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'remote-access'] });
+      void invalidate(['server', scopeId, 'settings', 'remote-access']);
     },
     onError: (err) =>
       setFeedback({
@@ -84,16 +87,17 @@ export function RemoteAccessSection({
 
   const terminateSession = useMutation({
     mutationFn: (pid: number) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/remote-access/sessions/terminate', {
-          method: 'POST',
-          body: JSON.stringify({ pid }),
-        }),
-      ),
+      api('/server/remote-access/sessions/terminate', {
+        method: 'POST',
+        body: JSON.stringify({ pid }),
+        requiresStepUp: true,
+        targetResource: `SSH PID ${pid}`,
+        remoteActionLabel: `Terminate SSH session PID ${pid}`,
+      }),
     onSuccess: () => {
       setPendingEndPid(null);
       setFeedback({ tone: 'ok', text: t('SSH session terminated.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'remote-access'] });
+      void invalidate(['server', scopeId, 'settings', 'remote-access']);
     },
     onError: (err) => {
       setPendingEndPid(null);

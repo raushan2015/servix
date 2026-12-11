@@ -2,16 +2,21 @@
 
 import type { sshSessionSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateRemoteAccess } from '../invalidate';
 
 /** End an SSH session. */
 export function useTerminateSshSession() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof sshSessionSchema>) => withStepUp(() => api<{ ok: true }>('/server/remote-access/sessions/terminate', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateRemoteAccess(qc),
-  });
+  return useScopedMutation<z.input<typeof sshSessionSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/remote-access/sessions/terminate', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: `pid ${input.pid}`,
+        remoteActionLabel: `Terminate SSH session ${input.pid}`,
+      }),
+    (qc, serverId) => invalidateRemoteAccess(qc, serverId),
+  );
 }

@@ -1,22 +1,20 @@
 'use client';
 
 import type { UpsActionResult, UpsQuickActionPayload } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { withStepUp } from '@/lib/step-up';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 export function useRunUpsAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: UpsQuickActionPayload) =>
-      withStepUp(() =>
-        api<UpsActionResult>('/server/ups/action', {
-          method: 'POST',
-          body: JSON.stringify(input),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['server', 'ups'] });
-    },
-  });
+  return useScopedMutation<UpsQuickActionPayload, UpsActionResult>(
+    (serverId, input) =>
+      serverAwareApi<UpsActionResult>(serverId, '/server/ups/action', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.deviceId ?? 'ups',
+        remoteActionLabel: `UPS action: ${input.action}`,
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [['server', 'ups']]),
+  );
 }

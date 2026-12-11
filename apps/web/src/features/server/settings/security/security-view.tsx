@@ -1,15 +1,13 @@
 'use client';
 
 import type { HostTask, NetPending, SecurityCheck } from '@servix/types';
-import { useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { useMe } from '@/features/profile/api/queries';
 import { useServerOverview } from '@/features/server/api/queries';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { useServerApi } from '@/lib/use-server-api';
 import { useSetLoginPolicy } from '../accounts/api/actions/use-set-login-policy';
 import { FeedbackBar } from '../components/feedback-bar';
 import { HostTaskDialog } from '../components/host-task-dialog';
@@ -71,8 +69,9 @@ const pagePort = () => (typeof window === 'undefined' ? null : Number(window.loc
 /** My Server › Settings › Security (My-server-Settings-Security.png). */
 export function SecurityView() {
   const router = useRouter();
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, api: serverApi, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('security:manage');
   const sec = useSecurity();
   const os = useServerOverview().data?.system.osName.split(' ')[0];
   const s = sec.data;
@@ -97,7 +96,7 @@ export function SecurityView() {
   const keep = useKeepNetworkChange();
   const revert = useRevertNetworkChange();
 
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['server', 'security'] });
+  const refresh = () => void invalidate([['server', 'security']]);
   const act = <T,>(b: Busy, p: Promise<T>, done: string | ((r: T) => string)) => {
     setBusy(b);
     return fb.run(p, done).finally(() => setBusy(null));
@@ -135,11 +134,29 @@ export function SecurityView() {
     <SettingsShell
       header={<SettingsHeader icon={ShieldCheck} crumb={tr('Security')} title={tr('Security Settings')} subtitle={tr('Manage firewall, login security, fail2ban, AppArmor and other security settings for your {v1} server.', { v1: os ?? 'Linux' })} updatedAt={sec.dataUpdatedAt || undefined} refreshing={sec.isFetching} onRefresh={refresh} />}
     >
+      <div key={activeId}>
       <div className="relative shrink-0">
         <SecurityStats s={s} />
         {(s?.pending || fb.error || fb.notice || sec.error) && (
           <div className="absolute inset-x-0 top-full z-20 mt-[0.35rem] flex flex-col gap-[0.3rem] shadow-lg shadow-black/50">
-            {s?.pending && <PendingBar p={s.pending} busy={false} onKeep={() => void fb.run(api('/server/network/confirm', { method: 'POST', body: JSON.stringify({ id: s.pending!.id }) }).then(refresh), 'Change kept.')} onUndo={() => void fb.run(revert.mutateAsync({ id: s.pending!.id }).then(refresh), 'Change undone.')} />}
+            {s?.pending && (
+              <PendingBar
+                p={s.pending}
+                busy={false}
+                onKeep={() =>
+                  void fb.run(
+                    serverApi('/server/network/confirm', {
+                      method: 'POST',
+                      body: JSON.stringify({ id: s.pending!.id }),
+                      targetResource: s.pending!.id,
+                      remoteActionLabel: 'Confirm firewall change',
+                    }).then(refresh),
+                    'Change kept.',
+                  )
+                }
+                onUndo={() => void fb.run(revert.mutateAsync({ id: s.pending!.id }).then(refresh), 'Change undone.')}
+              />
+            )}
             {(fb.error || fb.notice || sec.error) && <FeedbackBar error={fb.error ?? sec.error?.message} notice={fb.notice} onDismiss={fb.dismiss} />}
           </div>
         )}
@@ -173,7 +190,18 @@ export function SecurityView() {
             onAddJail={() => setDialog({ kind: 'jail' })}
             onEdit={() => setDialog({ kind: 'jail-conf' })}
             onLogs={() => router.push('/server/settings/logs?q=fail2ban')}
-            onInstall={() => startTask('Install Fail2ban', withStepUp(() => api<HostTask>('/server/remote-access/fail2ban/install', { method: 'POST', body: '{}' })))}
+            onInstall={() =>
+              startTask(
+                'Install Fail2ban',
+                serverApi<HostTask>('/server/remote-access/fail2ban/install', {
+                  method: 'POST',
+                  body: '{}',
+                  requiresStepUp: true,
+                  targetResource: 'fail2ban',
+                  remoteActionLabel: 'Install Fail2ban',
+                }),
+              )
+            }
           />
         </div>
         </div>
@@ -203,6 +231,7 @@ export function SecurityView() {
       {dialog?.kind === 'io' && <ImportExportDialog rules={s?.firewall.rules ?? []} bans={s?.fail2ban.banned ?? []} fail2ban={!!s?.fail2ban.running} onDone={fb.setNotice} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'task' && <HostTaskDialog title={dialog.title} taskId={dialog.id} onDone={refresh} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'confirm' && <ConfirmDialog title={dialog.title} body={dialog.body} confirm={dialog.confirm} onConfirm={dialog.run} onClose={() => setDialog(null)} />}
+      </div>
     </SettingsShell>
   );
 }

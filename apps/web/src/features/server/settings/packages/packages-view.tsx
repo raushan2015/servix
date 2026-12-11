@@ -1,14 +1,14 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useQueryClient } from '@tanstack/react-query';
 import { Package } from 'lucide-react';
 import { useState } from 'react';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '../components/feedback-bar';
 import { HostTaskDialog } from '../components/host-task-dialog';
 import { useFeedback } from '../use-feedback';
-import { invalidatePackages } from './api/invalidate';
 import { usePackagesOverview } from './api/queries';
 import { SettingsHeader } from '../components/settings-header';
 import { TopCards } from './components/top-cards';
@@ -23,15 +23,17 @@ import { t as tr } from '@/lib/i18n';
 
 /** My Server › Settings › Packages & Updates (My-server-Settings-Packages-Updates.png). */
 export function PackagesView() {
-  const qc = useQueryClient();
+  const { activeId, can, invalidate } = useServerApi();
   const { data, isFetching, dataUpdatedAt } = usePackagesOverview();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('packages:manage');
   const fb = useFeedback();
   const [task, setTask] = useState<HostTask | null>(null);
   const card = data ? { data, canManage, report: fb.run, onTask: setTask } : null;
 
   return (
-    <div className="flex min-h-full flex-col pt-[0.3rem]">
+    <div key={activeId} className="flex min-h-full flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         title={tr('Packages & Updates')}
         crumb={tr('Packages & Updates')}
@@ -39,7 +41,7 @@ export function PackagesView() {
         subtitle={tr('Manage {v1} packages, repositories, security updates and system upgrades for your {v2} server.', { v1: data?.toolName?.split(' ')[0] ?? 'system', v2: data?.os.name ?? 'Linux' })}
         updatedAt={dataUpdatedAt || undefined}
         refreshing={isFetching}
-        onRefresh={() => invalidatePackages(qc)}
+        onRefresh={() => void invalidate([['server', 'packages'], ['server', 'system'], ['activity']])}
       />
       
       <div className="mt-[0.9rem] grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[12.35rem_minmax(0,1fr)] gap-[0.8rem] pb-[1.5rem]">
@@ -77,7 +79,7 @@ export function PackagesView() {
           taskId={task.id}
           onClose={() => setTask(null)}
           onDone={(t) => {
-            invalidatePackages(qc);
+            void invalidate([['server', 'packages'], ['server', 'system'], ['activity']]);
             if (t.state === 'done') fb.setNotice(tr('{title}: finished.', { title: t.title }));
             else fb.setError(tr('{title}: failed{v2}. Open the log for details.', { title: t.title, v2: t.exitCode != null ? ` (exit ${t.exitCode})` : '' }));
           }}

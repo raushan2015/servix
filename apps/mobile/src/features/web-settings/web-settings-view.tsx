@@ -37,6 +37,7 @@ import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { TextField } from '@/components/text-field';
 import { useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useServerOverview } from '@/features/server/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { uptimeLong } from '@/lib/format';
@@ -257,7 +258,7 @@ function getPageIcon(key: string) {
 
 export function WebSettingsView() {
   const router = useRouter();
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeer } = useCurrentServer();
   const meQuery = useMe(serverId);
   const overviewQuery = useServerOverview(serverId);
   const [search, setSearch] = useState('');
@@ -336,7 +337,7 @@ export function WebSettingsView() {
       <AppHeader
         activeNav="settings"
         title={t('Settings')}
-        subtitle={server.name}
+        subtitle={activePeer?.displayName ?? server.name}
         badge={
           <View style={styles.headerBadge}>
             <Settings size={14} color={colors.purple} />
@@ -355,6 +356,7 @@ export function WebSettingsView() {
       />
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <RemotePeerBanner />
         <TextField
           placeholder={t('Search all settings pages…')}
           value={search}

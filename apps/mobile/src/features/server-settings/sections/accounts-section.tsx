@@ -1,5 +1,5 @@
 import type { AccountsOverview } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -8,9 +8,8 @@ import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   FilterPills,
@@ -28,7 +27,8 @@ export function AccountsSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('accounts:manage');
   const [tab, setTab] = useState<AccountsTab>('users');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [createUserOpen, setCreateUserOpen] = useState(false);
@@ -37,30 +37,32 @@ export function AccountsSection({
   const [password, setPassword] = useState('');
 
   const accQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'accounts'],
-    queryFn: () => serverApi<AccountsOverview>(serverId, '/server/accounts'),
+    queryKey: ['server', scopeId, 'settings', 'accounts'],
+    queryFn: () => api<AccountsOverview>('/server/accounts'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const createUser = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/accounts/users', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: username.trim(),
-            fullName: fullName.trim() || undefined,
-            password,
-            shell: '/bin/bash',
-          }),
+      api('/server/accounts/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: username.trim(),
+          fullName: fullName.trim() || undefined,
+          password,
+          shell: '/bin/bash',
         }),
-      ),
+        requiresStepUp: true,
+        targetResource: username.trim(),
+        remoteActionLabel: `Create Linux user account ${username.trim()}`,
+      }),
     onSuccess: () => {
       setCreateUserOpen(false);
       setUsername('');
       setFullName('');
       setPassword('');
       setFeedback({ tone: 'ok', text: t('User account created.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'accounts'] });
+      void invalidate(['server', scopeId, 'settings', 'accounts']);
     },
     onError: (err) =>
       setFeedback({
@@ -71,15 +73,16 @@ export function AccountsSection({
 
   const lockUser = useMutation({
     mutationFn: (body: { name: string; locked: boolean }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/accounts/users/lock', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
+      api('/server/accounts/users/lock', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.name,
+        remoteActionLabel: `${body.locked ? 'Lock' : 'Unlock'} Linux account ${body.name}`,
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('User status updated.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'accounts'] });
+      void invalidate(['server', scopeId, 'settings', 'accounts']);
     },
     onError: (err) =>
       setFeedback({

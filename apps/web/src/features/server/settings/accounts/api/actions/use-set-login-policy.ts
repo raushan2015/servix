@@ -3,16 +3,21 @@
 import type { LoginPolicy } from '@servix/types';
 import type { loginPolicySchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateAccounts } from '../invalidate';
 
 /** Password and login policy. */
 export function useSetLoginPolicy() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof loginPolicySchema>) => withStepUp(() => api<LoginPolicy>('/server/accounts/policy', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateAccounts(qc),
-  });
+  return useScopedMutation<z.input<typeof loginPolicySchema>, LoginPolicy>(
+    (serverId, input) =>
+      serverAwareApi<LoginPolicy>(serverId, '/server/accounts/policy', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'login-policy',
+        remoteActionLabel: 'Update login policy',
+      }),
+    (qc, serverId) => invalidateAccounts(qc, serverId),
+  );
 }

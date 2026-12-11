@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Take a device out of a tunnel: it is cut off at once. */
 export function useRemoveWireguardPeer() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { tunnel: string; publicKey: string; name?: string }) => api<unknown>('/server/network/wireguard/peer/remove', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ tunnel: string; publicKey: string; name?: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/wireguard/peer/remove', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: `${input.tunnel}:${input.name ?? input.publicKey}`,
+        remoteActionLabel: `Remove WireGuard peer ${input.name ?? input.publicKey} from ${input.tunnel}`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

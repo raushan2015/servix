@@ -1,7 +1,6 @@
 'use client';
 
 import type { HostProcess, ProcessSignal, ProcessSignalResult } from '@servix/types';
-import { useQueryClient } from '@tanstack/react-query';
 import { Cpu } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
@@ -9,6 +8,7 @@ import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { useMe } from '@/features/profile/api/queries';
 import { useServerHistory, useServerOverview } from '@/features/server/api/queries';
 import { ServerTerminal } from '@/features/server/components/server-terminal';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '@/features/server/settings/components/feedback-bar';
 import { SettingsHeader } from '@/features/server/settings/components/settings-header';
 import { SettingsShell } from '@/features/server/settings/components/settings-shell';
@@ -39,8 +39,9 @@ const SIGNAL_LABEL: Partial<Record<ProcessSignal, string>> = { get TERM() { retu
 export function ProcessesView() {
   const router = useRouter();
   const params = useSearchParams();
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('system:config');
   const list = useProcesses(true);
   const overview = useServerOverview();
   const history = useServerHistory('1h');
@@ -98,10 +99,11 @@ export function ProcessesView() {
           subtitle={t('Monitor and manage running processes on your {v1} server. View system resource usage, search processes, and manage them safely.', { v1: overview.data?.system.osName.split(' ')[0] ?? 'Linux' })}
           updatedAt={list.dataUpdatedAt || undefined}
           refreshing={list.isFetching}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'processes'] })}
+          onRefresh={() => void invalidate([['server', 'processes']])}
         />
       }
     >
+      <div key={activeId}>
       <ProcessStats o={overview.data} h={history.data} counts={list.data?.counts} />
       <div className="mt-[0.6rem]">
         <ProcessFiltersBar
@@ -115,7 +117,7 @@ export function ProcessesView() {
             setF(next);
             setPage(1);
           }}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'processes'] })}
+          onRefresh={() => void invalidate([['server', 'processes']])}
           onTerminate={() => sendSignal([...checked], 'TERM', `${checked.size} process${checked.size === 1 ? '' : 'es'}`)}
         />
       </div>
@@ -191,6 +193,7 @@ export function ProcessesView() {
           onClose={() => setDialog(null)}
         />
       )}
+      </div>
     </SettingsShell>
   );
 }

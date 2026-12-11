@@ -2,16 +2,21 @@
 
 import type { dnsSettingsSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** System-wide DNS servers, search domains and resolver options. */
 export function useSetDns() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof dnsSettingsSchema>) => withStepUp(() => api<{ ok: true }>('/server/network/dns', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<z.input<typeof dnsSettingsSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/network/dns', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'dns',
+        remoteActionLabel: 'Update DNS settings',
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

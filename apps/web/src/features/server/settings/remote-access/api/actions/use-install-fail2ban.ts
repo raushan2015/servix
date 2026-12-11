@@ -1,16 +1,21 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateRemoteAccess } from '../invalidate';
 
 /** Install Fail2ban (background task). */
 export function useInstallFail2ban() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => withStepUp(() => api<HostTask>('/server/remote-access/fail2ban/install', { method: 'POST', body: '{}' })),
-    onSuccess: () => invalidateRemoteAccess(qc),
-  });
+  return useScopedMutation<void, HostTask>(
+    (serverId) =>
+      serverAwareApi<HostTask>(serverId, '/server/remote-access/fail2ban/install', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'fail2ban',
+        remoteActionLabel: 'Install Fail2ban',
+      }),
+    (qc, serverId) => invalidateRemoteAccess(qc, serverId),
+  );
 }

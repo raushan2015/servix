@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Whether a saved Wi-Fi network is joined by itself when in range. */
 export function useSetWifiAutoconnect() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { uuid: string; ssid: string; autoconnect: boolean }) => api<unknown>('/server/network/wifi/autoconnect', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ uuid: string; ssid: string; autoconnect: boolean }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/network/wifi/autoconnect', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.ssid,
+        remoteActionLabel: `${input.autoconnect ? 'Enable' : 'Disable'} Wi-Fi autoconnect for ${input.ssid}`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

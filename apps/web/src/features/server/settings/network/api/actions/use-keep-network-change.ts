@@ -3,7 +3,9 @@
 import type { NetPending } from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { api, ApiError } from '@/lib/api';
+import { ApiError } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { invalidateNetwork } from '../invalidate';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -15,23 +17,25 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export function useKeepNetworkChange() {
   const qc = useQueryClient();
+  const { activeId } = useActiveServer();
   return useCallback(
     async (p: NetPending): Promise<'kept' | 'reverted'> => {
+      const targetId = activeId;
       const deadline = Date.parse(p.revertAt) - 10_000;
       await sleep(4000);
       while (Date.now() < deadline) {
         try {
-          await api('/server/network/confirm', { method: 'POST', body: JSON.stringify({ id: p.id }) });
-          invalidateNetwork(qc);
+          await serverAwareApi(targetId, '/server/network/confirm', { method: 'POST', body: JSON.stringify({ id: p.id }) });
+          void invalidateNetwork(qc, targetId);
           return 'kept';
         } catch (e) {
           if (e instanceof ApiError && (e.status === 410 || e.status === 404)) break;
           await sleep(3000);
         }
       }
-      invalidateNetwork(qc);
+      void invalidateNetwork(qc, targetId);
       return 'reverted';
     },
-    [qc],
+    [activeId, qc],
   );
 }

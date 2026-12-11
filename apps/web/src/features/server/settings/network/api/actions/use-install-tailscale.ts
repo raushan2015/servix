@@ -1,16 +1,21 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Install Tailscale (background task). */
 export function useInstallTailscale() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: Record<string, never>) => withStepUp(() => api<HostTask>('/server/network/tailscale/install', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<Record<string, never>, HostTask>(
+    (serverId, input) =>
+      serverAwareApi<HostTask>(serverId, '/server/network/tailscale/install', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'tailscale',
+        remoteActionLabel: 'Install Tailscale',
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

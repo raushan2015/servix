@@ -1,5 +1,5 @@
 import type { HostProcess, ProcessList, ProcessSignal } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { Button } from '@/components/button';
@@ -9,10 +9,9 @@ import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { bytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   FilterPills,
@@ -30,7 +29,8 @@ export function ProcessesSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('accounts:manage');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('cpu');
   const [selected, setSelected] = useState<HostProcess | null>(null);
@@ -38,19 +38,21 @@ export function ProcessesSection({
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const procQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'processes'],
-    queryFn: () => serverApi<ProcessList>(serverId, '/server/processes'),
+    queryKey: ['server', scopeId, 'settings', 'processes'],
+    queryFn: () => api<ProcessList>('/server/processes'),
+    enabled: Boolean(serverId && canRead),
     refetchInterval: 10_000,
   });
 
   const signalMutation = useMutation({
     mutationFn: (body: { pids: number[]; signal: ProcessSignal }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/processes/signal', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
+      api('/server/processes/signal', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: `PID ${body.pids.join(',')}`,
+        remoteActionLabel: `Send SIG${body.signal} to PID ${body.pids.join(',')}`,
+      }),
     onSuccess: (_res, vars) => {
       setConfirmKill(null);
       setSelected(null);
@@ -61,7 +63,7 @@ export function ProcessesSection({
           pid: vars.pids[0] ?? 0,
         }),
       });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'processes'] });
+      void invalidate(['server', scopeId, 'settings', 'processes']);
     },
     onError: (err) => {
       setConfirmKill(null);

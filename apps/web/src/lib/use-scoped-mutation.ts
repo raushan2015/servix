@@ -1,6 +1,11 @@
 'use client';
 
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type UseMutationOptions,
+} from '@tanstack/react-query';
 import { useRef } from 'react';
 import { useActiveServer } from '@/features/connect/active-server-context';
 
@@ -12,6 +17,7 @@ import { useActiveServer } from '@/features/connect/active-server-context';
 export function useScopedMutation<TInput, TData = unknown>(
   run: (serverId: string, input: TInput) => Promise<TData>,
   invalidate: (qc: QueryClient, serverId: string, data: TData, input: TInput) => Promise<unknown> | unknown,
+  options?: Omit<UseMutationOptions<TData, Error, TInput>, 'mutationFn'>,
 ) {
   const qc = useQueryClient();
   const { activeId } = useActiveServer();
@@ -19,6 +25,7 @@ export function useScopedMutation<TInput, TData = unknown>(
   activeIdRef.current = activeId;
 
   return useMutation({
+    ...options,
     mutationFn: async (input: TInput) => {
       const targetId = activeIdRef.current;
       const data = await run(targetId, input);

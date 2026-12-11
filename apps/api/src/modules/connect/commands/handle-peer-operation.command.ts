@@ -41,7 +41,7 @@ export class HandlePeerOperationCommand {
     const { permission, stepUp } = this.dispatcher.getHandlerSecurity(spec);
     const localPermission = (permission || spec.localPermission) as Permission;
 
-    if (spec.destructive) {
+    if (spec.destructive || spec.expectedDisconnect) {
       if (input.confirmation?.installationId !== ctx.identity.installationId) {
         throw problem(
           400,

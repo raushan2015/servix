@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { LayoutTemplate, FileText, Copy } from 'lucide-react';
 import { Dialog } from '@/components/form/dialog';
 import { Btn } from '../../components/btn';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { useServerApi } from '@/lib/use-server-api';
 import { useFeedback } from '../../use-feedback';
 import { t } from '@/lib/i18n';
 
@@ -63,6 +62,7 @@ EDITOR=nano
 /** Template gallery: pick a template, choose a real /etc target path, save it. */
 export function Templates({ onOpen }: { onOpen: (path: string) => void }) {
   const fb = useFeedback();
+  const { api: serverApi } = useServerApi();
   const [selected, setSelected] = useState<(typeof TEMPLATES)[number] | null>(null);
   const [target, setTarget] = useState('');
 
@@ -70,7 +70,13 @@ export function Templates({ onOpen }: { onOpen: (path: string) => void }) {
     if (!selected) return;
     const path = target.trim().startsWith('/etc/') ? target.trim() : `/etc/servix/${selected.file}`;
     try {
-      await withStepUp(() => api('/server/config-files', { method: 'POST', body: JSON.stringify({ path, content: selected.content }) }));
+      await serverApi('/server/config-files', {
+        method: 'POST',
+        body: JSON.stringify({ path, content: selected.content }),
+        requiresStepUp: true,
+        targetResource: path,
+        remoteActionLabel: `Create config file ${path}`,
+      });
       fb.setNotice(t('{path} created from template', { path }));
       setSelected(null);
       setTarget('');

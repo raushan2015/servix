@@ -1,18 +1,21 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateBackup } from '../invalidate';
 
 /** Run a backup job now (background task with a live log). */
 export function useRunBackupJob() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { id: string }) => withStepUp(() => api<HostTask>('/server/backup/jobs/run', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['server', 'backup'] });
-      void qc.invalidateQueries({ queryKey: ['activity'] });
-    },
-  });
+  return useScopedMutation<{ id: string }, HostTask>(
+    (serverId, input) =>
+      serverAwareApi<HostTask>(serverId, '/server/backup/jobs/run', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.id,
+        remoteActionLabel: `Run backup job ${input.id}`,
+      }),
+    (qc, serverId) => invalidateBackup(qc, serverId),
+  );
 }

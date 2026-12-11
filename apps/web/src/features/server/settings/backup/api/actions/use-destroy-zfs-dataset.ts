@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateZfs } from '../invalidate';
 
 /** Destroy a dataset with everything in it and its snapshots. */
 export function useDestroyZfsDataset() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { dataset: string }) => withStepUp(() => api<unknown>('/server/backup/zfs/dataset/destroy', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateZfs(qc),
-  });
+  return useScopedMutation<{ dataset: string }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/backup/zfs/dataset/destroy', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.dataset,
+        remoteActionLabel: `Destroy ZFS dataset ${input.dataset}`,
+      }),
+    (qc, serverId) => invalidateZfs(qc, serverId),
+  );
 }

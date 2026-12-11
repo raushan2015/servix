@@ -1,16 +1,21 @@
 'use client';
 
 import type { BtrfsProfile } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateBtrfs } from '../invalidate';
 
 /** Build a new Btrfs volume from free drives (they are erased) and mount it. */
 export function useCreateBtrfsVolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { label: string; profile: BtrfsProfile; devices: string[]; mountPoint?: string }) => withStepUp(() => api<{ uuid: string; mountPoint: string }>('/server/backup/btrfs/create', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateBtrfs(qc),
-  });
+  return useScopedMutation<{ label: string; profile: BtrfsProfile; devices: string[]; mountPoint?: string }, { uuid: string; mountPoint: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ uuid: string; mountPoint: string }>(serverId, '/server/backup/btrfs/create', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.label,
+        remoteActionLabel: `Create Btrfs volume ${input.label}`,
+      }),
+    (qc, serverId) => invalidateBtrfs(qc, serverId),
+  );
 }

@@ -2,15 +2,20 @@
 
 import type { interfaceNameSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Take an interface down and up again. */
 export function useRestartInterface() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof interfaceNameSchema>) => api<{ ok: true }>('/server/network/restart', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<z.input<typeof interfaceNameSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/network/restart', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `Restart interface ${input.name} (may temporarily disrupt remote connection)`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

@@ -10,8 +10,8 @@ import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { Switch } from '@/components/switch';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   FilterPills,
@@ -41,6 +41,8 @@ export function MonitoringSection({
   canManage: boolean;
 }) {
   const qc = useQueryClient();
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AlertRule | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -52,15 +54,18 @@ export function MonitoringSection({
   const [active, setActive] = useState(true);
 
   const monQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'monitoring'],
-    queryFn: () => serverApi<MonitoringOverviewData>(serverId, '/server/monitoring'),
+    queryKey: ['server', scopeId, 'settings', 'monitoring'],
+    queryFn: () => api<MonitoringOverviewData>('/server/monitoring'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const testChannel = useMutation({
     mutationFn: (id: string) =>
-      serverApi(serverId, '/server/monitoring/channels/test', {
+      api('/server/monitoring/channels/test', {
         method: 'POST',
         body: JSON.stringify({ id }),
+        targetResource: id,
+        remoteActionLabel: 'Send test alert notification',
       }),
     onSuccess: () => setFeedback({ tone: 'ok', text: t('Test alert notification sent.') }),
     onError: (err) =>
@@ -72,9 +77,11 @@ export function MonitoringSection({
 
   const saveRule = useMutation({
     mutationFn: (rule: AlertRule) =>
-      serverApi(serverId, '/server/monitoring/rules', {
+      api('/server/monitoring/rules', {
         method: 'POST',
         body: JSON.stringify({ rule }),
+        targetResource: rule.ruleName,
+        remoteActionLabel: `Save alert rule ${rule.ruleName}`,
       }),
     onSuccess: async () => {
       setAddOpen(false);
@@ -82,7 +89,7 @@ export function MonitoringSection({
       setThreshold('85%');
       setDuration('5m');
       setFeedback({ tone: 'ok', text: t('Alert rule saved.') });
-      await qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'monitoring'] });
+      await qc.invalidateQueries({ queryKey: ['server', scopeId, 'settings', 'monitoring'] });
       await monQuery.refetch();
     },
     onError: (err) =>
@@ -94,9 +101,12 @@ export function MonitoringSection({
 
   const deleteRule = useMutation({
     mutationFn: (id: string) =>
-      serverApi(serverId, '/server/monitoring/rules/delete', {
+      api('/server/monitoring/rules/delete', {
         method: 'POST',
         body: JSON.stringify({ id }),
+        requiresStepUp: true,
+        targetResource: id,
+        remoteActionLabel: 'Delete alert rule',
       }),
     onSuccess: async (_res, _id) => {
       const deletedName = pendingDelete?.ruleName;
@@ -107,7 +117,7 @@ export function MonitoringSection({
           ? t('Alert rule "{name}" deleted.', { name: deletedName })
           : t('Alert rule deleted.'),
       });
-      await qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'monitoring'] });
+      await qc.invalidateQueries({ queryKey: ['server', scopeId, 'settings', 'monitoring'] });
       await monQuery.refetch();
     },
     onError: (err) => {

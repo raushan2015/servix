@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 
 export default function SmbScreen() {
   return (
-    <RemoteScreenGate feature={t('SMB Shares')}>
+    <RemoteScreenGate feature={t('SMB Shares')} requiredScope="smb:read" requiresRemoteAdmin>
       <SmbView />
     </RemoteScreenGate>
   );

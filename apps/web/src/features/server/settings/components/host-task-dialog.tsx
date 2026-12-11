@@ -4,6 +4,7 @@ import type { HostTask } from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { Dialog } from '@/components/form/dialog';
+import { invalidateServerQueries, useServerApi } from '@/lib/use-server-api';
 import { useHostTask } from '../packages/api/queries';
 import { Btn } from './btn';
 import { StatusDot } from './status-dot';
@@ -57,6 +58,8 @@ export function deriveHostTaskProgress(task: HostTask | undefined, totalItems = 
 /** Live log of a background host task (package install…); `onDone` runs once when it finishes. */
 export function HostTaskDialog({ title, taskId, totalItems = 1, onDone, onClose }: { title: string; taskId: string; totalItems?: number; onDone?: (t: HostTask) => void; onClose: () => void }) {
   const qc = useQueryClient();
+  const { activeId } = useServerApi();
+  const boundServerRef = useRef(activeId);
   const task = useHostTask(taskId);
   const t = task.data;
   const logRef = useRef<HTMLPreElement>(null);
@@ -66,8 +69,7 @@ export function HostTaskDialog({ title, taskId, totalItems = 1, onDone, onClose 
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
     if (t && t.state !== 'running' && !reported.current) {
       reported.current = true;
-      void qc.invalidateQueries({ queryKey: ['server'] });
-      void qc.invalidateQueries({ queryKey: ['activity'] });
+      void invalidateServerQueries(qc, boundServerRef.current, [['server'], ['activity']]);
       onDone?.(t);
     }
   }, [t, onDone, qc]);

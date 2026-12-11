@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { History, RotateCcw } from 'lucide-react';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { useServerApi } from '@/lib/use-server-api';
 import { t } from '@/lib/i18n';
 
 type Backup = { path: string; at: string; sizeBytes: number };
@@ -13,12 +12,13 @@ type Backup = { path: string; at: string; sizeBytes: number };
  * saved from this page, the previous version landed here. Restore is real.
  */
 export function HistoryTab({ onOpen }: { onOpen: (path: string) => void }) {
+  const { activeId, api: serverApi } = useServerApi();
   const [backups, setBackups] = useState<Backup[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const load = () => {
-    void api<Backup[]>('/server/config-files/backups')
+    void serverApi<Backup[]>('/server/config-files/backups')
       .then(setBackups)
       .catch((e: Error) => {
         setBackups([]);
@@ -26,13 +26,19 @@ export function HistoryTab({ onOpen }: { onOpen: (path: string) => void }) {
       });
   };
 
-  useEffect(load, []);
+  useEffect(load, [activeId]);
 
   const restore = async (path: string) => {
     setBusy(path);
     setError('');
     try {
-      await withStepUp(() => api('/server/config-files/restore', { method: 'POST', body: JSON.stringify({ path }) }));
+      await serverApi('/server/config-files/restore', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+        requiresStepUp: true,
+        targetResource: path,
+        remoteActionLabel: `Restore config backup ${path}`,
+      });
       onOpen(path);
     } catch (e) {
       if ((e as Error).message !== 'Cancelled') setError((e as Error).message || t('Restore failed'));

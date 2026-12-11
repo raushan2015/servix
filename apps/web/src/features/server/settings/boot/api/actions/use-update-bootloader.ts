@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateBoot } from '../invalidate';
 
 /** Regenerate the boot menu (update-grub). */
 export function useUpdateBootloader() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => withStepUp(() => api<{ output: string }>('/server/boot/bootloader/update', { method: 'POST', body: '{}' })),
-    onSuccess: () => invalidateBoot(qc),
-  });
+  return useScopedMutation<void, { output: string }>(
+    (serverId) =>
+      serverAwareApi<{ output: string }>(serverId, '/server/boot/bootloader/update', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'bootloader',
+        remoteActionLabel: 'Regenerate boot menu',
+      }),
+    (qc, serverId) => invalidateBoot(qc, serverId),
+  );
 }

@@ -2,8 +2,15 @@
 
 import type { TimeSettings } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { useServerApi } from '@/lib/use-server-api';
 
-export const useTimeSettings = () => useQuery({ queryKey: qk.time.settings, queryFn: () => api<TimeSettings>('/server/time'), refetchInterval: 30_000 });
-export const useTimeZones = () => useQuery({ queryKey: qk.time.zones, queryFn: () => api<string[]>('/server/time/zones'), staleTime: 3_600_000 });
+export const useTimeSettings = () => {
+  const { activeId, api, key } = useServerApi();
+  return useQuery({ queryKey: key(qk.time.settings), queryFn: () => api<TimeSettings>('/server/time'), refetchInterval: 30_000, enabled: !!activeId });
+};
+
+export const useTimeZones = () => {
+  const { activeId, api, key } = useServerApi();
+  return useQuery({ queryKey: key(qk.time.zones), queryFn: () => api<string[]>('/server/time/zones'), staleTime: 3_600_000, enabled: !!activeId });
+};

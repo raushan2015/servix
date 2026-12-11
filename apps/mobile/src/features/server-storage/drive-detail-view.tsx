@@ -36,6 +36,7 @@ import { Sheet } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { TextField } from '@/components/text-field';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { bytes } from '@/lib/format';
 import { t, tk } from '@/lib/i18n';
@@ -77,10 +78,12 @@ export interface DriveDetailViewProps {
 }
 
 export function DriveDetailView({ serverId: propServerId, driveName }: DriveDetailViewProps) {
-  const { serverId: ctxServerId } = useCurrentServer();
+  const { serverId: ctxServerId, isRemotePeer, activePeer, hasScope } = useCurrentServer();
   const serverId = propServerId ?? ctxServerId;
   const meQuery = useMe(serverId);
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canManage = isRemotePeer
+    ? Boolean(activePeer?.supportsRemoteAdmin) && hasScope('storage:manage')
+    : !meQuery.data || hasPermission(meQuery.data, 'server:manage');
 
   const driveQuery = useDriveDetail(serverId, driveName);
   const formatMutation = useFormatStorage(serverId);
@@ -199,6 +202,7 @@ export function DriveDetailView({ serverId: propServerId, driveName }: DriveDeta
           />
         }
       >
+        <RemotePeerBanner />
         {actionFeedback ? (
           <View
             style={[

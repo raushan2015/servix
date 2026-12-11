@@ -114,7 +114,8 @@ export async function serverAwareApi<T>(
 
   const targetResource = init?.targetResource ?? localPath.split('?')[0];
 
-  if (spec.destructive && !init?.skipRemoteConfirm) {
+  const requiresConfirmation = spec.destructive || spec.expectedDisconnect;
+  if (requiresConfirmation && !init?.skipRemoteConfirm) {
     if (!target) {
       return Promise.reject(new Error('Remote server identity could not be verified before destructive action'));
     }
@@ -140,7 +141,7 @@ export async function serverAwareApi<T>(
     ...(Object.keys(query).length > 0 ? { query } : {}),
     ...(parsedBody ? { body: parsedBody } : {}),
     ...(targetResource ? { targetResource } : {}),
-    ...(spec.destructive && target
+    ...(requiresConfirmation && target
       ? {
           confirmation: {
             installationId: target.installationId,

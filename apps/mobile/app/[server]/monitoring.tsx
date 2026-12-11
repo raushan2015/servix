@@ -7,7 +7,7 @@ export default function MonitoringRedirectScreen() {
   const { server } = useLocalSearchParams<{ server: string }>();
   if (!server) return <Redirect href="/" />;
   return (
-    <RemoteScreenGate feature={t('Monitoring')}>
+    <RemoteScreenGate feature={t('Monitoring')} requiredScope="system:config" requiresRemoteAdmin>
       <Redirect href={`/${server}/settings/monitoring`} />
     </RemoteScreenGate>
   );

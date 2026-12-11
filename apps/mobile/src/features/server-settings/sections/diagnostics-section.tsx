@@ -1,5 +1,5 @@
 import type { DiagnosticsOverview, HostDisk } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -7,9 +7,9 @@ import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
 import { useServerOverview } from '@/features/server/api/queries';
-import { serverApi } from '@/lib/api';
 import { bytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -39,21 +39,27 @@ export function DiagnosticsSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const overviewQuery = useServerOverview(serverId);
   const diagQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'diagnostics'],
-    queryFn: () => serverApi<DiagnosticsOverview>(serverId, '/server/diagnostics'),
+    queryKey: ['server', scopeId, 'settings', 'diagnostics'],
+    queryFn: () => api<DiagnosticsOverview>('/server/diagnostics'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const runAll = useMutation({
     mutationFn: () =>
-      serverApi(serverId, '/server/diagnostics/run-all', { method: 'POST', body: '{}' }),
+      api('/server/diagnostics/run-all', {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Run system diagnostics check',
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Full diagnostic check completed.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'diagnostics'] });
+      void invalidate(['server', scopeId, 'settings', 'diagnostics']);
     },
     onError: (err) =>
       setFeedback({

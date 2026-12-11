@@ -33,6 +33,8 @@ import { Sheet } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { TextField } from '@/components/text-field';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
+import { GaugeRingSvg } from '@/features/server/components/gauge-ring-svg';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { bytes, ramGb } from '@/lib/format';
 import { t, tk } from '@/lib/i18n';
@@ -81,12 +83,15 @@ export interface StorageViewProps {
 
 export function StorageView({ serverId: propServerId, onOpenDrive }: StorageViewProps = {}) {
   const router = useRouter();
-  const { server, serverId: ctxServerId } = useCurrentServer();
+  const { server, serverId: ctxServerId, isRemotePeer, activePeer, hasScope } = useCurrentServer();
   const serverId = propServerId ?? ctxServerId;
 
   const meQuery = useMe(serverId);
   const allowed = !meQuery.data || hasAreaAccess(meQuery.data, 'storage');
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const localManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canManage = isRemotePeer
+    ? Boolean(activePeer?.supportsRemoteAdmin) && hasScope('storage:manage')
+    : localManage;
 
   const overviewQuery = useStorageOverview(serverId);
   const netDrivesQuery = useNetworkDrives(serverId);
@@ -245,7 +250,7 @@ export function StorageView({ serverId: propServerId, onOpenDrive }: StorageView
       <AppHeader
         activeNav="storage"
         title={t('Disk Configuration')}
-        subtitle={server.name}
+        subtitle={activePeer?.displayName ?? server.name}
         badge={
           <View style={styles.headerBadge}>
             <HardDrive size={16} color={colors.brand2} />
@@ -318,6 +323,7 @@ export function StorageView({ serverId: propServerId, onOpenDrive }: StorageView
           />
         }
       >
+        <RemotePeerBanner />
         {actionFeedback ? (
           <View
             style={[

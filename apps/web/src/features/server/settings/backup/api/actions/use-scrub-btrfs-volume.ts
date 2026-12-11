@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateBtrfs } from '../invalidate';
 
 /** Start (or stop) a scrub of a volume. */
 export function useScrubBtrfsVolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { uuid: string; name: string; stop?: boolean }) => api<unknown>('/server/backup/btrfs/scrub', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateBtrfs(qc),
-  });
+  return useScopedMutation<{ uuid: string; name: string; stop?: boolean }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/backup/btrfs/scrub', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `${input.stop ? 'Stop' : 'Start'} scrub on Btrfs volume ${input.name}`,
+      }),
+    (qc, serverId) => invalidateBtrfs(qc, serverId),
+  );
 }

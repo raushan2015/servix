@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateBtrfs } from '../invalidate';
 
 /** Take a snapshot of a subvolume, or of the top level of the volume. */
 export function useSnapshotBtrfsSubvolume() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { uuid: string; name: string; source?: string; path?: string; readOnly?: boolean }) => api<{ path: string }>('/server/backup/btrfs/subvolume/snapshot', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateBtrfs(qc),
-  });
+  return useScopedMutation<{ uuid: string; name: string; source?: string; path?: string; readOnly?: boolean }, { path: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ path: string }>(serverId, '/server/backup/btrfs/subvolume/snapshot', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.source ?? input.name,
+        remoteActionLabel: `Snapshot Btrfs ${input.source ?? input.name}`,
+      }),
+    (qc, serverId) => invalidateBtrfs(qc, serverId),
+  );
 }

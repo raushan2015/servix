@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateNetwork } from '../invalidate';
 
 /** Join a Wi-Fi network (saved for the next start of the server). */
 export function useConnectWifi() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { name: string; ssid: string; password?: string; hidden?: boolean }) => withStepUp(() => api<{ ok: true; ssid: string }>('/server/network/wifi/connect', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateNetwork(qc),
-  });
+  return useScopedMutation<{ name: string; ssid: string; password?: string; hidden?: boolean }, { ok: true; ssid: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true; ssid: string }>(serverId, '/server/network/wifi/connect', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.ssid,
+        remoteActionLabel: `Connect ${input.name} to Wi-Fi ${input.ssid} (may disrupt remote connection)`,
+      }),
+    (qc, serverId) => invalidateNetwork(qc, serverId),
+  );
 }

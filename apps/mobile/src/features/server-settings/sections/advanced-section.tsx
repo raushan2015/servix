@@ -6,10 +6,9 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { bytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   FilterPills,
@@ -26,28 +25,31 @@ export function AdvancedSection({
   canManage: boolean;
 }) {
   const qc = useQueryClient();
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const advQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'advanced'],
-    queryFn: () => serverApi<AdvancedOverview>(serverId, '/server/settings/advanced'),
+    queryKey: ['server', scopeId, 'settings', 'advanced'],
+    queryFn: () => api<AdvancedOverview>('/server/settings/advanced'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const dropCache = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi<{ ok: true; freedBytes: number }>(
-          serverId,
-          '/server/settings/advanced/cache/clear',
-          { method: 'POST', body: '{}' },
-        ),
-      ),
+      api<{ ok: true; freedBytes: number }>('/server/settings/advanced/cache/clear', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'page-cache',
+        remoteActionLabel: 'Drop Linux page cache',
+      }),
     onSuccess: (res) => {
       setFeedback({
         tone: 'ok',
         text: t('Dropped page cache (freed {size}).', { size: bytes(res.freedBytes ?? 0) }),
       });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'advanced'] });
+      void qc.invalidateQueries({ queryKey: ['server', scopeId, 'settings', 'advanced'] });
     },
     onError: (err) =>
       setFeedback({
@@ -58,20 +60,21 @@ export function AdvancedSection({
 
   const setThp = useMutation({
     mutationFn: (mode: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/settings/advanced/thp', {
-          method: 'POST',
-          body: JSON.stringify({ mode }),
-        }),
-      ),
+      api('/server/settings/advanced/thp', {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+        requiresStepUp: true,
+        targetResource: mode,
+        remoteActionLabel: `Set Transparent Huge Pages to ${mode}`,
+      }),
     onSuccess: async (_res, mode) => {
       qc.setQueryData<AdvancedOverview | undefined>(
-        ['server', serverId, 'settings', 'advanced'],
+        ['server', scopeId, 'settings', 'advanced'],
         (prev) => (prev && prev.thp ? { ...prev, thp: { ...prev.thp, value: mode } } : prev),
       );
       setFeedback({ tone: 'ok', text: t('Transparent Huge Pages set to {mode}.', { mode }) });
-      await qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'advanced'] });
-      await qc.refetchQueries({ queryKey: ['server', serverId, 'settings', 'advanced'], type: 'active' });
+      await qc.invalidateQueries({ queryKey: ['server', scopeId, 'settings', 'advanced'] });
+      await qc.refetchQueries({ queryKey: ['server', scopeId, 'settings', 'advanced'], type: 'active' });
     },
     onError: (err) =>
       setFeedback({

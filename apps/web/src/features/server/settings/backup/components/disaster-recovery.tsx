@@ -1,22 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Cloud, FileText, RefreshCcw, TriangleAlert } from 'lucide-react';
 import type { BackupOverviewData } from '@servix/types';
 import { Panel } from '@/features/server/settings/components/panel';
 import { Btn } from '@/features/server/settings/components/btn';
 import { Dialog } from '@/components/form/dialog';
 import { Toggle } from '@/components/form/toggle';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries, useServerApi } from '@/lib/use-server-api';
 import { useFeedback } from '../../use-feedback';
 import { t as tr } from '@/lib/i18n';
 
 /** Disaster Recovery — off-site target, replication and the recovery plan, persisted on the host. */
 export function DisasterRecovery({ config }: { config: BackupOverviewData['disasterRecovery'] }) {
   const fb = useFeedback();
-  const qc = useQueryClient();
+  const { can } = useServerApi();
+  const canManage = can('storage:manage');
   const [open, setOpen] = useState(false);
   const [offsite, setOffsite] = useState(config.offsiteEnabled);
   const [target, setTarget] = useState(config.offsiteTarget);
@@ -31,29 +32,47 @@ export function DisasterRecovery({ config }: { config: BackupOverviewData['disas
     setOpen(true);
   };
 
-  const test = useMutation({
-    mutationFn: (t: string) => withStepUp(() => api<{ ok: boolean; message: string }>('/server/backup/dr/test', { method: 'POST', body: JSON.stringify({ target: t }) })),
-    onSuccess: (r) => (r.ok ? fb.setNotice(r.message) : fb.setError(r.message)),
-    onError: (e: Error) => fb.setError(e.message || tr('Could not test the target')),
-  });
-
-  const save = useMutation({
-    mutationFn: (v: { offsiteEnabled: boolean; offsiteTarget: string; replicationEnabled: boolean; plan: string }) =>
-      withStepUp(() => api('/server/backup/dr', { method: 'POST', body: JSON.stringify(v) })),
-    onSuccess: () => {
-      fb.setNotice(tr('Disaster recovery plan saved'));
-      setOpen(false);
-      void qc.invalidateQueries({ queryKey: ['server', 'backup'] });
+  const test = useScopedMutation<string, { ok: boolean; message: string }>(
+    (serverId, targetPath) =>
+      serverAwareApi<{ ok: boolean; message: string }>(serverId, '/server/backup/dr/test', {
+        method: 'POST',
+        body: JSON.stringify({ target: targetPath }),
+        requiresStepUp: true,
+        targetResource: targetPath,
+        remoteActionLabel: `Test disaster recovery target ${targetPath}`,
+      }),
+    () => undefined,
+    {
+      onSuccess: (r) => (r.ok ? fb.setNotice(r.message) : fb.setError(r.message)),
+      onError: (e: Error) => fb.setError(e.message || tr('Could not test the target')),
     },
-    onError: (e: Error) => fb.setError(e.message || tr('Could not save')),
-  });
+  );
+
+  const save = useScopedMutation<{ offsiteEnabled: boolean; offsiteTarget: string; replicationEnabled: boolean; plan: string }, unknown>(
+    (serverId, v) =>
+      serverAwareApi(serverId, '/server/backup/dr', {
+        method: 'POST',
+        body: JSON.stringify(v),
+        requiresStepUp: true,
+        targetResource: v.offsiteTarget || 'disaster-recovery',
+        remoteActionLabel: 'Save disaster recovery settings',
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [['server', 'backup']]),
+    {
+      onSuccess: () => {
+        fb.setNotice(tr('Disaster recovery plan saved'));
+        setOpen(false);
+      },
+      onError: (e: Error) => fb.setError(e.message || tr('Could not save')),
+    },
+  );
 
   return (
     <Panel
       icon={TriangleAlert}
       title={tr('Disaster Recovery')}
       subtitle={tr('Configure off-site backups and disaster recovery strategy.')}
-      actions={<Btn onClick={show}>{tr('Configure DR')}</Btn>}
+      actions={canManage ? <Btn onClick={show}>{tr('Configure DR')}</Btn> : undefined}
       bodyClassName="px-[0.9rem] pb-[0.9rem]"
       className="flex-1 h-full min-h-0"
     >

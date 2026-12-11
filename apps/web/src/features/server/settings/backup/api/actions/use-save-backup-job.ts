@@ -1,18 +1,21 @@
 'use client';
 
 import type { BackupJobDef } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateBackup } from '../invalidate';
 
 /** Create a backup job, or change the one with this id. */
 export function useSaveBackupJob() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: Pick<BackupJobDef, 'name' | 'sources' | 'destination' | 'schedule' | 'time' | 'weekday' | 'keep' | 'active'> & { id?: string }) => withStepUp(() => api<BackupJobDef>('/server/backup/jobs', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['server', 'backup'] });
-      void qc.invalidateQueries({ queryKey: ['activity'] });
-    },
-  });
+  return useScopedMutation<Pick<BackupJobDef, 'name' | 'sources' | 'destination' | 'schedule' | 'time' | 'weekday' | 'keep' | 'active'> & { id?: string }, BackupJobDef>(
+    (serverId, input) =>
+      serverAwareApi<BackupJobDef>(serverId, '/server/backup/jobs', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Save backup job ${input.name}`,
+      }),
+    (qc, serverId) => invalidateBackup(qc, serverId),
+  );
 }

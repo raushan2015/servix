@@ -3,16 +3,21 @@
 import type { SshConfig } from '@servix/types';
 import type { sshSettingsSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateRemoteAccess } from '../invalidate';
 
 /** Port, listen address and authentication settings. */
 export function useSetSshSettings() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof sshSettingsSchema>) => withStepUp(() => api<SshConfig | null>('/server/remote-access/settings', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateRemoteAccess(qc),
-  });
+  return useScopedMutation<z.input<typeof sshSettingsSchema>, SshConfig | null>(
+    (serverId, input) =>
+      serverAwareApi<SshConfig | null>(serverId, '/server/remote-access/settings', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: 'sshd',
+        remoteActionLabel: 'Update SSH settings',
+      }),
+    (qc, serverId) => invalidateRemoteAccess(qc, serverId),
+  );
 }

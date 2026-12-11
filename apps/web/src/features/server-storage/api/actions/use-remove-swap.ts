@@ -1,16 +1,21 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateStorage } from '../invalidate';
 
 /** Switch a swap area off for good; a swap file is deleted (background task). */
 export function useRemoveSwap() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { path: string }) => withStepUp(() => api<HostTask>('/server/storage/swap/remove', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateStorage(qc),
-  });
+  return useScopedMutation<{ path: string }, HostTask>(
+    (serverId, input) =>
+      serverAwareApi<HostTask>(serverId, '/server/storage/swap/remove', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.path,
+        remoteActionLabel: `Remove swap ${input.path}`,
+      }),
+    (qc, serverId) => invalidateStorage(qc, serverId),
+  );
 }

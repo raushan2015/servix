@@ -2,16 +2,21 @@
 
 import type { logCustomPathSchema } from '@servix/validation';
 import type { z } from 'zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateLogs } from '../invalidate';
 
 /** Stop watching a custom log file. */
 export function useRemoveLogFile() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof logCustomPathSchema>) => withStepUp(() => api<{ ok: true }>('/server/logs/custom/remove', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateLogs(qc),
-  });
+  return useScopedMutation<z.input<typeof logCustomPathSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/logs/custom/remove', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.path,
+        remoteActionLabel: `Remove custom log ${input.path}`,
+      }),
+    (qc, serverId) => invalidateLogs(qc, serverId),
+  );
 }

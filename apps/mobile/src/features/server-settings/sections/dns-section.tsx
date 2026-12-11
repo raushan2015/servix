@@ -1,5 +1,5 @@
 import type { DnsOverview, DnsTestResult } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -8,9 +8,8 @@ import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -25,7 +24,8 @@ export function DnsSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('network:read');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [lookupDomain, setLookupDomain] = useState('cloudflare.com');
   const [lookupResult, setLookupResult] = useState<DnsTestResult | null>(null);
@@ -34,15 +34,18 @@ export function DnsSection({
   const [hostName, setHostName] = useState('');
 
   const dnsQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'dns'],
-    queryFn: () => serverApi<DnsOverview>(serverId, '/server/dns'),
+    queryKey: ['server', scopeId, 'settings', 'dns'],
+    queryFn: () => api<DnsOverview>('/server/dns'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const testDns = useMutation({
     mutationFn: () =>
-      serverApi<DnsTestResult>(serverId, '/server/dns/test', {
+      api<DnsTestResult>('/server/dns/test', {
         method: 'POST',
         body: JSON.stringify({ name: lookupDomain.trim() }),
+        targetResource: lookupDomain.trim(),
+        remoteActionLabel: `Test DNS lookup for ${lookupDomain.trim()}`,
       }),
     onSuccess: (res) => setLookupResult(res),
     onError: (err) =>
@@ -54,10 +57,14 @@ export function DnsSection({
 
   const flushCache = useMutation({
     mutationFn: () =>
-      serverApi(serverId, '/server/dns/cache/clear', { method: 'POST', body: '{}' }),
+      api('/server/dns/cache/clear', {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Flush DNS cache',
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('DNS cache flushed.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'dns'] });
+      void invalidate(['server', scopeId, 'settings', 'dns']);
     },
     onError: (err) =>
       setFeedback({
@@ -68,18 +75,19 @@ export function DnsSection({
 
   const addHost = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/dns/hosts/add', {
-          method: 'POST',
-          body: JSON.stringify({ ip: hostIp.trim(), hostname: hostName.trim(), aliases: [] }),
-        }),
-      ),
+      api('/server/dns/hosts/add', {
+        method: 'POST',
+        body: JSON.stringify({ ip: hostIp.trim(), hostname: hostName.trim(), aliases: [] }),
+        requiresStepUp: true,
+        targetResource: `${hostIp.trim()} ${hostName.trim()}`,
+        remoteActionLabel: `Add /etc/hosts entry ${hostName.trim()}`,
+      }),
     onSuccess: () => {
       setAddHostOpen(false);
       setHostIp('');
       setHostName('');
       setFeedback({ tone: 'ok', text: t('Host entry added.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'dns'] });
+      void invalidate(['server', scopeId, 'settings', 'dns']);
     },
     onError: (err) =>
       setFeedback({

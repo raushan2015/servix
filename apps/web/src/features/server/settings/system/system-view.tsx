@@ -1,13 +1,13 @@
 'use client';
 
 import type { NtpServer } from '@servix/types';
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { useRebootServer } from '../boot/api/actions/use-reboot-server';
 import { useRemoveKernel } from '../boot/api/actions/use-remove-kernel';
 import { useSetDefaultKernel } from '../boot/api/actions/use-set-default-kernel';
@@ -61,15 +61,17 @@ type Busy = 'hostname' | 'domain' | 'prompt' | 'sync' | 'zone' | 'ntp' | 'server
 /** My Server › Settings › System (My-server-Settings-System.png). */
 export function SystemView() {
   const router = useRouter();
-  const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, api: serverApi, invalidate } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('system:config');
+  const canPower = localManage && can('system:power');
   const info = useSystemInfo();
   const time = useTimeSettings();
   const zones = useTimeZones();
   const locale = useLocaleSettings();
   const env = useEnvironment(canManage);
   const boot = useBootSummary();
-  const fetching = useIsFetching({ queryKey: ['server'] }) > 0;
+  const fetching = info.isFetching || time.isFetching || locale.isFetching || boot.isFetching;
   const fb = useFeedback();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState<Busy>(null);
@@ -106,11 +108,17 @@ export function SystemView() {
     if (a === 'hostname') return editHostname();
     if (a === 'logs') return router.push('/server/settings/logs');
     if (a === 'update') return setDialog({ kind: 'update' });
-    if (a === 'reboot') return setDialog({ kind: 'confirm', title: t('Reboot the server?'), body: t('Containers, VMs and this app stop until the server is back (usually a minute or two).'), confirm: t('Reboot'), run: () => reboot.mutateAsync({ mode: 'normal' }).then(() => fb.setNotice(t('The server is restarting. This page reconnects when it is back.'))) });
-    if (a === 'shutdown') return setDialog({ kind: 'confirm', title: t('Shut down the server?'), body: t('The server powers off. It stays off until someone turns it on (or wakes it on LAN) — this page cannot bring it back.'), confirm: t('Shut Down'), run: () => shutdown.mutateAsync().then(() => fb.setNotice(t('The server is shutting down.'))) });
+    if (a === 'reboot') {
+      if (!canPower) return fb.setError(t('Power management permission is required to reboot this server.'));
+      return setDialog({ kind: 'confirm', title: t('Reboot the server?'), body: t('Containers, VMs and this app stop until the server is back (usually a minute or two).'), confirm: t('Reboot'), run: () => reboot.mutateAsync({ mode: 'normal' }).then(() => fb.setNotice(t('The server is restarting. This page reconnects when it is back.'))) });
+    }
+    if (a === 'shutdown') {
+      if (!canPower) return fb.setError(t('Power management permission is required to shut down this server.'));
+      return setDialog({ kind: 'confirm', title: t('Shut down the server?'), body: t('The server powers off. It stays off until someone turns it on (or wakes it on LAN) — this page cannot bring it back.'), confirm: t('Shut Down'), run: () => shutdown.mutateAsync().then(() => fb.setNotice(t('The server is shutting down — this server will appear Offline until powered back on.'))) });
+    }
     void act(
       'report',
-      api<{ text: string; name: string }>('/server/system/report').then((r) => downloadText(r.name, r.text)),
+      serverApi<{ text: string; name: string }>('/server/system/report').then((r) => downloadText(r.name, r.text)),
       t('System report downloaded.'),
     );
   };
@@ -130,11 +138,12 @@ export function SystemView() {
     { path: '/etc/environment', label: '/etc/environment', hint: t('Environment variables') },
   ];
   const refreshAll = () => {
-    for (const k of ['system', 'time', 'boot']) void qc.invalidateQueries({ queryKey: ['server', k] });
+    void invalidate([['server', 'system'], ['server', 'time'], ['server', 'boot']]);
   };
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader icon={Settings} crumb={t('System')} title={t('System Settings')} subtitle={t("Manage your server's basic system configuration, operating system, time, locale and environment settings.")} updatedAt={info.dataUpdatedAt || undefined} refreshing={fetching} onRefresh={refreshAll} />
       {(fb.error || fb.notice || info.error) && (
         <div className="mt-[0.4rem]">

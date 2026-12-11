@@ -1,13 +1,13 @@
 import type { UpsOverviewData } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
 import { StatusPill } from '@/components/status-pill';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -22,19 +22,24 @@ export function UpsSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const upsQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'ups'],
-    queryFn: () => serverApi<UpsOverviewData>(serverId, '/server/ups'),
+    queryKey: ['server', scopeId, 'settings', 'ups'],
+    queryFn: () => api<UpsOverviewData>('/server/ups'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const discoverMutation = useMutation({
-    mutationFn: () => serverApi(serverId, '/server/ups/discover'),
+    mutationFn: () =>
+      api('/server/ups/discover', {
+        remoteActionLabel: 'Discover UPS hardware devices',
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('UPS device discovery completed.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'ups'] });
+      void invalidate(['server', scopeId, 'settings', 'ups']);
     },
     onError: (err) =>
       setFeedback({

@@ -1,16 +1,21 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateAccounts } from '../invalidate';
 
 /** Install sudo (background task). */
 export function useInstallSudo() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => withStepUp(() => api<HostTask>('/server/accounts/sudo/install', { method: 'POST', body: '{}' })),
-    onSuccess: () => invalidateAccounts(qc),
-  });
+  return useScopedMutation<void, HostTask>(
+    (serverId) =>
+      serverAwareApi<HostTask>(serverId, '/server/accounts/sudo/install', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: 'sudo',
+        remoteActionLabel: 'Install sudo',
+      }),
+    (qc, serverId) => invalidateAccounts(qc, serverId),
+  );
 }

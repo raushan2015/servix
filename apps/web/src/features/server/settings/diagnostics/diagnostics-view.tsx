@@ -2,6 +2,8 @@
 
 import { SettingsHeader } from '../components/settings-header';
 import { SettingsNav } from '../components/settings-nav';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
+import { useServerApi } from '@/lib/use-server-api';
 import { Stethoscope } from 'lucide-react';
 import { useDiagnosticsOverview } from './api/queries/use-diagnostics-overview';
 import { useState } from 'react';
@@ -25,13 +27,15 @@ const TOOL_FOR: Partial<Record<DiagnosticTab, string[]>> = {
 };
 
 export function DiagnosticsView() {
+  const { activeId } = useServerApi();
   const { data, dataUpdatedAt, isFetching, refetch } = useDiagnosticsOverview();
   const [tab, setTab] = useState<DiagnosticTab>('Overview');
   /** Which sections a tab shows; Overview shows everything. */
   const on = (...tabs: DiagnosticTab[]) => tab === 'Overview' || tabs.includes(tab);
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={Stethoscope}
         crumb={t('Diagnostics')}

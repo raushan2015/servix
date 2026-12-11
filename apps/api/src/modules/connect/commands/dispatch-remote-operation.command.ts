@@ -96,7 +96,7 @@ export class DispatchRemoteOperationCommand {
       );
     }
 
-    if (spec.destructive) {
+    if (spec.destructive || spec.expectedDisconnect) {
       if (input.confirmation?.installationId !== peer.peerInstallationId) {
         throw badRequest(
           'CONFIRMATION_REQUIRED',

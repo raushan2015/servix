@@ -1,13 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 export function useDeleteRule() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api('/server/monitoring/rules/delete', { method: 'POST', body: JSON.stringify({ id }) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.monitoring.overview }),
-  });
+  return useScopedMutation<string, unknown>(
+    (serverId, id) =>
+      serverAwareApi(serverId, '/server/monitoring/rules/delete', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+        requiresStepUp: true,
+        targetResource: id,
+        remoteActionLabel: `Delete alert rule ${id}`,
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [qk.monitoring.overview]),
+  );
 }

@@ -1,5 +1,5 @@
 import type { EnvironmentSettings, LocaleSettings, SystemInfo } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -9,10 +9,9 @@ import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { uptimeLong } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -27,7 +26,9 @@ export function SystemSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, activePeer, invalidate } = useMobileServerApi(serverId);
+  const canRead = can('system:config');
+  const canPower = canManage && can('system:power');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [hostnameSheet, setHostnameSheet] = useState(false);
   const [hostnameInput, setHostnameInput] = useState('');
@@ -35,16 +36,19 @@ export function SystemSection({
   const [confirmShutdown, setConfirmShutdown] = useState(false);
 
   const infoQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'system'],
-    queryFn: () => serverApi<SystemInfo>(serverId, '/server/system'),
+    queryKey: ['server', scopeId, 'settings', 'system'],
+    queryFn: () => api<SystemInfo>('/server/system'),
+    enabled: Boolean(serverId && canRead),
   });
   const localeQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'locale'],
-    queryFn: () => serverApi<LocaleSettings>(serverId, '/server/system/locale'),
+    queryKey: ['server', scopeId, 'settings', 'locale'],
+    queryFn: () => api<LocaleSettings>('/server/system/locale'),
+    enabled: Boolean(serverId && canRead),
   });
   const envQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'environment'],
-    queryFn: () => serverApi<EnvironmentSettings>(serverId, '/server/system/environment'),
+    queryKey: ['server', scopeId, 'settings', 'environment'],
+    queryFn: () => api<EnvironmentSettings>('/server/system/environment'),
+    enabled: Boolean(serverId && canRead),
   });
 
   const saveIdentity = useMutation({
@@ -52,26 +56,28 @@ export function SystemSection({
       const nextHost = hostnameInput.trim();
       const nextDomain = domainInput.trim();
       if (nextHost && nextHost !== infoQuery.data?.hostname) {
-        await withStepUp(serverId, () =>
-          serverApi(serverId, '/server/system/hostname', {
-            method: 'POST',
-            body: JSON.stringify({ hostname: nextHost }),
-          }),
-        );
+        await api('/server/system/hostname', {
+          method: 'POST',
+          body: JSON.stringify({ hostname: nextHost }),
+          requiresStepUp: true,
+          targetResource: nextHost,
+          remoteActionLabel: `Change hostname to ${nextHost}`,
+        });
       }
       if (nextDomain !== (infoQuery.data?.domain ?? '')) {
-        await withStepUp(serverId, () =>
-          serverApi(serverId, '/server/system/domain', {
-            method: 'POST',
-            body: JSON.stringify({ domain: nextDomain }),
-          }),
-        );
+        await api('/server/system/domain', {
+          method: 'POST',
+          body: JSON.stringify({ domain: nextDomain }),
+          requiresStepUp: true,
+          targetResource: nextDomain || '(clear)',
+          remoteActionLabel: `Change DNS domain to ${nextDomain || '(none)'}`,
+        });
       }
     },
     onSuccess: () => {
       setHostnameSheet(false);
       setFeedback({ tone: 'ok', text: t('System identity updated.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'system'] });
+      void invalidate(['server', scopeId, 'settings', 'system']);
     },
     onError: (err) => {
       setFeedback({
@@ -83,18 +89,26 @@ export function SystemSection({
 
   const shutdownMutation = useMutation({
     mutationFn: () =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/system/shutdown', { method: 'POST', body: '{}' }),
-      ),
+      api('/server/system/shutdown', {
+        method: 'POST',
+        body: '{}',
+        requiresStepUp: true,
+        targetResource: activePeer?.displayName ?? infoQuery.data?.hostname ?? 'server',
+        remoteActionLabel: 'Shut down server',
+      }),
     onSuccess: () => {
       setConfirmShutdown(false);
-      setFeedback({ tone: 'ok', text: t('Shutdown signal sent to server.') });
+      setFeedback({
+        tone: 'ok',
+        text: t('The server is shutting down and will remain offline until powered back on.'),
+      });
     },
     onError: (err) => {
       setConfirmShutdown(false);
+      const msg = err instanceof Error ? err.message : t('Shutdown failed.');
       setFeedback({
-        tone: 'error',
-        text: err instanceof Error ? err.message : t('Shutdown failed.'),
+        tone: /restarting|offline|disconnect|timed out/i.test(msg) ? 'ok' : 'error',
+        text: msg,
       });
     },
   });
@@ -196,7 +210,7 @@ export function SystemSection({
             )}
           </Card>
 
-          {canManage ? (
+          {canPower ? (
             <Card style={sectionStyles.cardPad}>
               <Text style={sectionStyles.sectionTitle}>{t('Power')}</Text>
               <View style={sectionStyles.rowActions}>

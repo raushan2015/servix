@@ -1,18 +1,21 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 import { ADVANCED_KEY } from '../queries';
 
 /** Stop persisting one kernel parameter. */
 export function useForgetKernelParam() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { key: string }) => withStepUp(() => api<{ ok: true }>('/server/settings/advanced/params/remove', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ADVANCED_KEY });
-      void qc.invalidateQueries({ queryKey: ['activity'] });
-    },
-  });
+  return useScopedMutation<{ key: string }, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/settings/advanced/params/remove', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.key,
+        remoteActionLabel: `Forget sysctl parameter ${input.key}`,
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [ADVANCED_KEY, ['activity']]),
+  );
 }

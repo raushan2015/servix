@@ -4,8 +4,9 @@ import type { ConfigFile } from '@servix/types';
 import { FileCode } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { FeedbackBar } from '../components/feedback-bar';
 import { useBackupConfigFile } from '../config-files/api/actions/use-backup-config-file';
 import { useDeleteConfigFile } from '../config-files/api/actions/use-delete-config-file';
@@ -71,7 +72,9 @@ const OLD_RECENT_KEY = 'techshan.config-files.recent';
 
 /** My Server › Settings › Configuration Files (My-server-Settings-Configuration-Files.png): the server's real /etc. */
 export function ConfigurationFilesView() {
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, can, api: serverApi } = useServerApi();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('system:config');
   const fb = useFeedback();
   const [activeTab, setActiveTab] = useState<Tab>('Configuration Files');
   const [file, setFile] = useState<ConfigFile | null>(null);
@@ -112,7 +115,7 @@ export function ConfigurationFilesView() {
   };
 
   const open = async (path: string) => {
-    const f = await fb.run(api<ConfigFile>(`/server/config-files?path=${encodeURIComponent(path)}`));
+    const f = await fb.run(serverApi<ConfigFile>(`/server/config-files?path=${encodeURIComponent(path)}`));
     if (!f) return;
     show(f);
     if (!f.exists) fb.setNotice(t('{path} does not exist yet — saving will create it.', { path }));
@@ -148,7 +151,8 @@ export function ConfigurationFilesView() {
   };
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={FileCode}
         crumb={t('Configuration Files')}

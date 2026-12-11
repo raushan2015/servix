@@ -5,7 +5,9 @@ import { Cpu, Database, HardDrive, Network, Plus, RotateCcw, SlidersHorizontal, 
 import { useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { SelectInput } from '@/components/form/fields';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
 import { Btn } from '../components/btn';
 import { FeedbackBar } from '../components/feedback-bar';
 import { Panel } from '../components/panel';
@@ -34,8 +36,10 @@ const GROUPS: { group: KernelParamGroup; subtitle: string; icon: typeof Cpu }[] 
 
 /** My Server › Settings › Advanced: the host's kernel parameters (sysctl), read live and written for real. */
 export function AdvancedSettingsView() {
+  const { activeId, can } = useServerApi();
   const { data, dataUpdatedAt, isFetching, refetch } = useAdvancedOverview();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && can('system:config');
   const fb = useFeedback();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [dialog, setDialog] = useState<'custom' | 'reset' | 'drop' | null>(null);
@@ -54,7 +58,8 @@ export function AdvancedSettingsView() {
   const apply = (c: Record<string, string>, done: string) => fb.run(setParams.mutateAsync({ changes: c }), done);
 
   return (
-    <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+    <section key={activeId} className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={SlidersHorizontal}
         crumb={tr('Advanced')}

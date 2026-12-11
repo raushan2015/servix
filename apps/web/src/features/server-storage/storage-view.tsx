@@ -5,8 +5,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
-import { api } from '@/lib/api';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
 import { useBenchmarkDrive } from './api/actions/use-benchmark-drive';
 import { useCheckFilesystem } from './api/actions/use-check-filesystem';
 import { useDeletePartition } from './api/actions/use-delete-partition';
@@ -63,11 +65,18 @@ const defaultPart = (d?: StorageDrive) => d?.partitions.find((p) => p.mountPoint
 
 /** My-server-Storage.png — ?drive= is the selected drive, ?part= the partition, ?dir= the folder in Mount Point Contents. */
 export function StorageView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <StorageViewContent key={activeId} activeId={activeId} isRemote={isRemote} />;
+}
+
+function StorageViewContent({ activeId, isRemote }: { activeId: string; isRemote: boolean }) {
+  const { hasScope } = useActiveServer();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && (!isRemote || hasScope('storage:manage'));
   const overview = useStorageOverview();
   const [view, setView] = useState<ViewOptions>({ images: true, free: true });
   const drives = (overview.data?.drives ?? []).filter((d) => view.images || d.kind !== 'virtual');
@@ -254,17 +263,21 @@ export function StorageView() {
     if (a === 'pools' || a === 'swap' || a === 'network' || a === 'nfs' || a === 'encrypted') return setDialog({ kind: a });
     if (a === 'files') return router.push(`/server/files?path=${encodeURIComponent(contentsMount ?? '/mnt')}`);
     if (!drive) return;
-    const fresh = await api<StorageDriveDetail>(`/server/storage/drives/${encodeURIComponent(drive.name)}?fresh=1`).catch((e: unknown) => {
+    const fresh = await serverAwareApi<StorageDriveDetail>(
+      activeId,
+      `/server/storage/drives/${encodeURIComponent(drive.name)}?fresh=1`,
+    ).catch((e: unknown) => {
       setError(e instanceof Error ? e.message : t('Could not read SMART data'));
       return null;
     });
-    if (fresh) qc.setQueryData(qk.storage.drive(drive.name), fresh);
+    if (fresh) qc.setQueryData(qk.scoped(activeId, qk.storage.drive(drive.name)), fresh);
   };
 
   const d = dialog;
   const close = () => setDialog(null);
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <StorageHeader rescanning={rescan.isPending} onRescan={() => void run(rescan.mutateAsync())} view={view} onView={setView} onMenu={(a) => void onMenu(a)} />
       <div className="mt-[0.75rem]">
         <StorageStats s={overview.data?.summary} />

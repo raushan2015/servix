@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateSnapshotSchedules } from '../invalidate';
 
 /** Pause or resume a snapshot schedule. */
 export function useSetSnapshotScheduleActive() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { id: string; label?: string; active: boolean }) => api<unknown>('/server/backup/snapshot-schedules/active', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateSnapshotSchedules(qc),
-  });
+  return useScopedMutation<{ id: string; label?: string; active: boolean }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/backup/snapshot-schedules/active', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.label ?? input.id,
+        remoteActionLabel: `${input.active ? 'Resume' : 'Pause'} snapshot schedule ${input.label ?? input.id}`,
+      }),
+    (qc, serverId) => invalidateSnapshotSchedules(qc, serverId),
+  );
 }

@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateZfs } from '../invalidate';
 
 /** Bring a pool found on the drives into use. */
 export function useImportZfsPool() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { id: string; name: string; force?: boolean }) => withStepUp(() => api<unknown>('/server/backup/zfs/import', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateZfs(qc),
-  });
+  return useScopedMutation<{ id: string; name: string; force?: boolean }, unknown>(
+    (serverId, input) =>
+      serverAwareApi<unknown>(serverId, '/server/backup/zfs/import', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Import ZFS pool ${input.name}`,
+      }),
+    (qc, serverId) => invalidateZfs(qc, serverId),
+  );
 }

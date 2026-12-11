@@ -1,151 +1,161 @@
 import type { BenchmarkResult, StorageFsType } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
+import { useMobileScopedMutation } from '@/lib/use-scoped-mutation';
 
 export function useRescanStorage(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      serverApi(serverId, '/server/storage/rescan', {
+  return useMobileScopedMutation<void, unknown>(
+    serverId,
+    (ctx) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/rescan', {
         method: 'POST',
         body: JSON.stringify({}),
+        remoteActionLabel: 'Rescan storage devices',
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.all }),
+  );
 }
 
 export function useMountPartition(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { device: string; mountPoint: string }) =>
-      serverApi(serverId, '/server/storage/mount', {
+  return useMobileScopedMutation<{ device: string; mountPoint: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/mount', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: `${body.device} → ${body.mountPoint}`,
+        remoteActionLabel: `Mount ${body.device} at ${body.mountPoint}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.all }),
+  );
 }
 
 export function useUnmountPartition(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (device: string) =>
-      serverApi(serverId, '/server/storage/unmount', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, device) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/unmount', {
         method: 'POST',
         body: JSON.stringify({ device }),
+        targetResource: device,
+        remoteActionLabel: `Unmount ${device}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.all }),
+  );
 }
 
 export function useCreatePartition(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: {
-      disk: string;
-      sizeMb?: number;
-      fsType?: StorageFsType;
-      label?: string;
-    }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/storage/partitions', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.all });
-    },
-  });
+  return useMobileScopedMutation<
+    { disk: string; sizeMb?: number; fsType?: StorageFsType; label?: string },
+    unknown
+  >(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/partitions', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.disk,
+        remoteActionLabel: `Create partition on ${body.disk}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.all }),
+  );
 }
 
 export function useDeletePartition(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (device: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/storage/partitions/delete', {
-          method: 'POST',
-          body: JSON.stringify({ device }),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.all });
-    },
-  });
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, device) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/partitions/delete', {
+        method: 'POST',
+        body: JSON.stringify({ device }),
+        requiresStepUp: true,
+        targetResource: device,
+        remoteActionLabel: `Delete partition ${device}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.all }),
+  );
 }
 
 export function useFormatStorage(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { device: string; fsType: StorageFsType; label?: string }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/storage/format', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.all });
-    },
-  });
+  return useMobileScopedMutation<
+    { device: string; fsType: StorageFsType; label?: string },
+    unknown
+  >(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/format', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.device,
+        remoteActionLabel: `Format ${body.device} as ${body.fsType}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.all }),
+  );
 }
 
 export function useWipeDrive(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (disk: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/storage/wipe', {
-          method: 'POST',
-          body: JSON.stringify({ disk }),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.all });
-    },
-  });
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, disk) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/wipe', {
+        method: 'POST',
+        body: JSON.stringify({ disk }),
+        requiresStepUp: true,
+        targetResource: disk,
+        remoteActionLabel: `Wipe partition table on ${disk}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.all }),
+  );
 }
 
 export function useCheckFilesystem(serverId: string) {
-  return useMutation({
-    mutationFn: (device: string) =>
-      serverApi<{ ok: boolean; output: string }>(serverId, '/server/storage/check', {
-        method: 'POST',
-        body: JSON.stringify({ device }),
-      }),
-  });
+  return useMobileScopedMutation<string, { ok: boolean; output: string }>(
+    serverId,
+    (ctx, device) =>
+      peerAwareServerApi<{ ok: boolean; output: string }>(
+        ctx.serverId,
+        ctx.peerId,
+        '/server/storage/check',
+        {
+          method: 'POST',
+          body: JSON.stringify({ device }),
+          targetResource: device,
+          remoteActionLabel: `Check filesystem on ${device}`,
+        },
+      ),
+    () => undefined,
+  );
 }
 
 export function useBenchmarkDrive(serverId: string) {
-  return useMutation({
-    mutationFn: (disk: string) =>
-      serverApi<BenchmarkResult>(serverId, '/server/storage/benchmark', {
+  return useMobileScopedMutation<string, BenchmarkResult>(
+    serverId,
+    (ctx, disk) =>
+      peerAwareServerApi<BenchmarkResult>(ctx.serverId, ctx.peerId, '/server/storage/benchmark', {
         method: 'POST',
         body: JSON.stringify({ disk }),
+        targetResource: disk,
+        remoteActionLabel: `Benchmark drive ${disk}`,
       }),
-  });
+    () => undefined,
+  );
 }
 
 export function useSmartSelfTest(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { disk: string; kind: 'short' | 'long' }) =>
-      serverApi(serverId, '/server/storage/smart-test', {
+  return useMobileScopedMutation<{ disk: string; kind: 'short' | 'long' }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/storage/smart-test', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.disk,
+        remoteActionLabel: `Run ${body.kind} SMART test on ${body.disk}`,
       }),
-    onSuccess: (_, vars) => {
+    (qc, ctx, _res, vars) => {
       const name = vars.disk.replace(/^\/dev\//, '');
-      void qc.invalidateQueries({ queryKey: qk(serverId).storage.drive(name) });
+      return qc.invalidateQueries({ queryKey: qk(ctx.scopeId).storage.drive(name) });
     },
-  });
+  );
 }

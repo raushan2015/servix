@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidatePackages } from '../invalidate';
 
 /** Stop trusting one repository signing key. */
 export function useDeleteRepoKey() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { id: string }) => withStepUp(() => api<{ ok: true }>('/server/packages/keys/delete', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidatePackages(qc),
-  });
+  return useScopedMutation<{ id: string }, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/packages/keys/delete', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.id,
+        remoteActionLabel: `Delete repository key ${input.id}`,
+      }),
+    (qc, serverId) => invalidatePackages(qc, serverId),
+  );
 }
