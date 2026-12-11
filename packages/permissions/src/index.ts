@@ -31,6 +31,18 @@ export const PERMISSIONS = [
   'connect:approve',
   'connect:manage',
   'connect:view_remote',
+  /**
+   * Servix Compute: resource inventory, contribution policies, capacity, reservations, protection & bounded diagnostics.
+   */
+  'compute:inventory:read',
+  'compute:capacity:read',
+  'compute:policy:read',
+  'compute:policy:manage',
+  'compute:reservations:read',
+  'compute:diagnostics:run',
+  'compute:protection:read',
+  'compute:protection:manage',
+  'compute:emergency:stop',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -44,8 +56,25 @@ export type Role = (typeof ROLES)[number];
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
   admin: PERMISSIONS.filter((p) => p !== 'org:manage' && p !== 'automation:privileged' && p !== 'automation:secrets'),
-  operator: ['systems:read', 'server:read', 'server:operate', 'automation:read', 'automation:run'],
-  viewer: ['systems:read', 'server:read', 'automation:read'],
+  operator: [
+    'systems:read',
+    'server:read',
+    'server:operate',
+    'automation:read',
+    'automation:run',
+    'compute:inventory:read',
+    'compute:capacity:read',
+    'compute:reservations:read',
+    'compute:protection:read',
+  ],
+  viewer: [
+    'systems:read',
+    'server:read',
+    'automation:read',
+    'compute:inventory:read',
+    'compute:capacity:read',
+    'compute:protection:read',
+  ],
 };
 
 /** Roles that open every part of the server; the others open the parts they were given (Member.areas). */
@@ -101,6 +130,15 @@ export const HOST_PERMISSIONS: readonly Permission[] = [
   'connect:approve',
   'connect:manage',
   'connect:view_remote',
+  'compute:inventory:read',
+  'compute:capacity:read',
+  'compute:policy:read',
+  'compute:policy:manage',
+  'compute:reservations:read',
+  'compute:diagnostics:run',
+  'compute:protection:read',
+  'compute:protection:manage',
+  'compute:emergency:stop',
 ];
 
 export interface PermissionScope {

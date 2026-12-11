@@ -28,6 +28,14 @@ const TENANT_MODELS = new Set<string>([
   'ConnectRequest',
   'ConnectPairingCode',
   'ConnectEvent',
+  'ComputeContributionPolicy',
+  'ComputePeerGrant',
+  'ComputeNodeInventory',
+  'ComputeCapacitySnapshot',
+  'ComputeReservation',
+  'ComputeAllocation',
+  'ComputeProtectionEvent',
+  'ComputeDiagnosticRun',
 ] satisfies Prisma.ModelName[]);
 
 type AnyArgs = Record<string, unknown>;

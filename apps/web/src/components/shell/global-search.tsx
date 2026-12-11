@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { SETTINGS_NAV, settingsItemHref } from '@/features/server/settings/settings-nav-items';
 import { t } from '@/lib/i18n';
 import { qk } from '@/lib/query-keys';
-import { AI_NAV, SERVER_NAV } from './sidebar-nav-items';
+import { AI_NAV, COMPUTE_NAV, SERVER_NAV } from './sidebar-nav-items';
 import { NAV } from './top-bar';
 
 interface SearchEntry {
@@ -65,6 +65,9 @@ export function GlobalSearch({
       });
     }
     if (serverAccess) {
+      for (const n of COMPUTE_NAV) {
+        out.push({ id: `cmp:${n.href}`, label: `${t('Compute')} — ${n.label}`, hint: t('Servix Compute'), href: n.href, keywords: `compute ${n.label} ${n.href} pool policy protection reservation`, icon: n.icon });
+      }
       for (const n of SERVER_NAV) {
         if (n.area && !areas.includes(n.area)) continue;
         out.push({ id: `srv:${n.href}`, label: n.label, hint: t('My Server'), href: n.href, keywords: `${n.label} ${n.area ?? 'overview'} ${n.href}`, icon: n.icon });

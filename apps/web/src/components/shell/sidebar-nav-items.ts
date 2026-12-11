@@ -1,4 +1,4 @@
-import { Blocks, Bot, Container, FolderOpen, FolderSymlink, Gauge, HardDrive, Library, MessagesSquare, MonitorCog, Settings, Wrench, type LucideIcon } from 'lucide-react';
+import { Activity, Blocks, Bot, Container, Cpu, FolderOpen, FolderSymlink, Gauge, HardDrive, Layers, Library, MessagesSquare, MonitorCog, Network, Settings, ShieldAlert, SlidersHorizontal, TestTube2, Wrench, type LucideIcon } from 'lucide-react';
 import { t } from '@/lib/i18n';
 
 export interface NavItem {
@@ -27,4 +27,15 @@ export const AI_NAV: NavItem[] = [
   { get label() { return t('AI Chat'); }, href: '/chat', icon: MessagesSquare },
   { get label() { return t('AI Agents'); }, href: '/ai-agents', icon: Bot },
   { get label() { return t('Skills'); }, href: '/skills', icon: Library },
+];
+
+/** Servix Compute: distributed resource pool, policies, production protection, reservations & diagnostics. */
+export const COMPUTE_NAV: NavItem[] = [
+  { get label() { return t('Overview'); }, href: '/compute', icon: Cpu },
+  { get label() { return t('Nodes'); }, href: '/compute/nodes', icon: Network },
+  { get label() { return t('Resource Policies'); }, href: '/compute/policies', icon: SlidersHorizontal },
+  { get label() { return t('Protection'); }, href: '/compute/protection', icon: ShieldAlert },
+  { get label() { return t('Allocations'); }, href: '/compute/allocations', icon: Layers },
+  { get label() { return t('Diagnostics'); }, href: '/compute/diagnostics', icon: TestTube2 },
+  { get label() { return t('Activity'); }, href: '/compute/activity', icon: Activity },
 ];

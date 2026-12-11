@@ -142,5 +142,12 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     HandlePeerFileUploadCommand,
     HandlePeerVmScreenCommand,
   ],
+  exports: [
+    SecretBox,
+    ConnectEventRecorder,
+    ConnectIdentityService,
+    PeerClientService,
+    PeerAuthGuard,
+  ],
 })
 export class ConnectModule {}

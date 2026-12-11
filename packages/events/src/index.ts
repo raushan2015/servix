@@ -97,6 +97,20 @@ export interface DomainEvents {
   'connect.operation_failed': Base & { operationUuid: string; operationName: string; scope: string; targetResource?: string | null; peerId?: string | null; peerInstallationId: string; originUserEmail?: string | null; error: string; correlationId: string };
   'connect.stream_opened': Base & { sessionId: string; streamType: string; peerId?: string | null; peerInstallationId: string; scope: string; originUserEmail?: string | null; delegatedUserId?: string | null };
   'connect.stream_closed': Base & { sessionId: string; streamType: string; peerId?: string | null; peerInstallationId: string; seconds: number; reason?: string };
+  /** Servix Compute: contribution policies, peer grants, reservations, enforcement, protection & diagnostics. */
+  'compute.policy_updated': Base & { installationId: string; enabled: boolean; mode: string; policyRevision: number; changes: string[] };
+  'compute.peer_grant_updated': Base & { peerId: string; peerInstallationId: string; peerName: string; enabled: boolean };
+  'compute.reservation_accepted': Base & { reservationId: string; requestingInstallationId: string; destinationInstallationId: string; cpuMillicores: number; memoryBytes: number; policyRevision: number };
+  'compute.reservation_rejected': Base & { requestingInstallationId: string; destinationInstallationId: string; reason: string };
+  'compute.reservation_released': Base & { reservationId: string; destinationInstallationId: string };
+  'compute.reservation_expired': Base & { reservationId: string; destinationInstallationId: string };
+  'compute.enforcement_applied': Base & { installationId: string; allocationId?: string; policyRevision: number; verified: boolean };
+  'compute.enforcement_failed': Base & { installationId: string; allocationId?: string; error: string };
+  'compute.protection_state_changed': Base & { installationId: string; previousState: string; nextState: string; detail: string };
+  'compute.diagnostic_started': Base & { runId: string; template: string; destinationInstallationId: string; runtime: string };
+  'compute.diagnostic_completed': Base & { runId: string; template: string; destinationInstallationId: string; status: string; cleanupStatus: string };
+  'compute.emergency_stop_activated': Base & { installationId: string; reason: string; terminatedCount: number };
+  'compute.emergency_stop_cleared': Base & { installationId: string };
 }
 
 export type EventName = keyof DomainEvents;

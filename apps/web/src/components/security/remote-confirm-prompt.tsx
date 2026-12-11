@@ -18,6 +18,7 @@ function formatRoleBadge(role: ConnectRoleLabel | null, custom?: string | null):
     development: t('DEVELOPMENT'),
     staging: t('STAGING'),
     backup: t('BACKUP'),
+    dedicated_compute: t('DEDICATED COMPUTE'),
   };
   return map[role];
 }

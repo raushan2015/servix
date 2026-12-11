@@ -18,6 +18,7 @@ export function formatRoleLabel(role: ConnectRoleLabel | null, custom?: string |
     development: t('Development'),
     staging: t('Staging'),
     backup: t('Backup'),
+    dedicated_compute: t('Dedicated Compute'),
   };
   return map[role];
 }

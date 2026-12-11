@@ -191,6 +191,7 @@ export default function ServerLayout() {
         <Stack.Screen name="automations" options={{ headerShown: false }} />
         <Stack.Screen name="web-settings" options={{ headerShown: false }} />
         <Stack.Screen name="connect" options={{ headerShown: false }} />
+        <Stack.Screen name="compute" options={{ headerShown: false }} />
         <Stack.Screen name="panel-settings" options={{ headerShown: false }} />
         <Stack.Screen name="ai-agents" options={{ headerShown: false }} />
         <Stack.Screen name="skills" options={{ headerShown: false }} />

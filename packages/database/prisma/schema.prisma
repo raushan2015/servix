@@ -168,6 +168,14 @@ model Organization {
   connectPeers                ConnectPeer[]
   connectPermissionRequests   ConnectPermissionRequest[]
   connectRequests             ConnectRequest[]
+  computePolicies             ComputeContributionPolicy[]
+  computePeerGrants           ComputePeerGrant[]
+  computeNodeInventories      ComputeNodeInventory[]
+  computeCapacitySnapshots    ComputeCapacitySnapshot[]
+  computeReservations         ComputeReservation[]
+  computeAllocations          ComputeAllocation[]
+  computeProtectionEvents     ComputeProtectionEvent[]
+  computeDiagnosticRuns       ComputeDiagnosticRun[]
   members                     Member[]
   notifications               Notification[]
   services                    Service[]
@@ -579,6 +587,7 @@ model ConnectPeer {
   delegatedUser            User?              @relation("ConnectPeerDelegatedUser", fields: [delegatedUserId], references: [id], onDelete: SetNull)
   grants                   ConnectPeerGrant[]
   permissionRequests       ConnectPermissionRequest[]
+  computeGrant             ComputePeerGrant?
 
   @@unique([organizationId, peerInstallationId])
   @@index([organizationId, trustStatus])
@@ -741,4 +750,248 @@ model ConnectOperation {
   @@unique([organizationId, role, operationUuid])
   @@index([organizationId, peerId, createdAt(sort: Desc)])
   @@map("connect_operation")
+}
+
+/// Servix Compute: per-installation persistent resource contribution & protection policy (disabled by default).
+model ComputeContributionPolicy {
+  id                         String       @id @default(uuid(7))
+  organizationId             String       @unique
+  installationId             String       @unique
+  enabled                    Boolean      @default(false)
+  /// disabled | fixed | dynamic | scheduled
+  mode                       String       @default("disabled")
+  maxCpuMillicores           Int          @default(0)
+  maxMemoryBytes             BigInt       @default(0)
+  maxStorageBytes            BigInt       @default(0)
+  maxDiskReadBps             BigInt?
+  maxDiskWriteBps            BigInt?
+  maxPids                    Int          @default(64)
+  minCpuHeadroomPct          Int          @default(25)
+  minAvailableMemoryBytes    BigInt       @default(1073741824)
+  minFreeStorageBytes        BigInt       @default(2147483648)
+  maxConcurrentWorkloads     Int          @default(2)
+  allowedWorkloadCategories  String[]     @default(["diagnostic"])
+  allowedRuntimes            String[]     @default(["restricted_host"])
+  approvedStoragePaths       String[]     @default(["/var/lib/servix/compute"])
+  approvedGpuIds             String[]     @default([])
+  scheduleTimezone           String       @default("UTC")
+  scheduleWindows            Json         @default("[]")
+  /// drain | reclaim
+  windowClosePolicy          String       @default("drain")
+  /// conservative | balanced | aggressive
+  protectionMode             String       @default("balanced")
+  cpuPressureThresholdPct    Float        @default(20)
+  memoryPressureThresholdPct Float        @default(15)
+  ioPressureThresholdPct     Float        @default(30)
+  recoveryStabilizationSec   Int          @default(30)
+  criticalServices           String[]     @default(["servix-api", "servix-host-agent"])
+  emergencyStopActive        Boolean      @default(false)
+  emergencyStopReason        String?
+  emergencyStopAt            DateTime?
+  emergencyStopByUserId      String?
+  policyRevision             Int          @default(1)
+  lastAppliedRevision        Int          @default(0)
+  appliedEnforcementState    Json?
+  lastModifiedByUserId       String?
+  createdAt                  DateTime     @default(now())
+  updatedAt                  DateTime     @updatedAt
+  organization               Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("compute_contribution_policy")
+}
+
+/// Servix Compute: explicit destination-owned per-peer contribution authorization.
+model ComputePeerGrant {
+  id                        String       @id @default(uuid(7))
+  organizationId            String
+  peerId                    String       @unique
+  enabled                   Boolean      @default(false)
+  maxCpuMillicores          Int?
+  maxMemoryBytes            BigInt?
+  maxStorageBytes           BigInt?
+  allowedWorkloadCategories String[]     @default(["diagnostic"])
+  allowedRuntimes           String[]     @default(["restricted_host"])
+  grantedByUserId           String?
+  revokedAt                 DateTime?
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  organization              Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  peer                      ConnectPeer  @relation(fields: [peerId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, enabled])
+  @@map("compute_peer_grant")
+}
+
+/// Servix Compute: cached local and peer hardware inventory & capability fingerprint.
+model ComputeNodeInventory {
+  id                     String       @id @default(uuid(7))
+  organizationId         String
+  installationId         String
+  isLocal                Boolean      @default(false)
+  serverName             String
+  osName                 String
+  kernelVersion          String
+  arch                   String
+  servixVersion          String
+  computeProtocolVersion String       @default("1.0")
+  inventory              Json
+  capabilities           Json
+  telemetryComplete      Boolean      @default(false)
+  collectedAt            DateTime
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, installationId])
+  @@index([organizationId, collectedAt(sort: Desc)])
+  @@map("compute_node_inventory")
+}
+
+/// Servix Compute: latest authenticated capacity advertisement per node.
+model ComputeCapacitySnapshot {
+  id                     String       @id @default(uuid(7))
+  organizationId         String
+  installationId         String
+  isLocal                Boolean      @default(false)
+  snapshotSequence       Int          @default(0)
+  snapshotTimestamp      DateTime
+  ttlSec                 Int          @default(60)
+  expiresAt              DateTime
+  policyRevision         Int          @default(1)
+  contributionEnabled    Boolean      @default(false)
+  contributionMode       String       @default("disabled")
+  protectionState        String       @default("disabled")
+  capacity               Json
+  supportedRuntimes      String[]     @default([])
+  reasonCodes            String[]     @default([])
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, installationId])
+  @@index([organizationId, expiresAt])
+  @@map("compute_capacity_snapshot")
+}
+
+/// Servix Compute: destination-owned atomic resource reservation ledger.
+model ComputeReservation {
+  id                       String              @id @default(uuid(7))
+  organizationId           String
+  idempotencyKey           String
+  requestingInstallationId String
+  destinationInstallationId String
+  workloadCategory         String              @default("diagnostic")
+  runtime                  String              @default("restricted_host")
+  cpuMillicores            Int
+  memoryBytes              BigInt
+  storageBytes             BigInt              @default(0)
+  diskReadBps              BigInt?
+  diskWriteBps             BigInt?
+  pidsLimit                Int                 @default(32)
+  policyRevision           Int                 @default(1)
+  /// requested | accepted | rejected | active | released | expired | revoked | reconciling
+  state                    String              @default("requested")
+  rejectionReason          String?
+  revokedReason            String?
+  expiresAt                DateTime
+  renewedAt                DateTime?
+  releasedAt               DateTime?
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
+  organization             Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  allocation               ComputeAllocation?
+
+  @@unique([organizationId, destinationInstallationId, requestingInstallationId, idempotencyKey])
+  @@index([organizationId, destinationInstallationId, state])
+  @@index([organizationId, expiresAt])
+  @@map("compute_reservation")
+}
+
+/// Servix Compute: OS-level workload allocation & cgroup binding tracked until verified cleanup.
+model ComputeAllocation {
+  id                         String             @id @default(uuid(7))
+  organizationId             String
+  reservationId              String             @unique
+  installationId             String
+  runtime                    String
+  workloadCategory           String
+  cgroupPath                 String?
+  systemdUnit                String?
+  containerId                String?
+  tempDir                    String?
+  executionIdentity          String?
+  appliedLimits              Json?
+  measuredUsage              Json?
+  oomKillCount               Int                @default(0)
+  /// preparing | running | stopping | completed | failed | terminated | reconciling | cleaned
+  state                      String             @default("preparing")
+  /// pending | verified | partial | failed
+  cleanupStatus              String             @default("pending")
+  cleanupDetail              String?
+  startedAt                  DateTime           @default(now())
+  endedAt                    DateTime?
+  cleanedUpAt                DateTime?
+  updatedAt                  DateTime           @updatedAt
+  organization               Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reservation                ComputeReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, installationId, state])
+  @@map("compute_allocation")
+}
+
+/// Servix Compute: production protection state transitions, pressure & reclamation history.
+model ComputeProtectionEvent {
+  id             String       @id @default(uuid(7))
+  organizationId String
+  installationId String
+  kind           String
+  previousState  String?
+  nextState      String?
+  detail         String
+  metrics        Json?
+  reservationId  String?
+  allocationId   String?
+  actorUserId    String?
+  correlationId  String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, installationId, createdAt(sort: Desc)])
+  @@map("compute_protection_event")
+}
+
+/// Servix Compute: bounded diagnostic workload runs verifying real OS enforcement.
+model ComputeDiagnosticRun {
+  id                        String       @id @default(uuid(7))
+  organizationId            String
+  template                  String
+  description               String
+  destinationInstallationId String
+  runtime                   String       @default("restricted_host")
+  requestedCpuMillicores    Int
+  requestedMemoryBytes      BigInt
+  requestedStorageBytes     BigInt
+  requestedDiskReadBps      BigInt?
+  requestedDiskWriteBps     BigInt?
+  requestedPidsLimit        Int
+  maxDurationSec            Int
+  reservationId             String?
+  allocationId              String?
+  /// queued | running | passed | failed | cancelled | terminated
+  status                    String       @default("queued")
+  expectedBehavior          String
+  measurements              Json?
+  /// pending | verified | partial | failed
+  cleanupStatus             String       @default("pending")
+  logs                      Json         @default("[]")
+  errorMessage              String?
+  initiatedByUserId         String?
+  startedAt                 DateTime     @default(now())
+  completedAt               DateTime?
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  organization              Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, destinationInstallationId, createdAt(sort: Desc)])
+  @@map("compute_diagnostic_run")
 }

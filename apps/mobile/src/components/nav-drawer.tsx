@@ -57,6 +57,7 @@ export type NavRouteKey =
   | 'notifications'
   | 'settings'
   | 'connect'
+  | 'compute'
   | 'panel-settings'
   | 'profile'
   | 'app-settings'
@@ -221,6 +222,13 @@ export function NavDrawer({ visible, activeKey = 'dashboard', onClose }: NavDraw
       icon: <Network size={18} color={activeKey === 'connect' ? colors.white : colors.ink2} />,
       path: `/${serverId}/connect`,
       visible: canConnect,
+    },
+    {
+      key: 'compute',
+      label: t('Servix Compute'),
+      icon: <Layers size={18} color={activeKey === 'compute' ? colors.white : colors.ink2} />,
+      path: `/${serverId}/compute`,
+      visible: !me || hasPermission(me, 'compute:capacity:read'),
     },
   ];
 

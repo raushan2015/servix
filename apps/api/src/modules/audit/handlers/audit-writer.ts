@@ -75,6 +75,19 @@ const AUDITED = new Set<EventName>([
   'connect.operation_failed',
   'connect.stream_opened',
   'connect.stream_closed',
+  'compute.policy_updated',
+  'compute.peer_grant_updated',
+  'compute.reservation_accepted',
+  'compute.reservation_rejected',
+  'compute.reservation_released',
+  'compute.reservation_expired',
+  'compute.enforcement_applied',
+  'compute.enforcement_failed',
+  'compute.protection_state_changed',
+  'compute.diagnostic_started',
+  'compute.diagnostic_completed',
+  'compute.emergency_stop_activated',
+  'compute.emergency_stop_cleared',
 ]);
 
 @Injectable()

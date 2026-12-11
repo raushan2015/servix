@@ -15,6 +15,7 @@ export function roleLabelText(roleLabel: ConnectRoleLabel | null, customRoleLabe
     development: t('Development'),
     staging: t('Staging'),
     backup: t('Backup'),
+    dedicated_compute: t('Dedicated Compute'),
   };
   return map[roleLabel];
 }

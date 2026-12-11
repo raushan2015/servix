@@ -1,0 +1,40 @@
+# Servix Compute — Security Architecture & Threat Model
+
+Author: Raushan  
+License: Apache 2.0
+
+---
+
+## 1. Security Boundaries
+
+1. **Destination Ownership:** Every Linux host owns its physical resources. Remote peers cannot self-authorize contribution, modify policies, or bypass destination cgroup limits.
+2. **Separation from Phase 2 Remote Admin:** Existing Phase 2 `full_admin` peers and `ConnectPeer` records do **not** automatically gain `compute:*` scopes. Compute capabilities are opt-in per peer (`ComputePeerGrant` + explicit `compute:*` scopes). Note: an administrator who already holds full Phase 2 root administration (`terminal:access`, `services:manage`) on a server inherently possesses administrative control outside the Compute sandbox; Compute scopes allow delegating resource contribution/diagnostics without granting arbitrary root shell access.
+3. **Unprivileged API vs. Privileged Host Agent:** `apps/api` runs unprivileged (`servix`) and communicates with `apps/host-agent` (`root`) solely over `/run/servix/host-agent.sock` using `HOST_AGENT_TOKEN` and strict allowlisted JSON endpoints.
+4. **No Arbitrary Execution in Phase 3:** The diagnostic executor strictly runs predefined, bounded templates (`cpu_quota_verify`, `memory_limit_verify`, `disk_io_verify`, `pids_limit_verify`, etc.) with zero user-supplied shell commands, scripts, or container images.
+
+---
+
+## 2. Threat Matrix & Mitigations
+
+| # | Threat Vector | Mitigation & Enforcement Point |
+|---|---|---|
+| 1 | **Unauthorized resource contribution** | Contribution defaults to `disabled`; enabling requires `compute:policy:manage` + `@RequireStepUp()`; `ComputeContributionPolicy.enabled` checked on destination before admission. |
+| 2 | **Unauthorized reservations** | Destination checks `PeerAuthGuard` + peer `inboundPermissions` (`compute:reservations:read` / diagnostic scope) + `ComputePeerGrant.enabled` + per-peer caps. |
+| 3 | **Forged capacity advertisements** | Signed & HMAC-authenticated peer responses (`PeerAuthGuard`) + AES-256-GCM sealing + pinned `installationId` + `fingerprint` verification. |
+| 4 | **Peer impersonation** | Ed25519 signature + HMAC-SHA256 using `peerSecretSealed`; identity mismatch marks peer `auth_failed`. |
+| 5 | **Reservation replay** | Single-use transport nonce (`PeerAuthGuard` Redis/memory) + PostgreSQL unique `(destinationInstallationId, requestingInstallationId, idempotencyKey)`. |
+| 6 | **Double allocation / race condition** | PostgreSQL transaction with `SERIALIZABLE` / row-level lock (`FOR UPDATE`) on `ComputeContributionPolicy` before inserting/activating `ComputeReservation`. |
+| 7 | **Lease abuse / zombie allocations** | Mandatory `expiresAt` ceiling; expired reservations with active workloads transition to `reconciling` and only release resources after verified OS cleanup. |
+| 8 | **Resource accounting drift** | Reconciliation compares `ComputeAllocation` records with live cgroups/scopes/containers on startup and periodic ticks; never frees capacity for orphaned live processes. |
+| 9 | **Resource limit bypass** | Limits applied to cgroup/systemd scope **before** diagnostic process starts; read-back verification required; fail closed if controller unavailable. |
+| 10 | **Cgroup hierarchy manipulation** | Host-agent accepts no arbitrary cgroup paths from API/peers; only manages dedicated `servix-compute.slice` / `servix-compute` subtree with validated UUIDv7 allocation IDs. |
+| 11 | **Privilege escalation** | Restricted host diagnostics run as unprivileged UID (`65534` / `nobody`) with stripped env; Docker diagnostics drop all capabilities (`--cap-drop=ALL`), disable privilege escalation (`no-new-privileges`), non-root user. |
+| 12 | **Arbitrary diagnostic execution** | Enumerated `ComputeDiagnosticTemplate` Zod union; no arbitrary command, image, binary path, or script payload accepted. |
+| 13 | **Unauthorized filesystem access** | Diagnostics bind only a newly created `0700` temp directory under an explicitly approved storage path; no production directories or `/etc`/`/var/lib/servix` mounted. |
+| 14 | **Container escape / Docker socket abuse** | Never `--privileged`, never mounts `/var/run/docker.sock`, `--network=none`, `--read-only`. |
+| 15 | **Wrong-server policy modification** | `ActiveServerProvider` / `ServerProvider` bind operations to target `peerId`; destructive/diagnostic ops require explicit destination `{ installationId, displayName }`; Compute overview vs per-node target clearly labeled. |
+| 16 | **Stale authorization** | Revoking peer or disabling `ComputePeerGrant` takes effect immediately in PostgreSQL and terminates active remote diagnostic allocations for that peer. |
+| 17 | **Cross-workspace data leakage** | `TENANT_DB` / `organizationId` scoping on all user-facing queries; `hostOwner` check enforced. |
+| 18 | **Unauthorized emergency stop** | Local emergency stop requires `compute:emergency:stop`; remote emergency stop requires explicit `compute:emergency:stop` peer scope + `ComputePeerGrant` + delegated RBAC. |
+| 19 | **Unsafe crash recovery** | Startup reconciliation cleans only Servix-labeled `servix-compute` scopes/containers/temp dirs; never touches unrelated production cgroups/processes; capacity remains blocked until reconciliation succeeds. |
+| 20 | **Unbounded resource consumption** | Hard runtime ceiling (`maxDurationSec`), `pids.max`, `memory.max`, `memory.swap.max=0`, `cpu.max`, `io.max`, and autonomous local protection engine. |

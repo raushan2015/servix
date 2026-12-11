@@ -161,6 +161,15 @@ export function MoreView() {
                 onPress={() => router.push(`/${serverId}/connect` as never)}
               />
             ) : null}
+            {!me || hasPermission(me, 'compute:capacity:read') ? (
+              <ListRow
+                title={t('Servix Compute')}
+                subtitle={t('Resource pool, contribution policies, protection, and diagnostics')}
+                leading={<Cpu size={16} color={colors.brand2} />}
+                borderBottom
+                onPress={() => router.push(`/${serverId}/compute` as never)}
+              />
+            ) : null}
             <ListRow
               title={t('App settings')}
               subtitle={t('App lock, saved servers, and version info')}

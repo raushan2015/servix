@@ -53,6 +53,13 @@ const EXACT_ROUTE_RULES: Record<string, RemoteRouteRule> = {
   '/chat': { scope: 'ai:chat', requiresRemoteAdmin: true, label: () => t('AI Chat') },
   '/ai-agents': { scope: 'ai:agents', requiresRemoteAdmin: true, label: () => t('AI Agents') },
   '/skills': { scope: 'ai:agents', requiresRemoteAdmin: true, label: () => t('Skills') },
+  '/compute': { requiresRemoteAdmin: false, label: () => t('Compute Overview') },
+  '/compute/nodes': { requiresRemoteAdmin: false, label: () => t('Compute Nodes') },
+  '/compute/policies': { scope: 'compute:policy:read', requiresRemoteAdmin: true, label: () => t('Compute Resource Policies') },
+  '/compute/protection': { scope: 'compute:protection:read', requiresRemoteAdmin: true, label: () => t('Compute Protection') },
+  '/compute/allocations': { scope: 'compute:reservations:read', requiresRemoteAdmin: true, label: () => t('Compute Allocations') },
+  '/compute/diagnostics': { scope: 'compute:diagnostics:run', requiresRemoteAdmin: true, label: () => t('Compute Diagnostics') },
+  '/compute/activity': { scope: 'compute:protection:read', requiresRemoteAdmin: true, label: () => t('Compute Activity') },
 };
 
 export function settingsSlugRule(slug: string): RemoteRouteRule | undefined {

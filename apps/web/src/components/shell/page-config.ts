@@ -104,6 +104,12 @@ const PAGES: Record<string, Partial<PageShellConfig>> = {
   '/server/settings/logs$': { get footerStatus() { return t('All Systems Operational'); }, get search() { return t('Search settings, logs, system, services...'); }, sidebar: { kind: 'server', promo: [tk('A Smarter'), tk('Tomorrow,'), tk('Together.')] } },
   '/server/settings/scheduled-jobs$': { get footerStatus() { return t('All Systems Operational'); }, get search() { return t('Search settings, jobs, tasks, services...'); }, sidebar: { kind: 'server', promo: [tk('A Smarter'), tk('Tomorrow,'), tk('Together.')] } },
   '/server/files$': { topNav: 'office', get search() { return t('Search files, folders, or content...'); }, sidebar: { kind: 'server', actions: 'files', promo: [tk('A Smarter'), tk('Tomorrow,'), tk('Together.')] } },
+  '/compute': {
+    topNav: 'office',
+    footer: false,
+    get search() { return t('Search compute nodes, policies, diagnostics...'); },
+    sidebar: { kind: 'promo', lines: [tk('Share'), tk('Capacity,'), tk('Protect'), tk('Production.')] },
+  },
 };
 
 export function pageShellConfig(pathname: string): PageShellConfig {

@@ -57,6 +57,7 @@ import { ServerModule } from './modules/server/server.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { SystemsModule } from './modules/systems/systems.module.js';
 import { ConnectModule } from './modules/connect/connect.module.js';
+import { ComputeModule } from './modules/compute/compute.module.js';
 
 const EnvModule = {
   module: class EnvModule {},
@@ -122,6 +123,7 @@ const EnvModule = {
     SettingsModule,
     SystemsModule,
     ConnectModule,
+    ComputeModule,
   ],
   controllers: [HealthController, AuthProvidersController],
   providers: [

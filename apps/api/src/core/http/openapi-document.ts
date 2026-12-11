@@ -50,6 +50,7 @@ const SECTIONS: [name: string, description: string][] = [
   ['Activity', 'Recent activity'],
   ['Panel Settings', 'The panel itself: company, members, mail server, address, audit log and database copies'],
   ['Servix Connect', 'Multi-server discovery, cryptographic pairing, trust management and read-only remote monitoring'],
+  ['Servix Compute', 'Distributed resource pool, contribution policies, atomic reservations, OS enforcement and production protection'],
   ['Updates', 'Servix updates'],
   ['Feedback', 'Feedback to Servix support'],
   ['Sign-in', 'Sign-in methods'],

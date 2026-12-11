@@ -224,6 +224,17 @@ export const qk = {
     operations: (limit: number) => ['connect', 'operations', limit] as const,
     events: (limit: number) => ['connect', 'events', limit] as const,
   },
+  compute: {
+    pool: ['compute', 'pool'] as const,
+    inventory: ['compute', 'inventory'] as const,
+    capacity: ['compute', 'capacity'] as const,
+    policy: ['compute', 'policy'] as const,
+    peerGrants: ['compute', 'peer-grants'] as const,
+    reservations: (limit = 50) => ['compute', 'reservations', limit] as const,
+    protection: ['compute', 'protection'] as const,
+    protectionEvents: (limit = 50) => ['compute', 'protection-events', limit] as const,
+    diagnostics: (limit = 50) => ['compute', 'diagnostics', limit] as const,
+  },
   scoped: (serverId: string, baseKey: readonly unknown[]) =>
     serverId === 'local' ? baseKey : (['remote', serverId, ...baseKey] as const),
 };

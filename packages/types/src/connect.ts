@@ -3,7 +3,7 @@
 export const CONNECT_PROTOCOL_VERSION = '2.0' as const;
 export const CONNECT_SUPPORTED_PROTOCOL_VERSIONS = ['1.0', '2.0'] as const;
 
-export const CONNECT_ROLE_LABELS = ['production', 'development', 'staging', 'backup', 'custom'] as const;
+export const CONNECT_ROLE_LABELS = ['production', 'development', 'staging', 'backup', 'dedicated_compute', 'custom'] as const;
 export type ConnectRoleLabel = (typeof CONNECT_ROLE_LABELS)[number];
 
 export const CONNECT_ACCESS_LEVELS = ['read_only', 'custom', 'full_admin'] as const;
@@ -54,8 +54,30 @@ export const CONNECT_SCOPES = [
   'ai:agents',
   'system:config',
   'system:power',
+  // Phase 3 Servix Compute scopes (never auto-granted to Phase 1/2 peers or full_admin without explicit approval)
+  'compute:inventory:read',
+  'compute:capacity:read',
+  'compute:policy:read',
+  'compute:policy:manage',
+  'compute:reservations:read',
+  'compute:diagnostics:run',
+  'compute:protection:read',
+  'compute:protection:manage',
+  'compute:emergency:stop',
 ] as const;
 export type ConnectScope = (typeof CONNECT_SCOPES)[number];
+
+export const CONNECT_COMPUTE_SCOPES: readonly ConnectScope[] = [
+  'compute:inventory:read',
+  'compute:capacity:read',
+  'compute:policy:read',
+  'compute:policy:manage',
+  'compute:reservations:read',
+  'compute:diagnostics:run',
+  'compute:protection:read',
+  'compute:protection:manage',
+  'compute:emergency:stop',
+];
 
 export const CONNECT_READ_ONLY_SCOPES: readonly ConnectScope[] = [
   'monitoring:read',
@@ -73,7 +95,10 @@ export const CONNECT_READ_ONLY_SCOPES: readonly ConnectScope[] = [
   'automation:read',
 ];
 
-export const CONNECT_FULL_ADMIN_SCOPES: readonly ConnectScope[] = [...CONNECT_SCOPES];
+/** Phase 2 Full Administration scopes — intentionally excludes Phase 3 Compute scopes so Phase 2 full_admin does not auto-grant Compute. */
+export const CONNECT_FULL_ADMIN_SCOPES: readonly ConnectScope[] = CONNECT_SCOPES.filter(
+  (s) => !(CONNECT_COMPUTE_SCOPES as readonly string[]).includes(s),
+);
 
 export const CONNECT_WRITE_OR_STREAM_SCOPES: readonly ConnectScope[] = CONNECT_SCOPES.filter(
   (s) => !(CONNECT_READ_ONLY_SCOPES as readonly string[]).includes(s),
@@ -92,7 +117,8 @@ export interface ConnectScopeCatalogItem {
     | 'Network & Security'
     | 'System & Packages'
     | 'Automation'
-    | 'AI';
+    | 'AI'
+    | 'Compute';
   label: string;
   description: string;
   risk: 'read' | 'write' | 'privileged';
@@ -133,6 +159,15 @@ export const CONNECT_SCOPE_CATALOG: readonly ConnectScopeCatalogItem[] = [
   { scope: 'automation:run', group: 'Automation', label: 'Automation Execution & Logs', description: 'Trigger/stop automation runs and inspect execution logs', risk: 'privileged' },
   { scope: 'ai:chat', group: 'AI', label: 'Remote AI Chat', description: 'Use AI Chat targeting the remote server with its configured command approvals', risk: 'privileged' },
   { scope: 'ai:agents', group: 'AI', label: 'Remote AI Agents & Skills', description: 'Install, configure, sign out and manage AI Agents, Hermes runtime and Skills', risk: 'privileged' },
+  { scope: 'compute:inventory:read', group: 'Compute', label: 'Compute Hardware Inventory', description: 'Read hardware inventory, capabilities and cgroup support', risk: 'read' },
+  { scope: 'compute:capacity:read', group: 'Compute', label: 'Compute Capacity Read', description: 'Read eligible resource capacity advertisements and pool status', risk: 'read' },
+  { scope: 'compute:policy:read', group: 'Compute', label: 'Compute Policy Read', description: 'View resource contribution policies and peer grants', risk: 'read' },
+  { scope: 'compute:policy:manage', group: 'Compute', label: 'Compute Policy Management', description: 'Modify resource contribution limits, schedules and peer grants', risk: 'privileged' },
+  { scope: 'compute:reservations:read', group: 'Compute', label: 'Compute Reservations Read', description: 'View resource reservations and active allocations', risk: 'read' },
+  { scope: 'compute:diagnostics:run', group: 'Compute', label: 'Compute Diagnostics Execution', description: 'Run bounded resource enforcement diagnostic tests', risk: 'privileged' },
+  { scope: 'compute:protection:read', group: 'Compute', label: 'Compute Protection Read', description: 'View production protection state, pressure metrics and events', risk: 'read' },
+  { scope: 'compute:protection:manage', group: 'Compute', label: 'Compute Protection Management', description: 'Configure protection thresholds and resume after emergency stop', risk: 'privileged' },
+  { scope: 'compute:emergency:stop', group: 'Compute', label: 'Compute Emergency Stop', description: 'Trigger immediate emergency stop and diagnostic workload termination', risk: 'privileged' },
 ];
 
 export function deriveAccessLevel(scopes: readonly string[]): ConnectAccessLevel {

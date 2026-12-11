@@ -77,6 +77,11 @@ import { vmSummary } from './vm/summary.js';
 import { listTasks } from './vm/tasks.js';
 import { templateList as vmTemplates } from './vm/templates.js';
 import { libvirtStatus, resetLibvirtStatus } from './vm/virsh.js';
+import { computeRoutes } from './compute/routes.js';
+import type { ComputeCgroupManager } from './compute/cgroups/cgroup-manager.js';
+import type { ComputeDiagnosticExecutor } from './compute/diagnostics/executor.js';
+import type { ComputeInventoryCollector } from './compute/inventory/collect.js';
+import type { ComputeProtectionEngine } from './compute/protection/engine.js';
 
 const bool = (v: unknown) => v === true || v === 'true' || v === '1';
 /** The extra settings of a container as they arrive; extrasFor checks every one of them. */
@@ -96,8 +101,18 @@ const containerExtras = (b: Record<string, unknown>): ContainerExtras => ({
 });
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()) : []);
 
-export function routes(deps: { overview: Overview; history: History; sampler: Sampler; containers: ContainerStats; vms: VmStats }): Routes {
-  const { overview, history, sampler, containers, vms } = deps;
+export function routes(deps: {
+  overview: Overview;
+  history: History;
+  sampler: Sampler;
+  containers: ContainerStats;
+  vms: VmStats;
+  computeInventory: ComputeInventoryCollector;
+  computeCgroups: ComputeCgroupManager;
+  computeExecutor: ComputeDiagnosticExecutor;
+  computeProtection: ComputeProtectionEngine;
+}): Routes {
+  const { overview, history, sampler, containers, vms, computeInventory, computeCgroups, computeExecutor, computeProtection } = deps;
   const booted = async () => new Date((await overview.build()).system.bootedAt);
   /** VM endpoints other than the summary need libvirt. */
   const libvirt = async () => {
@@ -140,6 +155,12 @@ export function routes(deps: { overview: Overview; history: History; sampler: Sa
     ...upsRoutes(),
     ...terminalRoutes(),
     ...runtimeRoutes(),
+    ...computeRoutes({
+      inventory: computeInventory,
+      cgroups: computeCgroups,
+      executor: computeExecutor,
+      protection: computeProtection,
+    }),
 
     // ── Panel ──
     'GET /v1/panel-update': () => panelUpdate(),

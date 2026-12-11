@@ -88,6 +88,15 @@ export function qk(serverId: string) {
       resources: [serverId, 'systems', 'resources'] as const,
       events: (limit: number) => [serverId, 'systems', 'events', limit] as const,
     },
+    compute: {
+      all: [serverId, 'compute'] as const,
+      pool: [serverId, 'compute', 'pool'] as const,
+      policy: [serverId, 'compute', 'policy'] as const,
+      protection: [serverId, 'compute', 'protection'] as const,
+      protectionEvents: (limit: number) => [serverId, 'compute', 'protection-events', limit] as const,
+      reservations: (limit: number) => [serverId, 'compute', 'reservations', limit] as const,
+      diagnostics: (limit: number) => [serverId, 'compute', 'diagnostics', limit] as const,
+    },
   };
 }
 

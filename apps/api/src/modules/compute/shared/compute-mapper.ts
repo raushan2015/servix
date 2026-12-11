@@ -1,0 +1,225 @@
+import type {
+  ComputeAllocation,
+  ComputeContributionPolicy,
+  ComputeDiagnosticRun,
+  ComputePeerGrant,
+  ComputeProtectionEvent,
+  ComputeReservation,
+} from '@servix/database';
+import type {
+  ComputeAllocationState,
+  ComputeAllocationView,
+  ComputeAppliedEnforcementStatus,
+  ComputeCleanupStatus,
+  ComputeContributionMode,
+  ComputeContributionPolicyView,
+  ComputeDiagnosticRunView,
+  ComputeDiagnosticTemplate,
+  ComputeExecutionRuntime,
+  ComputePeerGrantView,
+  ComputeProtectionEventView,
+  ComputeProtectionMode,
+  ComputeProtectionState,
+  ComputeReservationState,
+  ComputeReservationView,
+  ComputeScheduleWindow,
+  ComputeWindowClosePolicy,
+} from '@servix/types';
+
+export const EMPTY_ENFORCEMENT_STATUS: ComputeAppliedEnforcementStatus = {
+  appliedRevision: 0,
+  verified: false,
+  appliedAt: null,
+  hierarchyPath: null,
+  cpuQuotaMillicores: null,
+  cpuWeight: null,
+  memoryHighBytes: null,
+  memoryMaxBytes: null,
+  memorySwapMaxBytes: null,
+  diskReadBps: null,
+  diskWriteBps: null,
+  pidsMax: null,
+  unsupportedControls: [],
+  error: null,
+};
+
+export function mapPolicy(row: ComputeContributionPolicy): ComputeContributionPolicyView {
+  const enforcement = (row.appliedEnforcementState as unknown as ComputeAppliedEnforcementStatus | null) ?? EMPTY_ENFORCEMENT_STATUS;
+  return {
+    id: row.id,
+    installationId: row.installationId,
+    enabled: row.enabled,
+    mode: row.mode as ComputeContributionMode,
+    maxCpuMillicores: row.maxCpuMillicores,
+    maxMemoryBytes: Number(row.maxMemoryBytes),
+    maxStorageBytes: Number(row.maxStorageBytes),
+    maxDiskReadBps: row.maxDiskReadBps == null ? null : Number(row.maxDiskReadBps),
+    maxDiskWriteBps: row.maxDiskWriteBps == null ? null : Number(row.maxDiskWriteBps),
+    maxPids: row.maxPids,
+    minCpuHeadroomPct: row.minCpuHeadroomPct,
+    minAvailableMemoryBytes: Number(row.minAvailableMemoryBytes),
+    minFreeStorageBytes: Number(row.minFreeStorageBytes),
+    maxConcurrentWorkloads: row.maxConcurrentWorkloads,
+    allowedWorkloadCategories: row.allowedWorkloadCategories,
+    allowedRuntimes: row.allowedRuntimes as ComputeExecutionRuntime[],
+    approvedStoragePaths: row.approvedStoragePaths,
+    approvedGpuIds: row.approvedGpuIds,
+    scheduleTimezone: row.scheduleTimezone,
+    scheduleWindows: (Array.isArray(row.scheduleWindows) ? row.scheduleWindows : []) as unknown as ComputeScheduleWindow[],
+    windowClosePolicy: row.windowClosePolicy as ComputeWindowClosePolicy,
+    protectionMode: row.protectionMode as ComputeProtectionMode,
+    cpuPressureThresholdPct: row.cpuPressureThresholdPct,
+    memoryPressureThresholdPct: row.memoryPressureThresholdPct,
+    ioPressureThresholdPct: row.ioPressureThresholdPct,
+    recoveryStabilizationSec: row.recoveryStabilizationSec,
+    criticalServices: row.criticalServices,
+    emergencyStopActive: row.emergencyStopActive,
+    emergencyStopReason: row.emergencyStopReason,
+    emergencyStopAt: row.emergencyStopAt ? row.emergencyStopAt.toISOString() : null,
+    emergencyStopByUserId: row.emergencyStopByUserId,
+    policyRevision: row.policyRevision,
+    lastAppliedRevision: row.lastAppliedRevision,
+    lastModifiedByUserId: row.lastModifiedByUserId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    enforcementStatus: enforcement,
+  };
+}
+
+export function mapPeerGrant(
+  row: ComputePeerGrant & { peer?: { peerInstallationId: string; displayName: string } },
+): ComputePeerGrantView {
+  return {
+    id: row.id,
+    peerId: row.peerId,
+    peerInstallationId: row.peer?.peerInstallationId ?? '',
+    peerDisplayName: row.peer?.displayName ?? '',
+    enabled: row.enabled,
+    maxCpuMillicores: row.maxCpuMillicores,
+    maxMemoryBytes: row.maxMemoryBytes == null ? null : Number(row.maxMemoryBytes),
+    maxStorageBytes: row.maxStorageBytes == null ? null : Number(row.maxStorageBytes),
+    allowedWorkloadCategories: row.allowedWorkloadCategories,
+    allowedRuntimes: row.allowedRuntimes as ComputeExecutionRuntime[],
+    grantedByUserId: row.grantedByUserId,
+    revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function mapAllocation(row: ComputeAllocation): ComputeAllocationView {
+  const limits = (row.appliedLimits ?? {}) as Record<string, unknown>;
+  const usage = (row.measuredUsage ?? {}) as Record<string, unknown>;
+  const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    id: row.id,
+    reservationId: row.reservationId,
+    installationId: row.installationId,
+    runtime: row.runtime as ComputeExecutionRuntime,
+    workloadCategory: row.workloadCategory,
+    cgroupPath: row.cgroupPath,
+    systemdUnit: row.systemdUnit,
+    containerId: row.containerId,
+    tempDir: row.tempDir,
+    executionIdentity: row.executionIdentity,
+    appliedCpuMillicores: numOrNull(limits.cpuMillicores),
+    appliedMemoryMaxBytes: numOrNull(limits.memoryMaxBytes),
+    appliedMemoryHighBytes: numOrNull(limits.memoryHighBytes),
+    appliedDiskReadBps: numOrNull(limits.diskReadBps),
+    appliedDiskWriteBps: numOrNull(limits.diskWriteBps),
+    appliedPidsMax: numOrNull(limits.pidsMax),
+    measuredCpuUsageUsec: numOrNull(usage.cpuUsageUsec),
+    measuredCpuThrottledUsec: numOrNull(usage.cpuThrottledUsec),
+    measuredMemoryCurrentBytes: numOrNull(usage.memoryCurrentBytes),
+    measuredMemoryPeakBytes: numOrNull(usage.memoryPeakBytes),
+    measuredPidsCurrent: numOrNull(usage.pidsCurrent),
+    oomKillCount: row.oomKillCount,
+    state: row.state as ComputeAllocationState,
+    cleanupStatus: row.cleanupStatus as ComputeCleanupStatus,
+    cleanupDetail: row.cleanupDetail,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt ? row.endedAt.toISOString() : null,
+    cleanedUpAt: row.cleanedUpAt ? row.cleanedUpAt.toISOString() : null,
+  };
+}
+
+export function mapReservation(
+  row: ComputeReservation & { allocation?: ComputeAllocation | null },
+  names?: Map<string, string>,
+): ComputeReservationView {
+  return {
+    id: row.id,
+    idempotencyKey: row.idempotencyKey,
+    requestingInstallationId: row.requestingInstallationId,
+    requestingServerName: names?.get(row.requestingInstallationId) ?? null,
+    destinationInstallationId: row.destinationInstallationId,
+    destinationServerName: names?.get(row.destinationInstallationId) ?? null,
+    workloadCategory: row.workloadCategory,
+    runtime: row.runtime as ComputeExecutionRuntime,
+    cpuMillicores: row.cpuMillicores,
+    memoryBytes: Number(row.memoryBytes),
+    storageBytes: Number(row.storageBytes),
+    diskReadBps: row.diskReadBps == null ? null : Number(row.diskReadBps),
+    diskWriteBps: row.diskWriteBps == null ? null : Number(row.diskWriteBps),
+    pidsLimit: row.pidsLimit,
+    policyRevision: row.policyRevision,
+    state: row.state as ComputeReservationState,
+    rejectionReason: row.rejectionReason,
+    revokedReason: row.revokedReason,
+    expiresAt: row.expiresAt.toISOString(),
+    renewedAt: row.renewedAt ? row.renewedAt.toISOString() : null,
+    releasedAt: row.releasedAt ? row.releasedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    allocation: row.allocation ? mapAllocation(row.allocation) : null,
+  };
+}
+
+export function mapProtectionEvent(row: ComputeProtectionEvent): ComputeProtectionEventView {
+  return {
+    id: row.id,
+    installationId: row.installationId,
+    kind: row.kind,
+    previousState: (row.previousState as ComputeProtectionState | null) ?? null,
+    nextState: (row.nextState as ComputeProtectionState | null) ?? null,
+    detail: row.detail,
+    metrics: (row.metrics as Record<string, unknown> | null) ?? null,
+    reservationId: row.reservationId,
+    allocationId: row.allocationId,
+    actorUserId: row.actorUserId,
+    correlationId: row.correlationId,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function mapDiagnosticRun(
+  row: ComputeDiagnosticRun,
+  names?: Map<string, string>,
+): ComputeDiagnosticRunView {
+  return {
+    id: row.id,
+    template: row.template as ComputeDiagnosticTemplate,
+    description: row.description,
+    destinationInstallationId: row.destinationInstallationId,
+    destinationServerName: names?.get(row.destinationInstallationId) ?? null,
+    runtime: row.runtime as ComputeExecutionRuntime,
+    requestedCpuMillicores: row.requestedCpuMillicores,
+    requestedMemoryBytes: Number(row.requestedMemoryBytes),
+    requestedStorageBytes: Number(row.requestedStorageBytes),
+    requestedDiskReadBps: row.requestedDiskReadBps == null ? null : Number(row.requestedDiskReadBps),
+    requestedDiskWriteBps: row.requestedDiskWriteBps == null ? null : Number(row.requestedDiskWriteBps),
+    requestedPidsLimit: row.requestedPidsLimit,
+    maxDurationSec: row.maxDurationSec,
+    reservationId: row.reservationId,
+    allocationId: row.allocationId,
+    status: row.status as ComputeDiagnosticRunView['status'],
+    expectedBehavior: row.expectedBehavior,
+    measurements: (row.measurements as Record<string, unknown> | null) ?? null,
+    cleanupStatus: row.cleanupStatus as ComputeCleanupStatus,
+    logs: Array.isArray(row.logs) ? row.logs.map(String) : [],
+    errorMessage: row.errorMessage,
+    initiatedByUserId: row.initiatedByUserId,
+    startedAt: row.startedAt.toISOString(),
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+  };
+}

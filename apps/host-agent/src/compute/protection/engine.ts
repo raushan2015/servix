@@ -1,0 +1,520 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type {
+  ComputeAppliedEnforcementStatus,
+  ComputeProtectionMode,
+  ComputeProtectionState,
+} from '@servix/types';
+import { readMeminfo } from '../../collectors/memory.js';
+import { env } from '../../env.js';
+import { hostCmd } from '../../host-cmd.js';
+import type { Sampler } from '../../sampler.js';
+import { ComputeCgroupManager } from '../cgroups/cgroup-manager.js';
+import { ComputeDiagnosticExecutor } from '../diagnostics/executor.js';
+import { ComputeInventoryCollector, readPsi } from '../inventory/collect.js';
+
+export interface LocalProtectionPolicyConfig {
+  installationId: string;
+  enabled: boolean;
+  emergencyStopActive: boolean;
+  emergencyStopReason: string | null;
+  protectionMode: ComputeProtectionMode;
+  maxCpuMillicores: number;
+  maxMemoryBytes: number;
+  maxDiskReadBps: number | null;
+  maxDiskWriteBps: number | null;
+  maxPids: number;
+  minCpuHeadroomPct: number;
+  minAvailableMemoryBytes: number;
+  cpuPressureThresholdPct: number;
+  memoryPressureThresholdPct: number;
+  ioPressureThresholdPct: number;
+  recoveryStabilizationSec: number;
+  criticalServices: string[];
+  approvedStoragePaths: string[];
+  policyRevision: number;
+}
+
+export interface LocalProtectionEventRecord {
+  id: string;
+  kind: string;
+  previousState: ComputeProtectionState | null;
+  nextState: ComputeProtectionState | null;
+  detail: string;
+  metrics: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface LocalProtectionSnapshot {
+  installationId: string;
+  state: ComputeProtectionState;
+  evaluatedAt: string;
+  autonomousMode: boolean;
+  productionCpuPct: number | null;
+  sharedCpuMillicores: number;
+  currentSharedCpuBudgetMillicores: number;
+  productionMemoryAvailableBytes: number | null;
+  sharedMemoryCurrentBytes: number;
+  currentSharedMemoryBudgetBytes: number;
+  cpuPressureAvg10: number | null;
+  memoryPressureAvg10: number | null;
+  ioPressureAvg10: number | null;
+  criticalServicesHealthy: boolean;
+  unhealthyServices: string[];
+  activeDiagnosticCount: number;
+  throttleActive: boolean;
+  emergencyStopActive: boolean;
+  recoveringUntil: string | null;
+  oomEventsObserved: number;
+  lastAppliedEnforcement: ComputeAppliedEnforcementStatus | null;
+  recentEvents: LocalProtectionEventRecord[];
+}
+
+const DEFAULT_POLICY: LocalProtectionPolicyConfig = {
+  installationId: 'local',
+  enabled: false,
+  emergencyStopActive: false,
+  emergencyStopReason: null,
+  protectionMode: 'balanced',
+  maxCpuMillicores: 0,
+  maxMemoryBytes: 0,
+  maxDiskReadBps: null,
+  maxDiskWriteBps: null,
+  maxPids: 64,
+  minCpuHeadroomPct: 25,
+  minAvailableMemoryBytes: 1024 * 1024 * 1024,
+  cpuPressureThresholdPct: 20,
+  memoryPressureThresholdPct: 15,
+  ioPressureThresholdPct: 30,
+  recoveryStabilizationSec: 30,
+  criticalServices: [],
+  approvedStoragePaths: ['/var/lib/servix/compute'],
+  policyRevision: 1,
+};
+
+/**
+ * Autonomous local production protection engine.
+ * Persists policy state locally on disk so protection, dynamic throttling,
+ * emergency stop, and cleanup continue working even if the API, DB, or network is down.
+ */
+export class ComputeProtectionEngine {
+  private policy: LocalProtectionPolicyConfig = { ...DEFAULT_POLICY };
+  private state: ComputeProtectionState = 'disabled';
+  private evaluatedAt = new Date().toISOString();
+  private currentSharedCpuBudgetMillicores = 0;
+  private currentSharedCpuMillicores = 0;
+  private currentSharedMemoryBytes = 0;
+  private productionCpuPct: number | null = null;
+  private productionMemoryAvailableBytes: number | null = null;
+  private cpuPressureAvg10: number | null = null;
+  private memoryPressureAvg10: number | null = null;
+  private ioPressureAvg10: number | null = null;
+  private unhealthyServices: string[] = [];
+  private recoveringUntilMs: number | null = null;
+  private oomEventsObserved = 0;
+  private throttleActive = false;
+  private lastAppliedEnforcement: ComputeAppliedEnforcementStatus | null = null;
+  private readonly events: LocalProtectionEventRecord[] = [];
+  private timer?: NodeJS.Timeout;
+  private ticking = false;
+  private readonly statePath: string;
+  private effectiveHostCpuMillicores = 1000;
+
+  constructor(
+    private readonly sampler: Sampler,
+    private readonly inventory: ComputeInventoryCollector,
+    private readonly cgroups: ComputeCgroupManager,
+    private readonly executor: ComputeDiagnosticExecutor,
+    stateDir = env.stateDir,
+  ) {
+    this.statePath = join(stateDir, 'compute-protection-state.json');
+  }
+
+  async init(): Promise<void> {
+    await this.loadPersistedState();
+    await this.reconcileOnStartup();
+    if (this.policy.enabled && !this.policy.emergencyStopActive) {
+      this.state = 'normal';
+      this.currentSharedCpuBudgetMillicores = this.policy.maxCpuMillicores;
+      this.lastAppliedEnforcement = await this.cgroups.applyPolicyLimits({
+        enabled: true,
+        policyRevision: this.policy.policyRevision,
+        maxCpuMillicores: this.policy.maxCpuMillicores,
+        maxMemoryBytes: this.policy.maxMemoryBytes,
+        maxDiskReadBps: this.policy.maxDiskReadBps,
+        maxDiskWriteBps: this.policy.maxDiskWriteBps,
+        maxPids: this.policy.maxPids,
+        approvedStoragePaths: this.policy.approvedStoragePaths,
+      });
+    } else if (this.policy.emergencyStopActive) {
+      this.state = 'emergency_stop';
+      this.currentSharedCpuBudgetMillicores = 0;
+    } else {
+      this.state = 'disabled';
+      this.currentSharedCpuBudgetMillicores = 0;
+    }
+    await this.evaluateOnce();
+  }
+
+  startLoop(intervalMs = 5_000): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      void this.evaluateOnce().catch(() => undefined);
+    }, intervalMs);
+    this.timer.unref();
+  }
+
+  stopLoop(): void {
+    clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  private async loadPersistedState(): Promise<void> {
+    try {
+      const raw = await readFile(this.statePath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<{ policy: LocalProtectionPolicyConfig }>;
+      if (parsed.policy) {
+        this.policy = { ...DEFAULT_POLICY, ...parsed.policy };
+      }
+    } catch {
+      // Fresh host without persisted compute policy yet; remains disabled by default.
+    }
+  }
+
+  private async persistState(): Promise<void> {
+    try {
+      await mkdir(env.stateDir, { recursive: true });
+      await writeFile(this.statePath, JSON.stringify({ policy: this.policy, updatedAt: new Date().toISOString() }, null, 2));
+    } catch {
+      // Non-fatal in read-only test contexts
+    }
+  }
+
+  /** On startup, clean up any orphaned servix-compute cgroups not tracked by an active execution. */
+  async reconcileOnStartup(): Promise<{ orphansFound: number; orphansCleaned: number }> {
+    const managed = await this.cgroups.listManagedAllocations();
+    let cleaned = 0;
+    for (const item of managed) {
+      const active = this.executor.listActive().some((a) => a.allocationId === item.allocationId);
+      if (!active) {
+        const res = await this.cgroups.killAndRemoveAllocation({ cgroupPath: item.cgroupPath });
+        if (res.killed) cleaned++;
+      }
+    }
+    if (managed.length > 0) {
+      this.recordEvent('reconciliation_completed', this.state, this.state, `Startup reconciliation inspected ${managed.length} cgroups and cleaned ${cleaned} orphans`, null);
+    }
+    return { orphansFound: managed.length, orphansCleaned: cleaned };
+  }
+
+  async syncPolicy(next: LocalProtectionPolicyConfig): Promise<ComputeAppliedEnforcementStatus> {
+    this.policy = { ...DEFAULT_POLICY, ...next };
+    await this.persistState();
+
+    if (this.policy.emergencyStopActive) {
+      await this.activateEmergencyStop(this.policy.emergencyStopReason ?? 'Emergency stop active in policy');
+    } else if (!this.policy.enabled) {
+      const prev = this.state;
+      this.state = 'disabled';
+      this.throttleActive = false;
+      this.recoveringUntilMs = null;
+      this.currentSharedCpuBudgetMillicores = 0;
+      await this.executor.terminateAll('protection');
+      if (prev !== 'disabled') {
+        this.recordEvent('policy_disabled', prev, 'disabled', 'Resource contribution disabled', null);
+      }
+    } else {
+      if (this.state === 'disabled') {
+        this.state = 'normal';
+        this.currentSharedCpuBudgetMillicores = this.policy.maxCpuMillicores;
+        this.recordEvent('policy_enabled', 'disabled', 'normal', `Resource contribution enabled (rev ${this.policy.policyRevision})`, null);
+      }
+    }
+
+    this.lastAppliedEnforcement = await this.cgroups.applyPolicyLimits({
+      enabled: this.policy.enabled && !this.policy.emergencyStopActive,
+      policyRevision: this.policy.policyRevision,
+      maxCpuMillicores: this.policy.maxCpuMillicores,
+      maxMemoryBytes: this.policy.maxMemoryBytes,
+      maxDiskReadBps: this.policy.maxDiskReadBps,
+      maxDiskWriteBps: this.policy.maxDiskWriteBps,
+      maxPids: this.policy.maxPids,
+      approvedStoragePaths: this.policy.approvedStoragePaths,
+    });
+
+    await this.evaluateOnce();
+    return this.lastAppliedEnforcement;
+  }
+
+  async activateEmergencyStop(reason: string): Promise<{ terminatedCount: number; snapshot: LocalProtectionSnapshot }> {
+    const prev = this.state;
+    this.policy.emergencyStopActive = true;
+    this.policy.emergencyStopReason = reason;
+    this.policy.enabled = false;
+    this.state = 'emergency_stop';
+    this.throttleActive = false;
+    this.recoveringUntilMs = null;
+    this.currentSharedCpuBudgetMillicores = 0;
+    await this.persistState();
+
+    const terminatedCount = await this.executor.terminateAll('emergency_stop');
+    this.lastAppliedEnforcement = await this.cgroups.applyPolicyLimits({
+      enabled: false,
+      policyRevision: this.policy.policyRevision,
+      maxCpuMillicores: 0,
+      maxMemoryBytes: 0,
+      maxDiskReadBps: null,
+      maxDiskWriteBps: null,
+      maxPids: 0,
+      approvedStoragePaths: this.policy.approvedStoragePaths,
+    });
+    this.recordEvent('emergency_stop_activated', prev, 'emergency_stop', `${reason} (terminated ${terminatedCount} workload(s))`, { terminatedCount });
+    return { terminatedCount, snapshot: this.getSnapshot() };
+  }
+
+  async clearEmergencyStop(): Promise<LocalProtectionSnapshot> {
+    const prev = this.state;
+    this.policy.emergencyStopActive = false;
+    this.policy.emergencyStopReason = null;
+    this.state = this.policy.enabled ? 'recovering' : 'disabled';
+    this.recoveringUntilMs = this.policy.enabled ? Date.now() + this.policy.recoveryStabilizationSec * 1000 : null;
+    await this.persistState();
+    this.recordEvent('emergency_stop_cleared', prev, this.state, 'Emergency stop cleared by authorized administrator', null);
+    return this.getSnapshot();
+  }
+
+  /** Evaluate local CPU, memory, PSI pressure, and critical services — independent of network/API. */
+  async evaluateOnce(simulatedOverride?: {
+    productionCpuPct?: number;
+    availableMemoryBytes?: number;
+    cpuPressureAvg10?: number;
+    memoryPressureAvg10?: number;
+    ioPressureAvg10?: number;
+    unhealthyServices?: string[];
+  }): Promise<LocalProtectionSnapshot> {
+    if (this.ticking) return this.getSnapshot();
+    this.ticking = true;
+    try {
+      const now = Date.now();
+      this.evaluatedAt = new Date(now).toISOString();
+
+      const cgroupDir = await this.cgroups.resolveParentCgroupDir();
+      const shared = await this.inventory.sampleSharedUsage(cgroupDir);
+      this.currentSharedCpuMillicores = shared.cpuMillicores;
+      this.currentSharedMemoryBytes = shared.memoryBytes;
+
+      if (cgroupDir) {
+        const stats = await this.cgroups.readStats(cgroupDir).catch(() => null);
+        if (stats) this.oomEventsObserved = stats.memoryOomKillEvents;
+      }
+
+      // Refresh host effective CPU capacity lazily
+      const inv = await this.inventory.collect({ approvedStoragePaths: this.policy.approvedStoragePaths }).catch(() => null);
+      if (inv) {
+        this.effectiveHostCpuMillicores = Math.max(1000, inv.cpu.effectiveMillicores);
+      }
+
+      const mem = await readMeminfo();
+      const [psiCpu, psiMem, psiIo] = await Promise.all([
+        readPsi('/proc/pressure/cpu'),
+        readPsi('/proc/pressure/memory'),
+        readPsi('/proc/pressure/io'),
+      ]);
+
+      const totalCpuPct = this.sampler.cpu.pct;
+      const sharedPct = (shared.cpuMillicores / this.effectiveHostCpuMillicores) * 100;
+      const prodCpuPct = simulatedOverride?.productionCpuPct ?? Math.max(0, Math.round((totalCpuPct - sharedPct) * 10) / 10);
+      const availMem = simulatedOverride?.availableMemoryBytes ?? mem.available;
+
+      this.productionCpuPct = prodCpuPct;
+      this.productionMemoryAvailableBytes = availMem;
+      this.cpuPressureAvg10 = simulatedOverride?.cpuPressureAvg10 ?? psiCpu.someAvg10;
+      this.memoryPressureAvg10 = simulatedOverride?.memoryPressureAvg10 ?? psiMem.someAvg10;
+      this.ioPressureAvg10 = simulatedOverride?.ioPressureAvg10 ?? psiIo.someAvg10;
+      this.unhealthyServices = simulatedOverride?.unhealthyServices ?? (await this.checkCriticalServices(this.policy.criticalServices));
+
+      if (this.policy.emergencyStopActive) {
+        this.state = 'emergency_stop';
+        this.currentSharedCpuBudgetMillicores = 0;
+        this.throttleActive = false;
+        return this.getSnapshot();
+      }
+
+      if (!this.policy.enabled) {
+        this.state = 'disabled';
+        this.currentSharedCpuBudgetMillicores = 0;
+        this.throttleActive = false;
+        return this.getSnapshot();
+      }
+
+      const modeMult =
+        this.policy.protectionMode === 'aggressive'
+          ? 0.75
+          : this.policy.protectionMode === 'conservative'
+            ? 1.25
+            : 1.0;
+
+      const cpuCritThreshold = Math.min(95, 100 - this.policy.minCpuHeadroomPct * 0.5);
+      const cpuWarnThreshold = Math.max(20, 100 - this.policy.minCpuHeadroomPct - 15 * modeMult);
+      const memCritBytes = this.policy.minAvailableMemoryBytes;
+      const memWarnBytes = Math.round(memCritBytes * 1.25);
+
+      const cpuPsiCrit = this.policy.cpuPressureThresholdPct * modeMult;
+      const memPsiCrit = this.policy.memoryPressureThresholdPct * modeMult;
+      const ioPsiCrit = this.policy.ioPressureThresholdPct * modeMult;
+
+      const isCritical =
+        this.unhealthyServices.length > 0 ||
+        availMem < memCritBytes ||
+        prodCpuPct >= cpuCritThreshold ||
+        (this.memoryPressureAvg10 ?? 0) >= memPsiCrit ||
+        (this.cpuPressureAvg10 ?? 0) >= cpuPsiCrit * 1.5;
+
+      const isThrottling =
+        !isCritical &&
+        (prodCpuPct >= cpuWarnThreshold ||
+          (this.cpuPressureAvg10 ?? 0) >= cpuPsiCrit ||
+          (this.ioPressureAvg10 ?? 0) >= ioPsiCrit);
+
+      const isRestricted =
+        !isCritical &&
+        !isThrottling &&
+        (availMem < memWarnBytes || (this.memoryPressureAvg10 ?? 0) >= memPsiCrit * 0.6);
+
+      const prevState = this.state;
+
+      if (isCritical) {
+        this.state = 'critical';
+        this.recoveringUntilMs = null;
+        this.throttleActive = false;
+        this.currentSharedCpuBudgetMillicores = 0;
+        const killed = await this.executor.terminateAll('protection');
+        if (prevState !== 'critical') {
+          this.recordEvent(
+            'protection_critical',
+            prevState,
+            'critical',
+            `Critical threshold breached (prodCpu=${prodCpuPct}%, availMem=${Math.round(availMem / 1048576)}MiB, unhealthy=${this.unhealthyServices.join(',') || 'none'}); terminated ${killed} diagnostic(s)`,
+            { prodCpuPct, availMem, killed },
+          );
+        }
+      } else if (isThrottling) {
+        this.state = 'throttling';
+        this.recoveringUntilMs = null;
+        this.throttleActive = true;
+        // Dynamically compute remaining CPU budget after production demand + reserved headroom
+        const headroomM = Math.round((this.effectiveHostCpuMillicores * this.policy.minCpuHeadroomPct) / 100);
+        const prodM = Math.round((this.effectiveHostCpuMillicores * prodCpuPct) / 100);
+        const dynamicBudget = Math.max(
+          100,
+          Math.min(this.policy.maxCpuMillicores, this.effectiveHostCpuMillicores - prodM - headroomM),
+        );
+        if (Math.abs(dynamicBudget - this.currentSharedCpuBudgetMillicores) >= 100) {
+          this.currentSharedCpuBudgetMillicores = dynamicBudget;
+          await this.cgroups.adjustParentCpuQuota(dynamicBudget);
+          this.recordEvent(
+            'cpu_throttling_adjusted',
+            prevState,
+            'throttling',
+            `Adjusted shared CPU budget to ${dynamicBudget} millicores (prodCpu=${prodCpuPct}%)`,
+            { dynamicBudget, prodCpuPct },
+          );
+        }
+      } else if (isRestricted) {
+        this.state = 'restricted';
+        this.recoveringUntilMs = null;
+        this.throttleActive = false;
+        if (prevState !== 'restricted') {
+          this.recordEvent('protection_restricted', prevState, 'restricted', 'Memory/pressure approaching reserve threshold; restricting new admissions', { availMem });
+        }
+      } else {
+        // Healthy readings: apply recovery hysteresis before returning to 'normal'
+        if (prevState === 'critical' || prevState === 'throttling' || prevState === 'restricted' || prevState === 'recovering') {
+          if (this.recoveringUntilMs == null) {
+            this.state = 'recovering';
+            this.recoveringUntilMs = now + this.policy.recoveryStabilizationSec * 1000;
+            this.recordEvent('protection_recovering', prevState, 'recovering', `Pressure cleared; stabilizing for ${this.policy.recoveryStabilizationSec}s`, null);
+          } else if (now >= this.recoveringUntilMs) {
+            this.state = 'normal';
+            this.recoveringUntilMs = null;
+            this.throttleActive = false;
+            this.currentSharedCpuBudgetMillicores = this.policy.maxCpuMillicores;
+            await this.cgroups.adjustParentCpuQuota(this.policy.maxCpuMillicores).catch(() => undefined);
+            this.recordEvent('protection_restored', 'recovering', 'normal', 'Stabilization window complete; restored full contribution budget', null);
+          } else {
+            this.state = 'recovering';
+          }
+        } else {
+          this.state = 'normal';
+          this.throttleActive = false;
+          this.currentSharedCpuBudgetMillicores = this.policy.maxCpuMillicores;
+        }
+      }
+
+      return this.getSnapshot();
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private async checkCriticalServices(services: string[]): Promise<string[]> {
+    if (!services.length) return [];
+    const unhealthy: string[] = [];
+    for (const svc of services.slice(0, 12)) {
+      if (!/^[A-Za-z0-9_.@-]+$/.test(svc)) continue;
+      const res = await hostCmd(['systemctl', 'is-active', svc], 2_000).catch(() => ({ code: 1, out: '', err: '' }));
+      const out = res.out.trim();
+      // Only flag unhealthy when systemd is present and explicitly reports inactive/failed (avoid false positives if service doesn't exist in dev container)
+      if (res.code !== 0 && (out === 'inactive' || out === 'failed' || out === 'deactivating')) {
+        unhealthy.push(svc);
+      }
+    }
+    return unhealthy;
+  }
+
+  private recordEvent(
+    kind: string,
+    previousState: ComputeProtectionState | null,
+    nextState: ComputeProtectionState | null,
+    detail: string,
+    metrics: Record<string, unknown> | null,
+  ): void {
+    this.events.unshift({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind,
+      previousState,
+      nextState,
+      detail,
+      metrics,
+      createdAt: new Date().toISOString(),
+    });
+    if (this.events.length > 100) this.events.length = 100;
+  }
+
+  getSnapshot(): LocalProtectionSnapshot {
+    return {
+      installationId: this.policy.installationId,
+      state: this.state,
+      evaluatedAt: this.evaluatedAt,
+      autonomousMode: true,
+      productionCpuPct: this.productionCpuPct,
+      sharedCpuMillicores: this.currentSharedCpuMillicores,
+      currentSharedCpuBudgetMillicores: this.currentSharedCpuBudgetMillicores,
+      productionMemoryAvailableBytes: this.productionMemoryAvailableBytes,
+      sharedMemoryCurrentBytes: this.currentSharedMemoryBytes,
+      currentSharedMemoryBudgetBytes: this.policy.enabled && !this.policy.emergencyStopActive ? this.policy.maxMemoryBytes : 0,
+      cpuPressureAvg10: this.cpuPressureAvg10,
+      memoryPressureAvg10: this.memoryPressureAvg10,
+      ioPressureAvg10: this.ioPressureAvg10,
+      criticalServicesHealthy: this.unhealthyServices.length === 0,
+      unhealthyServices: [...this.unhealthyServices],
+      activeDiagnosticCount: this.executor.activeCount(),
+      throttleActive: this.throttleActive,
+      emergencyStopActive: this.policy.emergencyStopActive,
+      recoveringUntil: this.recoveringUntilMs ? new Date(this.recoveringUntilMs).toISOString() : null,
+      oomEventsObserved: this.oomEventsObserved,
+      lastAppliedEnforcement: this.lastAppliedEnforcement,
+      recentEvents: this.events.slice(0, 20),
+    };
+  }
+}

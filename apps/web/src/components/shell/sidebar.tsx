@@ -6,7 +6,7 @@ import { GlobalServerSelector } from './global-server-selector';
 import type { PageShellConfig, SidebarSlot } from './page-config';
 import { PromoCard } from './promo-card';
 import { ServerQuickActions } from './server-quick-actions';
-import { AI_NAV, SERVER_NAV, type NavItem } from './sidebar-nav-items';
+import { AI_NAV, COMPUTE_NAV, SERVER_NAV, type NavItem } from './sidebar-nav-items';
 import { NAV } from './top-bar';
 import { t } from '@/lib/i18n';
 
@@ -45,7 +45,7 @@ export function Sidebar({
       const active =
         pathname === href ||
         (href === '/server/settings' && pathname.startsWith(`${href}/`) && !SERVER_NAV.some((n) => n.href === pathname)) ||
-        (!href.startsWith('/server') && pathname.startsWith(`${href}/`));
+        (!href.startsWith('/server') && href !== '/compute' && pathname.startsWith(`${href}/`));
       return (
         <li key={href}>
           <Link
@@ -94,10 +94,18 @@ export function Sidebar({
       </div>
       <nav
         aria-label={t('Workspace')}
-        className="shrink-0 rounded-r-[0.6rem] border border-l-0 border-[#102139] bg-[#041020] pt-[0.7rem] pb-[0.9rem]"
+        className="min-h-0 shrink overflow-y-auto rounded-r-[0.6rem] border border-l-0 border-[#102139] bg-[#041020] pt-[0.7rem] pb-[0.9rem]"
       >
         <ul className="space-y-[0.05rem] pr-[0.45rem]">
           {row(serverAccess ? SERVER_NAV.filter((n) => !n.area || areas.includes(n.area)) : [])}
+          {serverAccess && (
+            <>
+              <li aria-hidden="true" className="mt-[0.45rem] mb-[0.15rem] ml-[1.1rem] border-t border-[#102139] pt-[0.45rem] text-[0.66rem] font-semibold tracking-[0.08em] text-muted uppercase">
+                {t('Compute')}
+              </li>
+              {row(COMPUTE_NAV)}
+            </>
+          )}
           {serverManage && (
             <>
               <li aria-hidden="true" className="mt-[0.45rem] mb-[0.15rem] ml-[1.1rem] border-t border-[#102139] pt-[0.45rem] text-[0.66rem] font-semibold tracking-[0.08em] text-muted uppercase">

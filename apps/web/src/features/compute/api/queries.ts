@@ -1,0 +1,102 @@
+import type {
+  ComputeAggregatePoolView,
+  ComputeCapacityBreakdown,
+  ComputeContributionPolicyView,
+  ComputeDiagnosticRunView,
+  ComputeNodeHardwareInventory,
+  ComputePeerGrantView,
+  ComputeProtectionEventView,
+  ComputeProtectionStatusView,
+  ComputeReservationView,
+} from '@servix/types';
+import { useQuery } from '@tanstack/react-query';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { api } from '@/lib/api';
+import { LIVE, qk } from '@/lib/query-keys';
+import { useServerApi } from '@/lib/use-server-api';
+
+/** Aggregate resource pool visible to the local installation (always local-origin). */
+export function useComputePool() {
+  return useQuery({
+    queryKey: qk.compute.pool,
+    queryFn: () => api<ComputeAggregatePoolView>('/compute/pool'),
+    refetchInterval: LIVE,
+  });
+}
+
+export function useComputeInventory(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.inventory),
+    queryFn: () => sApi<ComputeNodeHardwareInventory>('/compute/inventory'),
+    enabled,
+    refetchInterval: LIVE,
+  });
+}
+
+export function useComputePolicy(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.policy),
+    queryFn: () =>
+      sApi<{ policy: ComputeContributionPolicyView; capacity: ComputeCapacityBreakdown }>('/compute/policy'),
+    enabled,
+    refetchInterval: LIVE,
+  });
+}
+
+export function useComputePeerGrants(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.peerGrants),
+    queryFn: () => sApi<ComputePeerGrantView[]>('/compute/peer-grants'),
+    enabled,
+  });
+}
+
+export function useComputeProtection(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.protection),
+    queryFn: () => sApi<ComputeProtectionStatusView>('/compute/protection'),
+    enabled,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useComputeProtectionEvents(limit = 50, enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.protectionEvents(limit)),
+    queryFn: () => sApi<ComputeProtectionEventView[]>(`/compute/protection/events?limit=${limit}`),
+    enabled,
+    refetchInterval: LIVE,
+  });
+}
+
+export function useComputeReservations(limit = 50, enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.reservations(limit)),
+    queryFn: () => sApi<ComputeReservationView[]>(`/compute/reservations?limit=${limit}`),
+    enabled,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useComputeDiagnostics(limit = 50, enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.diagnostics(limit)),
+    queryFn: () => sApi<ComputeDiagnosticRunView[]>(`/compute/diagnostics?limit=${limit}`),
+    enabled,
+    refetchInterval: 10_000,
+  });
+}

@@ -81161,6 +81161,7 @@
                       "development",
                       "staging",
                       "backup",
+                      "dedicated_compute",
                       "custom"
                     ]
                   },
@@ -81889,7 +81890,16 @@
                         "ai:chat",
                         "ai:agents",
                         "system:config",
-                        "system:power"
+                        "system:power",
+                        "compute:inventory:read",
+                        "compute:capacity:read",
+                        "compute:policy:read",
+                        "compute:policy:manage",
+                        "compute:reservations:read",
+                        "compute:diagnostics:run",
+                        "compute:protection:read",
+                        "compute:protection:manage",
+                        "compute:emergency:stop"
                       ]
                     }
                   }
@@ -82186,7 +82196,16 @@
                         "ai:chat",
                         "ai:agents",
                         "system:config",
-                        "system:power"
+                        "system:power",
+                        "compute:inventory:read",
+                        "compute:capacity:read",
+                        "compute:policy:read",
+                        "compute:policy:manage",
+                        "compute:reservations:read",
+                        "compute:diagnostics:run",
+                        "compute:protection:read",
+                        "compute:protection:manage",
+                        "compute:emergency:stop"
                       ]
                     }
                   },
@@ -82644,6 +82663,7 @@
                       "development",
                       "staging",
                       "backup",
+                      "dedicated_compute",
                       "custom"
                     ]
                   },
@@ -82691,7 +82711,16 @@
                         "ai:chat",
                         "ai:agents",
                         "system:config",
-                        "system:power"
+                        "system:power",
+                        "compute:inventory:read",
+                        "compute:capacity:read",
+                        "compute:policy:read",
+                        "compute:policy:manage",
+                        "compute:reservations:read",
+                        "compute:diagnostics:run",
+                        "compute:protection:read",
+                        "compute:protection:manage",
+                        "compute:emergency:stop"
                       ]
                     }
                   },
@@ -83594,7 +83623,16 @@
                         "ai:chat",
                         "ai:agents",
                         "system:config",
-                        "system:power"
+                        "system:power",
+                        "compute:inventory:read",
+                        "compute:capacity:read",
+                        "compute:policy:read",
+                        "compute:policy:manage",
+                        "compute:reservations:read",
+                        "compute:diagnostics:run",
+                        "compute:protection:read",
+                        "compute:protection:manage",
+                        "compute:emergency:stop"
                       ]
                     }
                   },
@@ -83895,7 +83933,16 @@
                         "ai:chat",
                         "ai:agents",
                         "system:config",
-                        "system:power"
+                        "system:power",
+                        "compute:inventory:read",
+                        "compute:capacity:read",
+                        "compute:policy:read",
+                        "compute:policy:manage",
+                        "compute:reservations:read",
+                        "compute:diagnostics:run",
+                        "compute:protection:read",
+                        "compute:protection:manage",
+                        "compute:emergency:stop"
                       ]
                     }
                   },
@@ -87285,6 +87332,2708 @@
         "security": [],
         "description": "No sign-in needed."
       }
+    },
+    "/api/v1/compute/pool": {
+      "get": {
+        "operationId": "ComputeController_pool",
+        "parameters": [
+          {
+            "name": "refresh",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeAggregatePoolView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get aggregate infrastructure resource pool and connected nodes",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:capacity:read`."
+      }
+    },
+    "/api/v1/compute/inventory": {
+      "get": {
+        "operationId": "ComputeController_inventory",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeNodeHardwareInventory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get local node hardware inventory and OS enforcement capabilities",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:inventory:read`."
+      }
+    },
+    "/api/v1/compute/capacity": {
+      "get": {
+        "operationId": "ComputeController_capacity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeCapacityAdvertisement"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get local node capacity breakdown and advertisement snapshot",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:capacity:read`."
+      }
+    },
+    "/api/v1/compute/policy": {
+      "get": {
+        "operationId": "ComputeController_policy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "$ref": "#/components/schemas/ComputeContributionPolicyView"
+                    },
+                    "capacity": {
+                      "$ref": "#/components/schemas/ComputeCapacityBreakdown"
+                    }
+                  },
+                  "required": [
+                    "policy",
+                    "capacity"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get local resource contribution policy and capacity preview",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:policy:read`."
+      },
+      "put": {
+        "operationId": "ComputeController_updatePolicy",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "disabled",
+                      "fixed",
+                      "dynamic",
+                      "scheduled"
+                    ]
+                  },
+                  "maxCpuMillicores": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1024000
+                  },
+                  "maxMemoryBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 17592186044416
+                  },
+                  "maxStorageBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1125899906842624
+                  },
+                  "maxDiskReadBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 107374182400
+                  },
+                  "maxDiskWriteBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 107374182400
+                  },
+                  "maxPids": {
+                    "type": "integer",
+                    "minimum": 4,
+                    "maximum": 100000
+                  },
+                  "minCpuHeadroomPct": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 95
+                  },
+                  "minAvailableMemoryBytes": {
+                    "type": "integer",
+                    "minimum": 67108864,
+                    "maximum": 17592186044416
+                  },
+                  "minFreeStorageBytes": {
+                    "type": "integer",
+                    "minimum": 268435456,
+                    "maximum": 1125899906842624
+                  },
+                  "maxConcurrentWorkloads": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 64
+                  },
+                  "allowedWorkloadCategories": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "allowedRuntimes": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "restricted_host",
+                        "docker",
+                        "kvm_libvirt"
+                      ]
+                    }
+                  },
+                  "approvedStoragePaths": {
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "approvedGpuIds": {
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "scheduleTimezone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "scheduleWindows": {
+                    "maxItems": 21,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "daysOfWeek": {
+                          "minItems": 1,
+                          "maxItems": 7,
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 6
+                          }
+                        },
+                        "startTime": {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                          "example": "22:00"
+                        },
+                        "endTime": {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                          "example": "22:00"
+                        }
+                      },
+                      "required": [
+                        "daysOfWeek",
+                        "startTime",
+                        "endTime"
+                      ]
+                    }
+                  },
+                  "windowClosePolicy": {
+                    "type": "string",
+                    "enum": [
+                      "drain",
+                      "reclaim"
+                    ]
+                  },
+                  "protectionMode": {
+                    "type": "string",
+                    "enum": [
+                      "conservative",
+                      "balanced",
+                      "aggressive"
+                    ]
+                  },
+                  "cpuPressureThresholdPct": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "memoryPressureThresholdPct": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "ioPressureThresholdPct": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "recoveryStabilizationSec": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 3600
+                  },
+                  "criticalServices": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.@-]{1,128}$",
+                      "example": "postgresql.service"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeContributionPolicyView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Update resource contribution policy and apply host cgroup enforcement",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:policy:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`)."
+      }
+    },
+    "/api/v1/compute/peer-grants": {
+      "get": {
+        "operationId": "ComputeController_listPeerGrants",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComputePeerGrantView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List explicit peer contribution authorizations",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:policy:read`."
+      }
+    },
+    "/api/v1/compute/peer-grants/{peerId}": {
+      "put": {
+        "operationId": "ComputeController_upsertPeerGrant",
+        "parameters": [
+          {
+            "name": "peerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "maxCpuMillicores": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 1024000
+                  },
+                  "maxMemoryBytes": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 16777216,
+                    "maximum": 17592186044416
+                  },
+                  "maxStorageBytes": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 16777216,
+                    "maximum": 1125899906842624
+                  },
+                  "allowedWorkloadCategories": {
+                    "default": [
+                      "diagnostic"
+                    ],
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "allowedRuntimes": {
+                    "default": [
+                      "restricted_host"
+                    ],
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "restricted_host",
+                        "docker",
+                        "kvm_libvirt"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputePeerGrantView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Grant, update, or revoke Compute contribution access for a connected peer",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:policy:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`)."
+      }
+    },
+    "/api/v1/compute/reservations": {
+      "get": {
+        "operationId": "ComputeController_listReservations",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComputeReservationView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List resource reservations and active workload allocations",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:reservations:read`."
+      },
+      "post": {
+        "operationId": "ComputeController_createReservation",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "example": "resv-0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+                  },
+                  "workloadCategory": {
+                    "default": "diagnostic",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "runtime": {
+                    "default": "restricted_host",
+                    "type": "string",
+                    "enum": [
+                      "restricted_host",
+                      "docker",
+                      "kvm_libvirt"
+                    ]
+                  },
+                  "cpuMillicores": {
+                    "type": "integer",
+                    "minimum": 50,
+                    "maximum": 1024000
+                  },
+                  "memoryBytes": {
+                    "type": "integer",
+                    "minimum": 16777216,
+                    "maximum": 17592186044416
+                  },
+                  "storageBytes": {
+                    "default": 67108864,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1125899906842624
+                  },
+                  "diskReadBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 107374182400
+                  },
+                  "diskWriteBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 107374182400
+                  },
+                  "pidsLimit": {
+                    "default": 32,
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 4096
+                  },
+                  "leaseSeconds": {
+                    "default": 120,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 600
+                  }
+                },
+                "required": [
+                  "idempotencyKey",
+                  "cpuMillicores",
+                  "memoryBytes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeReservationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create an atomic resource reservation for bounded diagnostic verification",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:diagnostics:run`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/reservations/{id}/renew": {
+      "post": {
+        "operationId": "ComputeController_renewReservation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "leaseSeconds": {
+                    "default": 120,
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 600
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeReservationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Renew an active resource reservation lease",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:diagnostics:run`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/reservations/{id}/release": {
+      "post": {
+        "operationId": "ComputeController_releaseReservation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeReservationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Release a resource reservation and reconcile associated cleanup",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:diagnostics:run`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/protection": {
+      "get": {
+        "operationId": "ComputeController_protection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeProtectionStatusView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get local production protection state, pressure metrics, and recent events",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:protection:read`."
+      }
+    },
+    "/api/v1/compute/protection/events": {
+      "get": {
+        "operationId": "ComputeController_protectionEvents",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComputeProtectionEventView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List production protection and resource reclamation events",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:protection:read`."
+      }
+    },
+    "/api/v1/compute/emergency-stop": {
+      "post": {
+        "operationId": "ComputeController_emergencyStop",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "default": "Administrator triggered emergency stop",
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "$ref": "#/components/schemas/ComputeContributionPolicyView"
+                    },
+                    "terminatedCount": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "policy",
+                    "terminatedCount"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Immediately stop Compute contribution and terminate active shared diagnostics",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:emergency:stop`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/emergency-stop/clear": {
+      "post": {
+        "operationId": "ComputeController_clearEmergencyStop",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeContributionPolicyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Clear an active Compute emergency stop after administrator verification",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:protection:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`)."
+      }
+    },
+    "/api/v1/compute/diagnostics": {
+      "get": {
+        "operationId": "ComputeController_listDiagnostics",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComputeDiagnosticRunView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List bounded resource enforcement diagnostic runs",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:diagnostics:run`."
+      }
+    },
+    "/api/v1/compute/diagnostics/run": {
+      "post": {
+        "operationId": "ComputeController_runDiagnostic",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "template": {
+                    "type": "string",
+                    "enum": [
+                      "cpu_quota_verify",
+                      "memory_limit_verify",
+                      "disk_io_verify",
+                      "pids_limit_verify",
+                      "reservation_contention_verify",
+                      "dynamic_throttle_verify",
+                      "emergency_stop_verify",
+                      "cleanup_verify"
+                    ]
+                  },
+                  "destinationPeerId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+                  },
+                  "runtime": {
+                    "default": "restricted_host",
+                    "type": "string",
+                    "enum": [
+                      "restricted_host",
+                      "docker"
+                    ]
+                  },
+                  "cpuMillicores": {
+                    "default": 500,
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 8000
+                  },
+                  "memoryBytes": {
+                    "default": 134217728,
+                    "type": "integer",
+                    "minimum": 33554432,
+                    "maximum": 2147483648
+                  },
+                  "storageBytes": {
+                    "default": 67108864,
+                    "type": "integer",
+                    "minimum": 16777216,
+                    "maximum": 2147483648
+                  },
+                  "diskReadBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 524288000
+                  },
+                  "diskWriteBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 524288000
+                  },
+                  "pidsLimit": {
+                    "default": 16,
+                    "type": "integer",
+                    "minimum": 4,
+                    "maximum": 256
+                  },
+                  "durationSec": {
+                    "default": 8,
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 60
+                  },
+                  "confirmProductionExecution": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "template"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeDiagnosticRunView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Run a predefined bounded diagnostic test to verify Linux resource enforcement",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:diagnostics:run`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`)."
+      }
+    },
+    "/api/v1/compute/diagnostics/{id}/cancel": {
+      "post": {
+        "operationId": "ComputeController_cancelDiagnostic",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeDiagnosticRunView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cancel an active diagnostic test and verify cleanup",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:diagnostics:run`. An API key needs full access."
+      }
+    },
+    "/api/v1/connect/peer/compute/capacity": {
+      "post": {
+        "operationId": "ComputePeerController_capacity",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 65536
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sealed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sealed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Exchange authenticated Compute hardware inventory and eligible capacity advertisement",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/reservations": {
+      "post": {
+        "operationId": "ComputePeerController_reserve",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 65536
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sealed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sealed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Request an atomic destination-owned Compute resource reservation from a peer",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/reservations/{id}/renew": {
+      "post": {
+        "operationId": "ComputePeerController_renew",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 65536
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sealed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sealed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Renew a peer-held Compute reservation lease",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/reservations/{id}/release": {
+      "post": {
+        "operationId": "ComputePeerController_release",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 65536
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sealed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sealed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Release a peer-held Compute reservation",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
     }
   },
   "info": {
@@ -87445,6 +90194,10 @@
     {
       "name": "Servix Connect",
       "description": "Multi-server discovery, cryptographic pairing, trust management and read-only remote monitoring"
+    },
+    {
+      "name": "Servix Compute",
+      "description": "Distributed resource pool, contribution policies, atomic reservations, OS enforcement and production protection"
     },
     {
       "name": "Updates",
@@ -88077,11 +90830,11 @@
         "type": "string",
         "enum": [
           "custom",
+          "docker",
           "backup",
           "monitoring",
           "updates",
           "maintenance",
-          "docker",
           "database",
           "sync",
           "reports"
@@ -91089,6 +93842,2071 @@
           "createdAt"
         ]
       },
+      "ComputeAggregatePoolView": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string"
+          },
+          "localInstallationId": {
+            "type": "string"
+          },
+          "totalPhysicalCpuMillicores": {
+            "type": "number"
+          },
+          "totalEffectiveCpuMillicores": {
+            "type": "number"
+          },
+          "totalInstalledMemoryBytes": {
+            "type": "number"
+          },
+          "totalApprovedStorageBytes": {
+            "type": "number"
+          },
+          "totalGpus": {
+            "type": "number"
+          },
+          "weightedCpuUtilizationPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "weightedMemoryUtilizationPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "totalContributedCpuMillicores": {
+            "type": "number"
+          },
+          "totalContributedMemoryBytes": {
+            "type": "number"
+          },
+          "totalContributedStorageBytes": {
+            "type": "number"
+          },
+          "totalEligibleCpuMillicores": {
+            "type": "number"
+          },
+          "totalEligibleMemoryBytes": {
+            "type": "number"
+          },
+          "totalEligibleStorageBytes": {
+            "type": "number"
+          },
+          "totalReservedCpuMillicores": {
+            "type": "number"
+          },
+          "totalReservedMemoryBytes": {
+            "type": "number"
+          },
+          "totalReservedStorageBytes": {
+            "type": "number"
+          },
+          "totalActiveSharedCpuMillicores": {
+            "type": "number"
+          },
+          "totalActiveSharedMemoryBytes": {
+            "type": "number"
+          },
+          "onlineNodeCount": {
+            "type": "number"
+          },
+          "contributingNodeCount": {
+            "type": "number"
+          },
+          "restrictedNodeCount": {
+            "type": "number"
+          },
+          "protectedNodeCount": {
+            "type": "number"
+          },
+          "unavailableNodeCount": {
+            "type": "number"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeNodeSummary"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "localInstallationId",
+          "totalPhysicalCpuMillicores",
+          "totalEffectiveCpuMillicores",
+          "totalInstalledMemoryBytes",
+          "totalApprovedStorageBytes",
+          "totalGpus",
+          "weightedCpuUtilizationPct",
+          "weightedMemoryUtilizationPct",
+          "totalContributedCpuMillicores",
+          "totalContributedMemoryBytes",
+          "totalContributedStorageBytes",
+          "totalEligibleCpuMillicores",
+          "totalEligibleMemoryBytes",
+          "totalEligibleStorageBytes",
+          "totalReservedCpuMillicores",
+          "totalReservedMemoryBytes",
+          "totalReservedStorageBytes",
+          "totalActiveSharedCpuMillicores",
+          "totalActiveSharedMemoryBytes",
+          "onlineNodeCount",
+          "contributingNodeCount",
+          "restrictedNodeCount",
+          "protectedNodeCount",
+          "unavailableNodeCount",
+          "nodes"
+        ]
+      },
+      "ComputeAllocationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reservationId": {
+            "type": "string"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string",
+            "enum": [
+              "restricted_host",
+              "docker",
+              "kvm_libvirt"
+            ]
+          },
+          "workloadCategory": {
+            "type": "string"
+          },
+          "cgroupPath": {
+            "type": "string",
+            "nullable": true
+          },
+          "systemdUnit": {
+            "type": "string",
+            "nullable": true
+          },
+          "containerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "tempDir": {
+            "type": "string",
+            "nullable": true
+          },
+          "executionIdentity": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedCpuMillicores": {
+            "type": "number",
+            "nullable": true
+          },
+          "appliedMemoryMaxBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "appliedMemoryHighBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "appliedDiskReadBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "appliedDiskWriteBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "appliedPidsMax": {
+            "type": "number",
+            "nullable": true
+          },
+          "measuredCpuUsageUsec": {
+            "type": "number",
+            "nullable": true
+          },
+          "measuredCpuThrottledUsec": {
+            "type": "number",
+            "nullable": true
+          },
+          "measuredMemoryCurrentBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "measuredMemoryPeakBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "measuredPidsCurrent": {
+            "type": "number",
+            "nullable": true
+          },
+          "oomKillCount": {
+            "type": "number"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "failed",
+              "completed",
+              "reconciling",
+              "preparing",
+              "stopping",
+              "terminated",
+              "cleaned"
+            ]
+          },
+          "cleanupStatus": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "partial",
+              "verified",
+              "pending"
+            ]
+          },
+          "cleanupDetail": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "endedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "cleanedUpAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "reservationId",
+          "installationId",
+          "runtime",
+          "workloadCategory",
+          "cgroupPath",
+          "systemdUnit",
+          "containerId",
+          "tempDir",
+          "executionIdentity",
+          "appliedCpuMillicores",
+          "appliedMemoryMaxBytes",
+          "appliedMemoryHighBytes",
+          "appliedDiskReadBps",
+          "appliedDiskWriteBps",
+          "appliedPidsMax",
+          "measuredCpuUsageUsec",
+          "measuredCpuThrottledUsec",
+          "measuredMemoryCurrentBytes",
+          "measuredMemoryPeakBytes",
+          "measuredPidsCurrent",
+          "oomKillCount",
+          "state",
+          "cleanupStatus",
+          "cleanupDetail",
+          "startedAt",
+          "endedAt",
+          "cleanedUpAt"
+        ]
+      },
+      "ComputeAppliedEnforcementStatus": {
+        "type": "object",
+        "properties": {
+          "appliedRevision": {
+            "type": "number"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "appliedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "hierarchyPath": {
+            "type": "string",
+            "nullable": true
+          },
+          "cpuQuotaMillicores": {
+            "type": "number",
+            "nullable": true
+          },
+          "cpuWeight": {
+            "type": "number",
+            "nullable": true
+          },
+          "memoryHighBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "memoryMaxBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "memorySwapMaxBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "diskReadBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "diskWriteBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "pidsMax": {
+            "type": "number",
+            "nullable": true
+          },
+          "unsupportedControls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "appliedRevision",
+          "verified",
+          "appliedAt",
+          "hierarchyPath",
+          "cpuQuotaMillicores",
+          "cpuWeight",
+          "memoryHighBytes",
+          "memoryMaxBytes",
+          "memorySwapMaxBytes",
+          "diskReadBps",
+          "diskWriteBps",
+          "pidsMax",
+          "unsupportedControls",
+          "error"
+        ]
+      },
+      "ComputeCapacityAdvertisement": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string",
+            "enum": [
+              "custom",
+              "backup",
+              "production",
+              "development",
+              "staging",
+              "dedicated_compute"
+            ],
+            "nullable": true
+          },
+          "customRoleLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "computeProtocolVersion": {
+            "type": "string"
+          },
+          "snapshotSequence": {
+            "type": "number"
+          },
+          "snapshotTimestamp": {
+            "type": "string"
+          },
+          "ttlSec": {
+            "type": "number"
+          },
+          "policyRevision": {
+            "type": "number"
+          },
+          "contributionEnabled": {
+            "type": "boolean"
+          },
+          "contributionMode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "disabled",
+              "dynamic",
+              "scheduled"
+            ]
+          },
+          "protectionState": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "normal",
+              "disabled",
+              "restricted",
+              "throttling",
+              "emergency_stop",
+              "recovering"
+            ]
+          },
+          "inventory": {
+            "$ref": "#/components/schemas/ComputeNodeHardwareInventory"
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/ComputeCapacityBreakdown"
+          },
+          "supportedRuntimes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "restricted_host",
+                "docker",
+                "kvm_libvirt"
+              ]
+            }
+          },
+          "enforcementCapabilities": {
+            "$ref": "#/components/schemas/ComputeEnforcementCapabilities"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CONTRIBUTION_DISABLED",
+                "EMERGENCY_STOP_ACTIVE",
+                "NODE_OFFLINE",
+                "TELEMETRY_STALE",
+                "TELEMETRY_UNAVAILABLE",
+                "PEER_NOT_AUTHORIZED",
+                "UNSUPPORTED_ENFORCEMENT",
+                "CRITICAL_PRESSURE",
+                "CRITICAL_SERVICE_UNHEALTHY",
+                "SCHEDULE_INACTIVE",
+                "PROTECTION_CRITICAL",
+                "PROTECTION_RESTRICTED",
+                "MAX_WORKLOADS_REACHED",
+                "ENFORCEMENT_NOT_VERIFIED",
+                "INSUFFICIENT_CPU",
+                "INSUFFICIENT_MEMORY",
+                "INSUFFICIENT_STORAGE"
+              ]
+            }
+          }
+        },
+        "required": [
+          "installationId",
+          "serverName",
+          "roleLabel",
+          "customRoleLabel",
+          "computeProtocolVersion",
+          "snapshotSequence",
+          "snapshotTimestamp",
+          "ttlSec",
+          "policyRevision",
+          "contributionEnabled",
+          "contributionMode",
+          "protectionState",
+          "inventory",
+          "capacity",
+          "supportedRuntimes",
+          "enforcementCapabilities",
+          "reasonCodes"
+        ]
+      },
+      "ComputeCapacityBreakdown": {
+        "type": "object",
+        "properties": {
+          "physicalCpuMillicores": {
+            "type": "number"
+          },
+          "effectiveCpuMillicores": {
+            "type": "number"
+          },
+          "nonSharedCpuDemandMillicores": {
+            "type": "number",
+            "nullable": true
+          },
+          "sharedCpuUsageMillicores": {
+            "type": "number"
+          },
+          "reservedCpuHeadroomMillicores": {
+            "type": "number"
+          },
+          "maxContributedCpuMillicores": {
+            "type": "number"
+          },
+          "committedCpuMillicores": {
+            "type": "number"
+          },
+          "pendingReservedCpuMillicores": {
+            "type": "number"
+          },
+          "eligibleCpuMillicores": {
+            "type": "number"
+          },
+          "enforceableCpuMillicores": {
+            "type": "number"
+          },
+          "totalMemoryBytes": {
+            "type": "number"
+          },
+          "availableMemoryBytes": {
+            "type": "number"
+          },
+          "sharedMemoryUsageBytes": {
+            "type": "number"
+          },
+          "minAvailableMemoryReserveBytes": {
+            "type": "number"
+          },
+          "maxContributedMemoryBytes": {
+            "type": "number"
+          },
+          "committedMemoryBytes": {
+            "type": "number"
+          },
+          "pendingReservedMemoryBytes": {
+            "type": "number"
+          },
+          "eligibleMemoryBytes": {
+            "type": "number"
+          },
+          "enforceableMemoryBytes": {
+            "type": "number"
+          },
+          "approvedStorageTotalBytes": {
+            "type": "number"
+          },
+          "approvedStorageAvailableBytes": {
+            "type": "number"
+          },
+          "sharedStorageUsageBytes": {
+            "type": "number"
+          },
+          "minFreeStorageReserveBytes": {
+            "type": "number"
+          },
+          "maxContributedStorageBytes": {
+            "type": "number"
+          },
+          "committedStorageBytes": {
+            "type": "number"
+          },
+          "pendingReservedStorageBytes": {
+            "type": "number"
+          },
+          "eligibleStorageBytes": {
+            "type": "number"
+          },
+          "activeWorkloadsCount": {
+            "type": "number"
+          },
+          "maxConcurrentWorkloads": {
+            "type": "number"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CONTRIBUTION_DISABLED",
+                "EMERGENCY_STOP_ACTIVE",
+                "NODE_OFFLINE",
+                "TELEMETRY_STALE",
+                "TELEMETRY_UNAVAILABLE",
+                "PEER_NOT_AUTHORIZED",
+                "UNSUPPORTED_ENFORCEMENT",
+                "CRITICAL_PRESSURE",
+                "CRITICAL_SERVICE_UNHEALTHY",
+                "SCHEDULE_INACTIVE",
+                "PROTECTION_CRITICAL",
+                "PROTECTION_RESTRICTED",
+                "MAX_WORKLOADS_REACHED",
+                "ENFORCEMENT_NOT_VERIFIED",
+                "INSUFFICIENT_CPU",
+                "INSUFFICIENT_MEMORY",
+                "INSUFFICIENT_STORAGE"
+              ]
+            }
+          }
+        },
+        "required": [
+          "physicalCpuMillicores",
+          "effectiveCpuMillicores",
+          "nonSharedCpuDemandMillicores",
+          "sharedCpuUsageMillicores",
+          "reservedCpuHeadroomMillicores",
+          "maxContributedCpuMillicores",
+          "committedCpuMillicores",
+          "pendingReservedCpuMillicores",
+          "eligibleCpuMillicores",
+          "enforceableCpuMillicores",
+          "totalMemoryBytes",
+          "availableMemoryBytes",
+          "sharedMemoryUsageBytes",
+          "minAvailableMemoryReserveBytes",
+          "maxContributedMemoryBytes",
+          "committedMemoryBytes",
+          "pendingReservedMemoryBytes",
+          "eligibleMemoryBytes",
+          "enforceableMemoryBytes",
+          "approvedStorageTotalBytes",
+          "approvedStorageAvailableBytes",
+          "sharedStorageUsageBytes",
+          "minFreeStorageReserveBytes",
+          "maxContributedStorageBytes",
+          "committedStorageBytes",
+          "pendingReservedStorageBytes",
+          "eligibleStorageBytes",
+          "activeWorkloadsCount",
+          "maxConcurrentWorkloads",
+          "eligible",
+          "reasonCodes"
+        ]
+      },
+      "ComputeContributionPolicyView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "disabled",
+              "dynamic",
+              "scheduled"
+            ]
+          },
+          "maxCpuMillicores": {
+            "type": "number"
+          },
+          "maxMemoryBytes": {
+            "type": "number"
+          },
+          "maxStorageBytes": {
+            "type": "number"
+          },
+          "maxDiskReadBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxDiskWriteBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxPids": {
+            "type": "number"
+          },
+          "minCpuHeadroomPct": {
+            "type": "number"
+          },
+          "minAvailableMemoryBytes": {
+            "type": "number"
+          },
+          "minFreeStorageBytes": {
+            "type": "number"
+          },
+          "maxConcurrentWorkloads": {
+            "type": "number"
+          },
+          "allowedWorkloadCategories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowedRuntimes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "restricted_host",
+                "docker",
+                "kvm_libvirt"
+              ]
+            }
+          },
+          "approvedStoragePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvedGpuIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scheduleTimezone": {
+            "type": "string"
+          },
+          "scheduleWindows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeScheduleWindow"
+            }
+          },
+          "windowClosePolicy": {
+            "type": "string",
+            "enum": [
+              "drain",
+              "reclaim"
+            ]
+          },
+          "protectionMode": {
+            "type": "string",
+            "enum": [
+              "conservative",
+              "balanced",
+              "aggressive"
+            ]
+          },
+          "cpuPressureThresholdPct": {
+            "type": "number"
+          },
+          "memoryPressureThresholdPct": {
+            "type": "number"
+          },
+          "ioPressureThresholdPct": {
+            "type": "number"
+          },
+          "recoveryStabilizationSec": {
+            "type": "number"
+          },
+          "criticalServices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "emergencyStopActive": {
+            "type": "boolean"
+          },
+          "emergencyStopReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "emergencyStopAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "emergencyStopByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "policyRevision": {
+            "type": "number"
+          },
+          "lastAppliedRevision": {
+            "type": "number"
+          },
+          "lastModifiedByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "enforcementStatus": {
+            "$ref": "#/components/schemas/ComputeAppliedEnforcementStatus"
+          }
+        },
+        "required": [
+          "id",
+          "installationId",
+          "enabled",
+          "mode",
+          "maxCpuMillicores",
+          "maxMemoryBytes",
+          "maxStorageBytes",
+          "maxDiskReadBps",
+          "maxDiskWriteBps",
+          "maxPids",
+          "minCpuHeadroomPct",
+          "minAvailableMemoryBytes",
+          "minFreeStorageBytes",
+          "maxConcurrentWorkloads",
+          "allowedWorkloadCategories",
+          "allowedRuntimes",
+          "approvedStoragePaths",
+          "approvedGpuIds",
+          "scheduleTimezone",
+          "scheduleWindows",
+          "windowClosePolicy",
+          "protectionMode",
+          "cpuPressureThresholdPct",
+          "memoryPressureThresholdPct",
+          "ioPressureThresholdPct",
+          "recoveryStabilizationSec",
+          "criticalServices",
+          "emergencyStopActive",
+          "emergencyStopReason",
+          "emergencyStopAt",
+          "emergencyStopByUserId",
+          "policyRevision",
+          "lastAppliedRevision",
+          "lastModifiedByUserId",
+          "createdAt",
+          "updatedAt",
+          "enforcementStatus"
+        ]
+      },
+      "ComputeCpuInventory": {
+        "type": "object",
+        "properties": {
+          "manufacturer": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "physicalCores": {
+            "type": "number"
+          },
+          "logicalProcessors": {
+            "type": "number"
+          },
+          "effectiveMillicores": {
+            "type": "number",
+            "description": "Effective schedulable CPU capacity in millicores (1000 = 1 logical CPU-equivalent)."
+          },
+          "existingQuotaMillicores": {
+            "type": "number",
+            "nullable": true
+          },
+          "existingAffinityCpus": {
+            "type": "string",
+            "nullable": true
+          },
+          "utilizationPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "sharedUsageMillicores": {
+            "type": "number"
+          },
+          "nonSharedDemandMillicores": {
+            "type": "number",
+            "nullable": true
+          },
+          "loadAverage": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "nullable": true
+          },
+          "temperatureC": {
+            "type": "number",
+            "nullable": true
+          },
+          "frequencyMhz": {
+            "type": "number",
+            "nullable": true
+          },
+          "psiSomeAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "psiFullAvg10": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "manufacturer",
+          "model",
+          "arch",
+          "physicalCores",
+          "logicalProcessors",
+          "effectiveMillicores",
+          "existingQuotaMillicores",
+          "existingAffinityCpus",
+          "utilizationPct",
+          "sharedUsageMillicores",
+          "nonSharedDemandMillicores",
+          "loadAverage",
+          "temperatureC",
+          "frequencyMhz",
+          "psiSomeAvg10",
+          "psiFullAvg10"
+        ]
+      },
+      "ComputeDiagnosticRunView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "cpu_quota_verify",
+              "memory_limit_verify",
+              "disk_io_verify",
+              "pids_limit_verify",
+              "reservation_contention_verify",
+              "dynamic_throttle_verify",
+              "emergency_stop_verify",
+              "cleanup_verify"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "destinationInstallationId": {
+            "type": "string"
+          },
+          "destinationServerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "runtime": {
+            "type": "string",
+            "enum": [
+              "restricted_host",
+              "docker",
+              "kvm_libvirt"
+            ]
+          },
+          "requestedCpuMillicores": {
+            "type": "number"
+          },
+          "requestedMemoryBytes": {
+            "type": "number"
+          },
+          "requestedStorageBytes": {
+            "type": "number"
+          },
+          "requestedDiskReadBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "requestedDiskWriteBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "requestedPidsLimit": {
+            "type": "number"
+          },
+          "maxDurationSec": {
+            "type": "number"
+          },
+          "reservationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "allocationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "failed",
+              "cancelled",
+              "queued",
+              "terminated",
+              "passed"
+            ]
+          },
+          "expectedBehavior": {
+            "type": "string"
+          },
+          "measurements": {
+            "type": "object",
+            "additionalProperties": {},
+            "nullable": true
+          },
+          "cleanupStatus": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "partial",
+              "verified",
+              "pending"
+            ]
+          },
+          "logs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "initiatedByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "template",
+          "description",
+          "destinationInstallationId",
+          "destinationServerName",
+          "runtime",
+          "requestedCpuMillicores",
+          "requestedMemoryBytes",
+          "requestedStorageBytes",
+          "requestedDiskReadBps",
+          "requestedDiskWriteBps",
+          "requestedPidsLimit",
+          "maxDurationSec",
+          "reservationId",
+          "allocationId",
+          "status",
+          "expectedBehavior",
+          "measurements",
+          "cleanupStatus",
+          "logs",
+          "errorMessage",
+          "initiatedByUserId",
+          "startedAt",
+          "completedAt"
+        ]
+      },
+      "ComputeEnforcementCapabilities": {
+        "type": "object",
+        "properties": {
+          "cgroupsVersion": {
+            "type": "string",
+            "enum": [
+              "none",
+              "v2",
+              "v1",
+              "hybrid"
+            ]
+          },
+          "systemdAvailable": {
+            "type": "boolean"
+          },
+          "systemdVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "cgroupHierarchy": {
+            "type": "string",
+            "enum": [
+              "systemd_slice",
+              "cgroupfs_v2",
+              "unsupported"
+            ]
+          },
+          "sliceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "delegatedControllers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cpuQuotaSupported": {
+            "type": "boolean"
+          },
+          "cpuWeightSupported": {
+            "type": "boolean"
+          },
+          "cpusetSupported": {
+            "type": "boolean"
+          },
+          "memoryMaxSupported": {
+            "type": "boolean"
+          },
+          "memoryHighSupported": {
+            "type": "boolean"
+          },
+          "memorySwapMaxSupported": {
+            "type": "boolean"
+          },
+          "ioMaxSupported": {
+            "type": "boolean"
+          },
+          "pidsMaxSupported": {
+            "type": "boolean"
+          },
+          "psiSupported": {
+            "type": "boolean"
+          },
+          "storageQuotaSupported": {
+            "type": "boolean"
+          },
+          "networkBandwidthSupported": {
+            "type": "boolean"
+          },
+          "restrictedHostSupported": {
+            "type": "boolean"
+          },
+          "dockerAvailable": {
+            "type": "boolean"
+          },
+          "dockerCgroupDriver": {
+            "type": "string",
+            "nullable": true
+          },
+          "dockerIsolationSupported": {
+            "type": "boolean"
+          },
+          "kvmAvailable": {
+            "type": "boolean"
+          },
+          "libvirtAvailable": {
+            "type": "boolean"
+          },
+          "incusAvailable": {
+            "type": "boolean"
+          },
+          "unsupportedReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "cgroupsVersion",
+          "systemdAvailable",
+          "systemdVersion",
+          "cgroupHierarchy",
+          "sliceName",
+          "delegatedControllers",
+          "cpuQuotaSupported",
+          "cpuWeightSupported",
+          "cpusetSupported",
+          "memoryMaxSupported",
+          "memoryHighSupported",
+          "memorySwapMaxSupported",
+          "ioMaxSupported",
+          "pidsMaxSupported",
+          "psiSupported",
+          "storageQuotaSupported",
+          "networkBandwidthSupported",
+          "restrictedHostSupported",
+          "dockerAvailable",
+          "dockerCgroupDriver",
+          "dockerIsolationSupported",
+          "kvmAvailable",
+          "libvirtAvailable",
+          "incusAvailable",
+          "unsupportedReasons"
+        ]
+      },
+      "ComputeGpuInventory": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "number"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "memoryTotalBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "memoryUsedBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "utilizationPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "driverAvailable": {
+            "type": "boolean"
+          },
+          "runtimeSupported": {
+            "type": "boolean"
+          },
+          "adminEligible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "index",
+          "deviceId",
+          "vendor",
+          "model",
+          "memoryTotalBytes",
+          "memoryUsedBytes",
+          "utilizationPct",
+          "driverAvailable",
+          "runtimeSupported",
+          "adminEligible"
+        ]
+      },
+      "ComputeMemoryInventory": {
+        "type": "object",
+        "properties": {
+          "totalBytes": {
+            "type": "number"
+          },
+          "availableBytes": {
+            "type": "number"
+          },
+          "usedBytes": {
+            "type": "number"
+          },
+          "existingLimitBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "swapTotalBytes": {
+            "type": "number"
+          },
+          "swapUsedBytes": {
+            "type": "number"
+          },
+          "sharedUsageBytes": {
+            "type": "number"
+          },
+          "psiSomeAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "psiFullAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "reclaimEventsCount": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "totalBytes",
+          "availableBytes",
+          "usedBytes",
+          "existingLimitBytes",
+          "swapTotalBytes",
+          "swapUsedBytes",
+          "sharedUsageBytes",
+          "psiSomeAvg10",
+          "psiFullAvg10",
+          "reclaimEventsCount"
+        ]
+      },
+      "ComputeNetworkInventory": {
+        "type": "object",
+        "properties": {
+          "iface": {
+            "type": "string",
+            "nullable": true
+          },
+          "linkSpeedMbps": {
+            "type": "number",
+            "nullable": true
+          },
+          "rxBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "txBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "utilizationPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "bandwidthEnforcementSupported": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "iface",
+          "linkSpeedMbps",
+          "rxBps",
+          "txBps",
+          "utilizationPct",
+          "bandwidthEnforcementSupported"
+        ]
+      },
+      "ComputeNodeHardwareInventory": {
+        "type": "object",
+        "properties": {
+          "collectedAt": {
+            "type": "string"
+          },
+          "staleAfterSec": {
+            "type": "number"
+          },
+          "osName": {
+            "type": "string"
+          },
+          "kernelVersion": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "servixVersion": {
+            "type": "string"
+          },
+          "computeProtocolVersion": {
+            "type": "string"
+          },
+          "cpu": {
+            "$ref": "#/components/schemas/ComputeCpuInventory"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/ComputeMemoryInventory"
+          },
+          "storagePools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeStoragePoolInventory"
+            }
+          },
+          "gpus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeGpuInventory"
+            }
+          },
+          "network": {
+            "$ref": "#/components/schemas/ComputeNetworkInventory"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/ComputeEnforcementCapabilities"
+          },
+          "telemetryComplete": {
+            "type": "boolean"
+          },
+          "missingMetrics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "collectedAt",
+          "staleAfterSec",
+          "osName",
+          "kernelVersion",
+          "arch",
+          "servixVersion",
+          "computeProtocolVersion",
+          "cpu",
+          "memory",
+          "storagePools",
+          "gpus",
+          "network",
+          "capabilities",
+          "telemetryComplete",
+          "missingMetrics"
+        ]
+      },
+      "ComputeNodeSummary": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string"
+          },
+          "peerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "isLocal": {
+            "type": "boolean"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string",
+            "enum": [
+              "custom",
+              "backup",
+              "production",
+              "development",
+              "staging",
+              "dedicated_compute"
+            ],
+            "nullable": true
+          },
+          "customRoleLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "connectionState": {
+            "type": "string",
+            "enum": [
+              "local",
+              "online",
+              "offline",
+              "stale",
+              "unauthorized"
+            ]
+          },
+          "contributionEnabled": {
+            "type": "boolean"
+          },
+          "contributionMode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "disabled",
+              "dynamic",
+              "scheduled"
+            ]
+          },
+          "protectionState": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "normal",
+              "disabled",
+              "restricted",
+              "throttling",
+              "emergency_stop",
+              "recovering"
+            ]
+          },
+          "policyRevision": {
+            "type": "number"
+          },
+          "snapshotSequence": {
+            "type": "number"
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "inventory": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ComputeNodeHardwareInventory"
+              }
+            ],
+            "nullable": true
+          },
+          "capacity": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ComputeCapacityBreakdown"
+              }
+            ],
+            "nullable": true
+          },
+          "enforcementSupported": {
+            "type": "boolean"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CONTRIBUTION_DISABLED",
+                "EMERGENCY_STOP_ACTIVE",
+                "NODE_OFFLINE",
+                "TELEMETRY_STALE",
+                "TELEMETRY_UNAVAILABLE",
+                "PEER_NOT_AUTHORIZED",
+                "UNSUPPORTED_ENFORCEMENT",
+                "CRITICAL_PRESSURE",
+                "CRITICAL_SERVICE_UNHEALTHY",
+                "SCHEDULE_INACTIVE",
+                "PROTECTION_CRITICAL",
+                "PROTECTION_RESTRICTED",
+                "MAX_WORKLOADS_REACHED",
+                "ENFORCEMENT_NOT_VERIFIED",
+                "INSUFFICIENT_CPU",
+                "INSUFFICIENT_MEMORY",
+                "INSUFFICIENT_STORAGE"
+              ]
+            }
+          }
+        },
+        "required": [
+          "installationId",
+          "peerId",
+          "isLocal",
+          "serverName",
+          "roleLabel",
+          "customRoleLabel",
+          "connectionState",
+          "contributionEnabled",
+          "contributionMode",
+          "protectionState",
+          "policyRevision",
+          "snapshotSequence",
+          "lastUpdatedAt",
+          "stale",
+          "inventory",
+          "capacity",
+          "enforcementSupported",
+          "reasonCodes"
+        ]
+      },
+      "ComputePeerGrantView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "peerId": {
+            "type": "string"
+          },
+          "peerInstallationId": {
+            "type": "string"
+          },
+          "peerDisplayName": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "maxCpuMillicores": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxMemoryBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxStorageBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "allowedWorkloadCategories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowedRuntimes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "restricted_host",
+                "docker",
+                "kvm_libvirt"
+              ]
+            }
+          },
+          "grantedByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "peerId",
+          "peerInstallationId",
+          "peerDisplayName",
+          "enabled",
+          "maxCpuMillicores",
+          "maxMemoryBytes",
+          "maxStorageBytes",
+          "allowedWorkloadCategories",
+          "allowedRuntimes",
+          "grantedByUserId",
+          "revokedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ComputeProtectionEventView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "previousState": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "normal",
+              "disabled",
+              "restricted",
+              "throttling",
+              "emergency_stop",
+              "recovering"
+            ],
+            "nullable": true
+          },
+          "nextState": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "normal",
+              "disabled",
+              "restricted",
+              "throttling",
+              "emergency_stop",
+              "recovering"
+            ],
+            "nullable": true
+          },
+          "detail": {
+            "type": "string"
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": {},
+            "nullable": true
+          },
+          "reservationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "allocationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "installationId",
+          "kind",
+          "previousState",
+          "nextState",
+          "detail",
+          "metrics",
+          "reservationId",
+          "allocationId",
+          "actorUserId",
+          "correlationId",
+          "createdAt"
+        ]
+      },
+      "ComputeProtectionStatusView": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "normal",
+              "disabled",
+              "restricted",
+              "throttling",
+              "emergency_stop",
+              "recovering"
+            ]
+          },
+          "evaluatedAt": {
+            "type": "string"
+          },
+          "hostAgentReachable": {
+            "type": "boolean"
+          },
+          "autonomousMode": {
+            "type": "boolean"
+          },
+          "productionCpuPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "sharedCpuMillicores": {
+            "type": "number"
+          },
+          "currentSharedCpuBudgetMillicores": {
+            "type": "number"
+          },
+          "productionMemoryAvailableBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "sharedMemoryCurrentBytes": {
+            "type": "number"
+          },
+          "currentSharedMemoryBudgetBytes": {
+            "type": "number"
+          },
+          "cpuPressureAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "memoryPressureAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "ioPressureAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "criticalServicesHealthy": {
+            "type": "boolean"
+          },
+          "unhealthyServices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "activeDiagnosticCount": {
+            "type": "number"
+          },
+          "throttleActive": {
+            "type": "boolean"
+          },
+          "emergencyStopActive": {
+            "type": "boolean"
+          },
+          "recoveringUntil": {
+            "type": "string",
+            "nullable": true
+          },
+          "oomEventsObserved": {
+            "type": "number"
+          },
+          "recentEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeProtectionEventView"
+            }
+          }
+        },
+        "required": [
+          "installationId",
+          "state",
+          "evaluatedAt",
+          "hostAgentReachable",
+          "autonomousMode",
+          "productionCpuPct",
+          "sharedCpuMillicores",
+          "currentSharedCpuBudgetMillicores",
+          "productionMemoryAvailableBytes",
+          "sharedMemoryCurrentBytes",
+          "currentSharedMemoryBudgetBytes",
+          "cpuPressureAvg10",
+          "memoryPressureAvg10",
+          "ioPressureAvg10",
+          "criticalServicesHealthy",
+          "unhealthyServices",
+          "activeDiagnosticCount",
+          "throttleActive",
+          "emergencyStopActive",
+          "recoveringUntil",
+          "oomEventsObserved",
+          "recentEvents"
+        ]
+      },
+      "ComputeReservationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "requestingInstallationId": {
+            "type": "string"
+          },
+          "requestingServerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "destinationInstallationId": {
+            "type": "string"
+          },
+          "destinationServerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "workloadCategory": {
+            "type": "string"
+          },
+          "runtime": {
+            "type": "string",
+            "enum": [
+              "restricted_host",
+              "docker",
+              "kvm_libvirt"
+            ]
+          },
+          "cpuMillicores": {
+            "type": "number"
+          },
+          "memoryBytes": {
+            "type": "number"
+          },
+          "storageBytes": {
+            "type": "number"
+          },
+          "diskReadBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "diskWriteBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "pidsLimit": {
+            "type": "number"
+          },
+          "policyRevision": {
+            "type": "number"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "accepted",
+              "revoked",
+              "rejected",
+              "requested",
+              "released",
+              "reconciling"
+            ]
+          },
+          "rejectionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "renewedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "releasedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "allocation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ComputeAllocationView"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "idempotencyKey",
+          "requestingInstallationId",
+          "requestingServerName",
+          "destinationInstallationId",
+          "destinationServerName",
+          "workloadCategory",
+          "runtime",
+          "cpuMillicores",
+          "memoryBytes",
+          "storageBytes",
+          "diskReadBps",
+          "diskWriteBps",
+          "pidsLimit",
+          "policyRevision",
+          "state",
+          "rejectionReason",
+          "revokedReason",
+          "expiresAt",
+          "renewedAt",
+          "releasedAt",
+          "createdAt",
+          "updatedAt",
+          "allocation"
+        ]
+      },
+      "ComputeScheduleWindow": {
+        "type": "object",
+        "properties": {
+          "daysOfWeek": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "0 = Sunday .. 6 = Saturday"
+          },
+          "startTime": {
+            "type": "string",
+            "description": "HH:mm in destination server timezone"
+          },
+          "endTime": {
+            "type": "string",
+            "description": "HH:mm in destination server timezone"
+          }
+        },
+        "required": [
+          "daysOfWeek",
+          "startTime",
+          "endTime"
+        ]
+      },
+      "ComputeStoragePoolInventory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mountPoint": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "fsId": {
+            "type": "string"
+          },
+          "fsType": {
+            "type": "string"
+          },
+          "diskKind": {
+            "type": "string",
+            "enum": [
+              "ssd",
+              "hdd",
+              "nvme",
+              "usb",
+              "other"
+            ]
+          },
+          "totalBytes": {
+            "type": "number"
+          },
+          "availableBytes": {
+            "type": "number"
+          },
+          "usedBytes": {
+            "type": "number"
+          },
+          "sharedUsageBytes": {
+            "type": "number"
+          },
+          "readBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "writeBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "quotaSupported": {
+            "type": "boolean"
+          },
+          "quotaMechanism": {
+            "type": "string",
+            "nullable": true
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "mountPoint",
+          "device",
+          "fsId",
+          "fsType",
+          "diskKind",
+          "totalBytes",
+          "availableBytes",
+          "usedBytes",
+          "sharedUsageBytes",
+          "readBps",
+          "writeBps",
+          "quotaSupported",
+          "quotaMechanism",
+          "approved"
+        ]
+      },
       "ConfigDirEntry": {
         "type": "object",
         "properties": {
@@ -91391,7 +96209,8 @@
               "backup",
               "production",
               "development",
-              "staging"
+              "staging",
+              "dedicated_compute"
             ],
             "nullable": true
           },
@@ -91658,7 +96477,8 @@
               "backup",
               "production",
               "development",
-              "staging"
+              "staging",
+              "dedicated_compute"
             ],
             "nullable": true
           },
@@ -91756,7 +96576,8 @@
               "backup",
               "production",
               "development",
-              "staging"
+              "staging",
+              "dedicated_compute"
             ],
             "nullable": true
           },
@@ -95273,9 +100094,9 @@
             "type": "string",
             "enum": [
               "update",
+              "docker",
               "network",
               "storage",
-              "docker",
               "boot",
               "login",
               "login_failed"
@@ -95579,9 +100400,9 @@
           "key": {
             "type": "string",
             "enum": [
+              "docker",
               "backup",
               "network",
-              "docker",
               "cpu_temp",
               "board_temp",
               "drives",
@@ -96164,13 +100985,13 @@
           "osFamily": {
             "type": "string",
             "enum": [
+              "arch",
               "unraid",
               "ubuntu",
               "debian",
               "fedora",
               "linux",
               "alpine",
-              "arch",
               "rhel",
               "truenas",
               "proxmox"
@@ -96513,12 +101334,12 @@
         "type": "string",
         "enum": [
           "custom",
+          "docker",
           "system",
           "backup",
           "monitoring",
           "updates",
           "maintenance",
-          "docker",
           "database",
           "sync",
           "reports"
@@ -96938,11 +101759,11 @@
         "type": "string",
         "enum": [
           "custom",
+          "docker",
           "system",
           "service",
           "kernel",
           "security",
-          "docker",
           "application"
         ]
       },
@@ -97051,9 +101872,9 @@
           "kind": {
             "type": "string",
             "enum": [
+              "docker",
               "kernel",
               "file",
-              "docker",
               "journal",
               "unit"
             ]
@@ -98884,13 +103705,13 @@
         "description": "The AI agents on the server: the vendors' command-line programs (Claude Code, Codex, Antigravity…) that\nServix installs, keeps up to date and signs in — and what it found out about the server to do so.",
         "type": "string",
         "enum": [
+          "arch",
           "void",
           "unraid",
           "slackware",
           "debian",
           "linux",
           "alpine",
-          "arch",
           "gentoo",
           "nixos",
           "rhel",
@@ -106257,6 +111078,7 @@
             "type": "string",
             "enum": [
               "other",
+              "arch",
               "void",
               "slackware",
               "ubuntu",
@@ -106268,7 +111090,6 @@
               "linux",
               "almalinux",
               "alpine",
-              "arch",
               "cachyos",
               "chromeos",
               "coreos",
@@ -106497,6 +111318,7 @@
             "type": "string",
             "enum": [
               "other",
+              "arch",
               "void",
               "slackware",
               "ubuntu",
@@ -106508,7 +111330,6 @@
               "linux",
               "almalinux",
               "alpine",
-              "arch",
               "cachyos",
               "chromeos",
               "coreos",
@@ -106849,6 +111670,7 @@
             "type": "string",
             "enum": [
               "other",
+              "arch",
               "void",
               "slackware",
               "ubuntu",
@@ -106860,7 +111682,6 @@
               "linux",
               "almalinux",
               "alpine",
-              "arch",
               "cachyos",
               "chromeos",
               "coreos",

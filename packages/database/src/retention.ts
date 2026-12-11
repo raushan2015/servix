@@ -54,6 +54,19 @@ export async function pruneRecords(prisma: PrismaClient, now = new Date()): Prom
       },
     }),
     connect_operation: await prisma.connectOperation.deleteMany({ where: { createdAt: older(RETENTION_DAYS.activity) } }),
+    compute_protection_event: await prisma.computeProtectionEvent.deleteMany({ where: { createdAt: older(RETENTION_DAYS.activity) } }),
+    compute_diagnostic_run: await prisma.computeDiagnosticRun.deleteMany({
+      where: {
+        status: { in: ['passed', 'failed', 'cancelled', 'terminated'] },
+        createdAt: older(RETENTION_DAYS.activity),
+      },
+    }),
+    compute_reservation: await prisma.computeReservation.deleteMany({
+      where: {
+        state: { in: ['rejected', 'released', 'expired', 'revoked'] },
+        updatedAt: older(RETENTION_DAYS.activity),
+      },
+    }),
   };
   return Object.fromEntries(Object.entries(counts).map(([table, r]) => [table, r.count]));
 }

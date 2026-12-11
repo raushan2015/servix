@@ -150,6 +150,30 @@ export class NotificationTriggers {
           tone: e.status === 'rejected' ? 'warning' : 'info',
         });
         return;
+      case 'compute.emergency_stop_activated':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'security',
+          title: 'Servix Compute: Emergency stop activated',
+          body: `${e.reason} (terminated ${e.terminatedCount} active diagnostic workload(s)).`,
+          link: '/compute/protection',
+          tone: 'danger',
+        });
+        return;
+      case 'compute.protection_state_changed':
+        if (e.nextState === 'critical' || e.nextState === 'emergency_stop') {
+          await this.notifications.notify({
+            orgId: e.orgId,
+            userIds: await this.notifications.admins(e.orgId),
+            kind: 'system_alert',
+            title: `Servix Compute protection: ${cap(e.nextState)}`,
+            body: e.detail,
+            link: '/compute/protection',
+            tone: 'danger',
+          });
+        }
+        return;
       default:
         return;
     }

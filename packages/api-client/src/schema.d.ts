@@ -12962,6 +12962,414 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/compute/pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get aggregate infrastructure resource pool and connected nodes
+         * @description Needs the permission `compute:capacity:read`.
+         */
+        get: operations["ComputeController_pool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get local node hardware inventory and OS enforcement capabilities
+         * @description Needs the permission `compute:inventory:read`.
+         */
+        get: operations["ComputeController_inventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get local node capacity breakdown and advertisement snapshot
+         * @description Needs the permission `compute:capacity:read`.
+         */
+        get: operations["ComputeController_capacity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get local resource contribution policy and capacity preview
+         * @description Needs the permission `compute:policy:read`.
+         */
+        get: operations["ComputeController_policy"];
+        /**
+         * Update resource contribution policy and apply host cgroup enforcement
+         * @description Needs the permission `compute:policy:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`).
+         */
+        put: operations["ComputeController_updatePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/peer-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List explicit peer contribution authorizations
+         * @description Needs the permission `compute:policy:read`.
+         */
+        get: operations["ComputeController_listPeerGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/peer-grants/{peerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Grant, update, or revoke Compute contribution access for a connected peer
+         * @description Needs the permission `compute:policy:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`).
+         */
+        put: operations["ComputeController_upsertPeerGrant"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/reservations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List resource reservations and active workload allocations
+         * @description Needs the permission `compute:reservations:read`.
+         */
+        get: operations["ComputeController_listReservations"];
+        put?: never;
+        /**
+         * Create an atomic resource reservation for bounded diagnostic verification
+         * @description Needs the permission `compute:diagnostics:run`. An API key needs full access.
+         */
+        post: operations["ComputeController_createReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/reservations/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew an active resource reservation lease
+         * @description Needs the permission `compute:diagnostics:run`. An API key needs full access.
+         */
+        post: operations["ComputeController_renewReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/reservations/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a resource reservation and reconcile associated cleanup
+         * @description Needs the permission `compute:diagnostics:run`. An API key needs full access.
+         */
+        post: operations["ComputeController_releaseReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get local production protection state, pressure metrics, and recent events
+         * @description Needs the permission `compute:protection:read`.
+         */
+        get: operations["ComputeController_protection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/protection/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List production protection and resource reclamation events
+         * @description Needs the permission `compute:protection:read`.
+         */
+        get: operations["ComputeController_protectionEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/emergency-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Immediately stop Compute contribution and terminate active shared diagnostics
+         * @description Needs the permission `compute:emergency:stop`. An API key needs full access.
+         */
+        post: operations["ComputeController_emergencyStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/emergency-stop/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear an active Compute emergency stop after administrator verification
+         * @description Needs the permission `compute:protection:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`).
+         */
+        post: operations["ComputeController_clearEmergencyStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List bounded resource enforcement diagnostic runs
+         * @description Needs the permission `compute:diagnostics:run`.
+         */
+        get: operations["ComputeController_listDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/diagnostics/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a predefined bounded diagnostic test to verify Linux resource enforcement
+         * @description Needs the permission `compute:diagnostics:run`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`).
+         */
+        post: operations["ComputeController_runDiagnostic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/diagnostics/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an active diagnostic test and verify cleanup
+         * @description Needs the permission `compute:diagnostics:run`. An API key needs full access.
+         */
+        post: operations["ComputeController_cancelDiagnostic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange authenticated Compute hardware inventory and eligible capacity advertisement
+         * @description No sign-in needed.
+         */
+        post: operations["ComputePeerController_capacity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/reservations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request an atomic destination-owned Compute resource reservation from a peer
+         * @description No sign-in needed.
+         */
+        post: operations["ComputePeerController_reserve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/reservations/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew a peer-held Compute reservation lease
+         * @description No sign-in needed.
+         */
+        post: operations["ComputePeerController_renew"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/reservations/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a peer-held Compute reservation
+         * @description No sign-in needed.
+         */
+        post: operations["ComputePeerController_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13130,7 +13538,7 @@ export interface components {
          * @description Settings › System & Maintenance › Automation: versioned server script automations.
          * @enum {string}
          */
-        AutomationCategory: "custom" | "backup" | "monitoring" | "updates" | "maintenance" | "docker" | "database" | "sync" | "reports";
+        AutomationCategory: "custom" | "docker" | "backup" | "monitoring" | "updates" | "maintenance" | "database" | "sync" | "reports";
         AutomationDetail: {
             /** @description Present only when caller has `automation:read_logs`. */
             publishedSource: string | null;
@@ -13894,6 +14302,446 @@ export interface components {
             timezone: string;
             createdAt: string;
         };
+        ComputeAggregatePoolView: {
+            generatedAt: string;
+            localInstallationId: string;
+            totalPhysicalCpuMillicores: number;
+            totalEffectiveCpuMillicores: number;
+            totalInstalledMemoryBytes: number;
+            totalApprovedStorageBytes: number;
+            totalGpus: number;
+            weightedCpuUtilizationPct: number | null;
+            weightedMemoryUtilizationPct: number | null;
+            totalContributedCpuMillicores: number;
+            totalContributedMemoryBytes: number;
+            totalContributedStorageBytes: number;
+            totalEligibleCpuMillicores: number;
+            totalEligibleMemoryBytes: number;
+            totalEligibleStorageBytes: number;
+            totalReservedCpuMillicores: number;
+            totalReservedMemoryBytes: number;
+            totalReservedStorageBytes: number;
+            totalActiveSharedCpuMillicores: number;
+            totalActiveSharedMemoryBytes: number;
+            onlineNodeCount: number;
+            contributingNodeCount: number;
+            restrictedNodeCount: number;
+            protectedNodeCount: number;
+            unavailableNodeCount: number;
+            nodes: components["schemas"]["ComputeNodeSummary"][];
+        };
+        ComputeAllocationView: {
+            id: string;
+            reservationId: string;
+            installationId: string;
+            /** @enum {string} */
+            runtime: "restricted_host" | "docker" | "kvm_libvirt";
+            workloadCategory: string;
+            cgroupPath: string | null;
+            systemdUnit: string | null;
+            containerId: string | null;
+            tempDir: string | null;
+            executionIdentity: string | null;
+            appliedCpuMillicores: number | null;
+            appliedMemoryMaxBytes: number | null;
+            appliedMemoryHighBytes: number | null;
+            appliedDiskReadBps: number | null;
+            appliedDiskWriteBps: number | null;
+            appliedPidsMax: number | null;
+            measuredCpuUsageUsec: number | null;
+            measuredCpuThrottledUsec: number | null;
+            measuredMemoryCurrentBytes: number | null;
+            measuredMemoryPeakBytes: number | null;
+            measuredPidsCurrent: number | null;
+            oomKillCount: number;
+            /** @enum {string} */
+            state: "running" | "failed" | "completed" | "reconciling" | "preparing" | "stopping" | "terminated" | "cleaned";
+            /** @enum {string} */
+            cleanupStatus: "failed" | "partial" | "verified" | "pending";
+            cleanupDetail: string | null;
+            startedAt: string;
+            endedAt: string | null;
+            cleanedUpAt: string | null;
+        };
+        ComputeAppliedEnforcementStatus: {
+            appliedRevision: number;
+            verified: boolean;
+            appliedAt: string | null;
+            hierarchyPath: string | null;
+            cpuQuotaMillicores: number | null;
+            cpuWeight: number | null;
+            memoryHighBytes: number | null;
+            memoryMaxBytes: number | null;
+            memorySwapMaxBytes: number | null;
+            diskReadBps: number | null;
+            diskWriteBps: number | null;
+            pidsMax: number | null;
+            unsupportedControls: string[];
+            error: string | null;
+        };
+        ComputeCapacityAdvertisement: {
+            installationId: string;
+            serverName: string;
+            /** @enum {string|null} */
+            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | "dedicated_compute" | null;
+            customRoleLabel: string | null;
+            computeProtocolVersion: string;
+            snapshotSequence: number;
+            snapshotTimestamp: string;
+            ttlSec: number;
+            policyRevision: number;
+            contributionEnabled: boolean;
+            /** @enum {string} */
+            contributionMode: "fixed" | "disabled" | "dynamic" | "scheduled";
+            /** @enum {string} */
+            protectionState: "critical" | "normal" | "disabled" | "restricted" | "throttling" | "emergency_stop" | "recovering";
+            inventory: components["schemas"]["ComputeNodeHardwareInventory"];
+            capacity: components["schemas"]["ComputeCapacityBreakdown"];
+            supportedRuntimes: ("restricted_host" | "docker" | "kvm_libvirt")[];
+            enforcementCapabilities: components["schemas"]["ComputeEnforcementCapabilities"];
+            reasonCodes: ("CONTRIBUTION_DISABLED" | "EMERGENCY_STOP_ACTIVE" | "NODE_OFFLINE" | "TELEMETRY_STALE" | "TELEMETRY_UNAVAILABLE" | "PEER_NOT_AUTHORIZED" | "UNSUPPORTED_ENFORCEMENT" | "CRITICAL_PRESSURE" | "CRITICAL_SERVICE_UNHEALTHY" | "SCHEDULE_INACTIVE" | "PROTECTION_CRITICAL" | "PROTECTION_RESTRICTED" | "MAX_WORKLOADS_REACHED" | "ENFORCEMENT_NOT_VERIFIED" | "INSUFFICIENT_CPU" | "INSUFFICIENT_MEMORY" | "INSUFFICIENT_STORAGE")[];
+        };
+        ComputeCapacityBreakdown: {
+            physicalCpuMillicores: number;
+            effectiveCpuMillicores: number;
+            nonSharedCpuDemandMillicores: number | null;
+            sharedCpuUsageMillicores: number;
+            reservedCpuHeadroomMillicores: number;
+            maxContributedCpuMillicores: number;
+            committedCpuMillicores: number;
+            pendingReservedCpuMillicores: number;
+            eligibleCpuMillicores: number;
+            enforceableCpuMillicores: number;
+            totalMemoryBytes: number;
+            availableMemoryBytes: number;
+            sharedMemoryUsageBytes: number;
+            minAvailableMemoryReserveBytes: number;
+            maxContributedMemoryBytes: number;
+            committedMemoryBytes: number;
+            pendingReservedMemoryBytes: number;
+            eligibleMemoryBytes: number;
+            enforceableMemoryBytes: number;
+            approvedStorageTotalBytes: number;
+            approvedStorageAvailableBytes: number;
+            sharedStorageUsageBytes: number;
+            minFreeStorageReserveBytes: number;
+            maxContributedStorageBytes: number;
+            committedStorageBytes: number;
+            pendingReservedStorageBytes: number;
+            eligibleStorageBytes: number;
+            activeWorkloadsCount: number;
+            maxConcurrentWorkloads: number;
+            eligible: boolean;
+            reasonCodes: ("CONTRIBUTION_DISABLED" | "EMERGENCY_STOP_ACTIVE" | "NODE_OFFLINE" | "TELEMETRY_STALE" | "TELEMETRY_UNAVAILABLE" | "PEER_NOT_AUTHORIZED" | "UNSUPPORTED_ENFORCEMENT" | "CRITICAL_PRESSURE" | "CRITICAL_SERVICE_UNHEALTHY" | "SCHEDULE_INACTIVE" | "PROTECTION_CRITICAL" | "PROTECTION_RESTRICTED" | "MAX_WORKLOADS_REACHED" | "ENFORCEMENT_NOT_VERIFIED" | "INSUFFICIENT_CPU" | "INSUFFICIENT_MEMORY" | "INSUFFICIENT_STORAGE")[];
+        };
+        ComputeContributionPolicyView: {
+            id: string;
+            installationId: string;
+            enabled: boolean;
+            /** @enum {string} */
+            mode: "fixed" | "disabled" | "dynamic" | "scheduled";
+            maxCpuMillicores: number;
+            maxMemoryBytes: number;
+            maxStorageBytes: number;
+            maxDiskReadBps: number | null;
+            maxDiskWriteBps: number | null;
+            maxPids: number;
+            minCpuHeadroomPct: number;
+            minAvailableMemoryBytes: number;
+            minFreeStorageBytes: number;
+            maxConcurrentWorkloads: number;
+            allowedWorkloadCategories: string[];
+            allowedRuntimes: ("restricted_host" | "docker" | "kvm_libvirt")[];
+            approvedStoragePaths: string[];
+            approvedGpuIds: string[];
+            scheduleTimezone: string;
+            scheduleWindows: components["schemas"]["ComputeScheduleWindow"][];
+            /** @enum {string} */
+            windowClosePolicy: "drain" | "reclaim";
+            /** @enum {string} */
+            protectionMode: "conservative" | "balanced" | "aggressive";
+            cpuPressureThresholdPct: number;
+            memoryPressureThresholdPct: number;
+            ioPressureThresholdPct: number;
+            recoveryStabilizationSec: number;
+            criticalServices: string[];
+            emergencyStopActive: boolean;
+            emergencyStopReason: string | null;
+            emergencyStopAt: string | null;
+            emergencyStopByUserId: string | null;
+            policyRevision: number;
+            lastAppliedRevision: number;
+            lastModifiedByUserId: string | null;
+            createdAt: string;
+            updatedAt: string;
+            enforcementStatus: components["schemas"]["ComputeAppliedEnforcementStatus"];
+        };
+        ComputeCpuInventory: {
+            manufacturer: string | null;
+            model: string;
+            arch: string;
+            physicalCores: number;
+            logicalProcessors: number;
+            /** @description Effective schedulable CPU capacity in millicores (1000 = 1 logical CPU-equivalent). */
+            effectiveMillicores: number;
+            existingQuotaMillicores: number | null;
+            existingAffinityCpus: string | null;
+            utilizationPct: number | null;
+            sharedUsageMillicores: number;
+            nonSharedDemandMillicores: number | null;
+            loadAverage: number[] | null;
+            temperatureC: number | null;
+            frequencyMhz: number | null;
+            psiSomeAvg10: number | null;
+            psiFullAvg10: number | null;
+        };
+        ComputeDiagnosticRunView: {
+            id: string;
+            /** @enum {string} */
+            template: "cpu_quota_verify" | "memory_limit_verify" | "disk_io_verify" | "pids_limit_verify" | "reservation_contention_verify" | "dynamic_throttle_verify" | "emergency_stop_verify" | "cleanup_verify";
+            description: string;
+            destinationInstallationId: string;
+            destinationServerName: string | null;
+            /** @enum {string} */
+            runtime: "restricted_host" | "docker" | "kvm_libvirt";
+            requestedCpuMillicores: number;
+            requestedMemoryBytes: number;
+            requestedStorageBytes: number;
+            requestedDiskReadBps: number | null;
+            requestedDiskWriteBps: number | null;
+            requestedPidsLimit: number;
+            maxDurationSec: number;
+            reservationId: string | null;
+            allocationId: string | null;
+            /** @enum {string} */
+            status: "running" | "failed" | "cancelled" | "queued" | "terminated" | "passed";
+            expectedBehavior: string;
+            measurements: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            cleanupStatus: "failed" | "partial" | "verified" | "pending";
+            logs: string[];
+            errorMessage: string | null;
+            initiatedByUserId: string | null;
+            startedAt: string;
+            completedAt: string | null;
+        };
+        ComputeEnforcementCapabilities: {
+            /** @enum {string} */
+            cgroupsVersion: "none" | "v2" | "v1" | "hybrid";
+            systemdAvailable: boolean;
+            systemdVersion: string | null;
+            /** @enum {string} */
+            cgroupHierarchy: "systemd_slice" | "cgroupfs_v2" | "unsupported";
+            sliceName: string | null;
+            delegatedControllers: string[];
+            cpuQuotaSupported: boolean;
+            cpuWeightSupported: boolean;
+            cpusetSupported: boolean;
+            memoryMaxSupported: boolean;
+            memoryHighSupported: boolean;
+            memorySwapMaxSupported: boolean;
+            ioMaxSupported: boolean;
+            pidsMaxSupported: boolean;
+            psiSupported: boolean;
+            storageQuotaSupported: boolean;
+            networkBandwidthSupported: boolean;
+            restrictedHostSupported: boolean;
+            dockerAvailable: boolean;
+            dockerCgroupDriver: string | null;
+            dockerIsolationSupported: boolean;
+            kvmAvailable: boolean;
+            libvirtAvailable: boolean;
+            incusAvailable: boolean;
+            unsupportedReasons: string[];
+        };
+        ComputeGpuInventory: {
+            index: number;
+            deviceId: string;
+            vendor: string;
+            model: string;
+            memoryTotalBytes: number | null;
+            memoryUsedBytes: number | null;
+            utilizationPct: number | null;
+            driverAvailable: boolean;
+            runtimeSupported: boolean;
+            adminEligible: boolean;
+        };
+        ComputeMemoryInventory: {
+            totalBytes: number;
+            availableBytes: number;
+            usedBytes: number;
+            existingLimitBytes: number | null;
+            swapTotalBytes: number;
+            swapUsedBytes: number;
+            sharedUsageBytes: number;
+            psiSomeAvg10: number | null;
+            psiFullAvg10: number | null;
+            reclaimEventsCount: number | null;
+        };
+        ComputeNetworkInventory: {
+            iface: string | null;
+            linkSpeedMbps: number | null;
+            rxBps: number | null;
+            txBps: number | null;
+            utilizationPct: number | null;
+            bandwidthEnforcementSupported: boolean;
+        };
+        ComputeNodeHardwareInventory: {
+            collectedAt: string;
+            staleAfterSec: number;
+            osName: string;
+            kernelVersion: string;
+            arch: string;
+            servixVersion: string;
+            computeProtocolVersion: string;
+            cpu: components["schemas"]["ComputeCpuInventory"];
+            memory: components["schemas"]["ComputeMemoryInventory"];
+            storagePools: components["schemas"]["ComputeStoragePoolInventory"][];
+            gpus: components["schemas"]["ComputeGpuInventory"][];
+            network: components["schemas"]["ComputeNetworkInventory"];
+            capabilities: components["schemas"]["ComputeEnforcementCapabilities"];
+            telemetryComplete: boolean;
+            missingMetrics: string[];
+        };
+        ComputeNodeSummary: {
+            installationId: string;
+            peerId: string | null;
+            isLocal: boolean;
+            serverName: string;
+            /** @enum {string|null} */
+            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | "dedicated_compute" | null;
+            customRoleLabel: string | null;
+            /** @enum {string} */
+            connectionState: "local" | "online" | "offline" | "stale" | "unauthorized";
+            contributionEnabled: boolean;
+            /** @enum {string} */
+            contributionMode: "fixed" | "disabled" | "dynamic" | "scheduled";
+            /** @enum {string} */
+            protectionState: "critical" | "normal" | "disabled" | "restricted" | "throttling" | "emergency_stop" | "recovering";
+            policyRevision: number;
+            snapshotSequence: number;
+            lastUpdatedAt: string | null;
+            stale: boolean;
+            inventory: components["schemas"]["ComputeNodeHardwareInventory"] | null;
+            capacity: components["schemas"]["ComputeCapacityBreakdown"] | null;
+            enforcementSupported: boolean;
+            reasonCodes: ("CONTRIBUTION_DISABLED" | "EMERGENCY_STOP_ACTIVE" | "NODE_OFFLINE" | "TELEMETRY_STALE" | "TELEMETRY_UNAVAILABLE" | "PEER_NOT_AUTHORIZED" | "UNSUPPORTED_ENFORCEMENT" | "CRITICAL_PRESSURE" | "CRITICAL_SERVICE_UNHEALTHY" | "SCHEDULE_INACTIVE" | "PROTECTION_CRITICAL" | "PROTECTION_RESTRICTED" | "MAX_WORKLOADS_REACHED" | "ENFORCEMENT_NOT_VERIFIED" | "INSUFFICIENT_CPU" | "INSUFFICIENT_MEMORY" | "INSUFFICIENT_STORAGE")[];
+        };
+        ComputePeerGrantView: {
+            id: string;
+            peerId: string;
+            peerInstallationId: string;
+            peerDisplayName: string;
+            enabled: boolean;
+            maxCpuMillicores: number | null;
+            maxMemoryBytes: number | null;
+            maxStorageBytes: number | null;
+            allowedWorkloadCategories: string[];
+            allowedRuntimes: ("restricted_host" | "docker" | "kvm_libvirt")[];
+            grantedByUserId: string | null;
+            revokedAt: string | null;
+            createdAt: string;
+            updatedAt: string;
+        };
+        ComputeProtectionEventView: {
+            id: string;
+            installationId: string;
+            kind: string;
+            /** @enum {string|null} */
+            previousState: "critical" | "normal" | "disabled" | "restricted" | "throttling" | "emergency_stop" | "recovering" | null;
+            /** @enum {string|null} */
+            nextState: "critical" | "normal" | "disabled" | "restricted" | "throttling" | "emergency_stop" | "recovering" | null;
+            detail: string;
+            metrics: {
+                [key: string]: unknown;
+            } | null;
+            reservationId: string | null;
+            allocationId: string | null;
+            actorUserId: string | null;
+            correlationId: string | null;
+            createdAt: string;
+        };
+        ComputeProtectionStatusView: {
+            installationId: string;
+            /** @enum {string} */
+            state: "critical" | "normal" | "disabled" | "restricted" | "throttling" | "emergency_stop" | "recovering";
+            evaluatedAt: string;
+            hostAgentReachable: boolean;
+            autonomousMode: boolean;
+            productionCpuPct: number | null;
+            sharedCpuMillicores: number;
+            currentSharedCpuBudgetMillicores: number;
+            productionMemoryAvailableBytes: number | null;
+            sharedMemoryCurrentBytes: number;
+            currentSharedMemoryBudgetBytes: number;
+            cpuPressureAvg10: number | null;
+            memoryPressureAvg10: number | null;
+            ioPressureAvg10: number | null;
+            criticalServicesHealthy: boolean;
+            unhealthyServices: string[];
+            activeDiagnosticCount: number;
+            throttleActive: boolean;
+            emergencyStopActive: boolean;
+            recoveringUntil: string | null;
+            oomEventsObserved: number;
+            recentEvents: components["schemas"]["ComputeProtectionEventView"][];
+        };
+        ComputeReservationView: {
+            id: string;
+            idempotencyKey: string;
+            requestingInstallationId: string;
+            requestingServerName: string | null;
+            destinationInstallationId: string;
+            destinationServerName: string | null;
+            workloadCategory: string;
+            /** @enum {string} */
+            runtime: "restricted_host" | "docker" | "kvm_libvirt";
+            cpuMillicores: number;
+            memoryBytes: number;
+            storageBytes: number;
+            diskReadBps: number | null;
+            diskWriteBps: number | null;
+            pidsLimit: number;
+            policyRevision: number;
+            /** @enum {string} */
+            state: "active" | "expired" | "accepted" | "revoked" | "rejected" | "requested" | "released" | "reconciling";
+            rejectionReason: string | null;
+            revokedReason: string | null;
+            expiresAt: string;
+            renewedAt: string | null;
+            releasedAt: string | null;
+            createdAt: string;
+            updatedAt: string;
+            allocation: components["schemas"]["ComputeAllocationView"] | null;
+        };
+        ComputeScheduleWindow: {
+            /** @description 0 = Sunday .. 6 = Saturday */
+            daysOfWeek: number[];
+            /** @description HH:mm in destination server timezone */
+            startTime: string;
+            /** @description HH:mm in destination server timezone */
+            endTime: string;
+        };
+        ComputeStoragePoolInventory: {
+            id: string;
+            mountPoint: string;
+            device: string;
+            fsId: string;
+            fsType: string;
+            /** @enum {string} */
+            diskKind: "ssd" | "hdd" | "nvme" | "usb" | "other";
+            totalBytes: number;
+            availableBytes: number;
+            usedBytes: number;
+            sharedUsageBytes: number;
+            readBps: number | null;
+            writeBps: number | null;
+            quotaSupported: boolean;
+            quotaMechanism: string | null;
+            approved: boolean;
+        };
         ConfigDirEntry: {
             name: string;
             path: string;
@@ -13968,7 +14816,7 @@ export interface components {
             installationId: string;
             displayName: string;
             /** @enum {string|null} */
-            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | null;
+            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | "dedicated_compute" | null;
             customRoleLabel: string | null;
             fingerprint: string;
             publicKey: string;
@@ -14031,7 +14879,7 @@ export interface components {
             installationId: string;
             displayName: string;
             /** @enum {string|null} */
-            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | null;
+            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | "dedicated_compute" | null;
             customRoleLabel: string | null;
             appVersion: string;
             protocolVersion: string;
@@ -14053,7 +14901,7 @@ export interface components {
             peerInstallationId: string;
             displayName: string;
             /** @enum {string|null} */
-            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | null;
+            roleLabel: "custom" | "backup" | "production" | "development" | "staging" | "dedicated_compute" | null;
             customRoleLabel: string | null;
             fingerprint: string;
             primaryAddress: string;
@@ -14948,7 +15796,7 @@ export interface components {
         HostActivityItem: {
             id: string;
             /** @enum {string} */
-            kind: "update" | "network" | "storage" | "docker" | "boot" | "login" | "login_failed";
+            kind: "update" | "docker" | "network" | "storage" | "boot" | "login" | "login_failed";
             title: string;
             detail: string | null;
             at: string;
@@ -15019,7 +15867,7 @@ export interface components {
         };
         HostHealthItem: {
             /** @enum {string} */
-            key: "backup" | "network" | "docker" | "cpu_temp" | "board_temp" | "drives" | "fans" | "virtualization";
+            key: "docker" | "backup" | "network" | "cpu_temp" | "board_temp" | "drives" | "fans" | "virtualization";
             label: string;
             state: components["schemas"]["HealthState"];
             value: string;
@@ -15175,7 +16023,7 @@ export interface components {
              * @description Detected from /etc/os-release and vendor files; picks the logo on the page.
              * @enum {string}
              */
-            osFamily: "unraid" | "ubuntu" | "debian" | "fedora" | "linux" | "alpine" | "arch" | "rhel" | "truenas" | "proxmox";
+            osFamily: "arch" | "unraid" | "ubuntu" | "debian" | "fedora" | "linux" | "alpine" | "rhel" | "truenas" | "proxmox";
             /** @description Bare metal, or the hypervisor/container the host itself runs in (DMI / cgroup). */
             platform: string;
             kernel: string;
@@ -15264,7 +16112,7 @@ export interface components {
          * @description My Server › Settings › Scheduled Jobs: cron jobs on the host.
          * @enum {string}
          */
-        JobCategory: "custom" | "system" | "backup" | "monitoring" | "updates" | "maintenance" | "docker" | "database" | "sync" | "reports";
+        JobCategory: "custom" | "docker" | "system" | "backup" | "monitoring" | "updates" | "maintenance" | "database" | "sync" | "reports";
         JobRun: {
             /** @description "<start epoch>-<pid>" */
             id: string;
@@ -15371,7 +16219,7 @@ export interface components {
             configPath: string;
         };
         /** @enum {string} */
-        LogCategory: "custom" | "system" | "service" | "kernel" | "security" | "docker" | "application";
+        LogCategory: "custom" | "docker" | "system" | "service" | "kernel" | "security" | "application";
         LogEntry: {
             id: string;
             at: string | null;
@@ -15404,7 +16252,7 @@ export interface components {
             category: components["schemas"]["LogCategory"];
             label: string;
             /** @enum {string} */
-            kind: "kernel" | "file" | "docker" | "journal" | "unit";
+            kind: "docker" | "kernel" | "file" | "journal" | "unit";
             /** @description File on the host (or the journal directory). */
             path: string | null;
             /** @description Delete Logs empties it. */
@@ -15887,7 +16735,7 @@ export interface components {
          *     Servix installs, keeps up to date and signs in — and what it found out about the server to do so.
          * @enum {string}
          */
-        OsFamily: "void" | "unraid" | "slackware" | "debian" | "linux" | "alpine" | "arch" | "gentoo" | "nixos" | "rhel" | "suse" | "truenas";
+        OsFamily: "arch" | "void" | "unraid" | "slackware" | "debian" | "linux" | "alpine" | "gentoo" | "nixos" | "rhel" | "suse" | "truenas";
         PackageCache: {
             /** @description Downloaded package files. */
             cacheBytes: number | null;
@@ -17806,7 +18654,7 @@ export interface components {
              * @description The icon: chosen when the VM was made, else read from the system installed.
              * @enum {string}
              */
-            osFamily: "other" | "void" | "slackware" | "ubuntu" | "debian" | "windows" | "kali" | "centos" | "fedora" | "linux" | "almalinux" | "alpine" | "arch" | "cachyos" | "chromeos" | "coreos" | "deepin" | "devuan" | "elementary" | "endeavouros" | "freebsd" | "garuda" | "gentoo" | "manjaro" | "mint" | "mxlinux" | "netbsd" | "nixos" | "openbsd" | "opensuse" | "oracle" | "parrot" | "popos" | "redhat" | "rocky" | "scientific" | "steamos" | "tails" | "vyos" | "zorin";
+            osFamily: "other" | "arch" | "void" | "slackware" | "ubuntu" | "debian" | "windows" | "kali" | "centos" | "fedora" | "linux" | "almalinux" | "alpine" | "cachyos" | "chromeos" | "coreos" | "deepin" | "devuan" | "elementary" | "endeavouros" | "freebsd" | "garuda" | "gentoo" | "manjaro" | "mint" | "mxlinux" | "netbsd" | "nixos" | "openbsd" | "opensuse" | "oracle" | "parrot" | "popos" | "redhat" | "rocky" | "scientific" | "steamos" | "tails" | "vyos" | "zorin";
             /** @description Address of the web page the VM serves ("[IP]" stands for the VM's address); null = none given. */
             webUi: string | null;
             /** @description The user names of the system Servix installed in it by itself; null = it was not installed that way. */
@@ -17858,7 +18706,7 @@ export interface components {
              * @description The icon: chosen when the VM was made, else read from the system installed.
              * @enum {string}
              */
-            osFamily: "other" | "void" | "slackware" | "ubuntu" | "debian" | "windows" | "kali" | "centos" | "fedora" | "linux" | "almalinux" | "alpine" | "arch" | "cachyos" | "chromeos" | "coreos" | "deepin" | "devuan" | "elementary" | "endeavouros" | "freebsd" | "garuda" | "gentoo" | "manjaro" | "mint" | "mxlinux" | "netbsd" | "nixos" | "openbsd" | "opensuse" | "oracle" | "parrot" | "popos" | "redhat" | "rocky" | "scientific" | "steamos" | "tails" | "vyos" | "zorin";
+            osFamily: "other" | "arch" | "void" | "slackware" | "ubuntu" | "debian" | "windows" | "kali" | "centos" | "fedora" | "linux" | "almalinux" | "alpine" | "cachyos" | "chromeos" | "coreos" | "deepin" | "devuan" | "elementary" | "endeavouros" | "freebsd" | "garuda" | "gentoo" | "manjaro" | "mint" | "mxlinux" | "netbsd" | "nixos" | "openbsd" | "opensuse" | "oracle" | "parrot" | "popos" | "redhat" | "rocky" | "scientific" | "steamos" | "tails" | "vyos" | "zorin";
             /** @description Address of the web page the VM serves ("[IP]" stands for the VM's address); null = none given. */
             webUi: string | null;
             /** @description The user names of the system Servix installed in it by itself; null = it was not installed that way. */
@@ -17938,7 +18786,7 @@ export interface components {
             name: string;
             description: string;
             /** @enum {string} */
-            osFamily: "other" | "void" | "slackware" | "ubuntu" | "debian" | "windows" | "kali" | "centos" | "fedora" | "linux" | "almalinux" | "alpine" | "arch" | "cachyos" | "chromeos" | "coreos" | "deepin" | "devuan" | "elementary" | "endeavouros" | "freebsd" | "garuda" | "gentoo" | "manjaro" | "mint" | "mxlinux" | "netbsd" | "nixos" | "openbsd" | "opensuse" | "oracle" | "parrot" | "popos" | "redhat" | "rocky" | "scientific" | "steamos" | "tails" | "vyos" | "zorin";
+            osFamily: "other" | "arch" | "void" | "slackware" | "ubuntu" | "debian" | "windows" | "kali" | "centos" | "fedora" | "linux" | "almalinux" | "alpine" | "cachyos" | "chromeos" | "coreos" | "deepin" | "devuan" | "elementary" | "endeavouros" | "freebsd" | "garuda" | "gentoo" | "manjaro" | "mint" | "mxlinux" | "netbsd" | "nixos" | "openbsd" | "opensuse" | "oracle" | "parrot" | "popos" | "redhat" | "rocky" | "scientific" | "steamos" | "tails" | "vyos" | "zorin";
             /** @enum {string} */
             group: "other" | "windows" | "linux";
             /** @description Finds this system's install ISO among file names (a regular expression, letter case ignored). */
@@ -85568,7 +86416,7 @@ export interface operations {
                 "application/json": {
                     displayName?: string;
                     /** @enum {string|null} */
-                    roleLabel?: "production" | "development" | "staging" | "backup" | "custom" | null;
+                    roleLabel?: "production" | "development" | "staging" | "backup" | "dedicated_compute" | "custom" | null;
                     customRoleLabel?: string | null;
                     discoveryEnabled?: boolean;
                     heartbeatIntervalSec?: number;
@@ -86197,7 +87045,7 @@ export interface operations {
                      *       "services:read"
                      *     ]
                      */
-                    requestedScopes?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power")[];
+                    requestedScopes?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power" | "compute:inventory:read" | "compute:capacity:read" | "compute:policy:read" | "compute:policy:manage" | "compute:reservations:read" | "compute:diagnostics:run" | "compute:protection:read" | "compute:protection:manage" | "compute:emergency:stop")[];
                 };
             };
         };
@@ -86424,7 +87272,7 @@ export interface operations {
                      *       "services:read"
                      *     ]
                      */
-                    grantedScopes?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power")[];
+                    grantedScopes?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power" | "compute:inventory:read" | "compute:capacity:read" | "compute:policy:read" | "compute:policy:manage" | "compute:reservations:read" | "compute:diagnostics:run" | "compute:protection:read" | "compute:protection:manage" | "compute:emergency:stop")[];
                     /**
                      * Format: uuid
                      * @example 0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77
@@ -86832,9 +87680,9 @@ export interface operations {
                 "application/json": {
                     displayName?: string;
                     /** @enum {string|null} */
-                    roleLabel?: "production" | "development" | "staging" | "backup" | "custom" | null;
+                    roleLabel?: "production" | "development" | "staging" | "backup" | "dedicated_compute" | "custom" | null;
                     customRoleLabel?: string | null;
-                    inboundPermissions?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power")[];
+                    inboundPermissions?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power" | "compute:inventory:read" | "compute:capacity:read" | "compute:policy:read" | "compute:policy:manage" | "compute:reservations:read" | "compute:diagnostics:run" | "compute:protection:read" | "compute:protection:manage" | "compute:emergency:stop")[];
                     /**
                      * Format: uuid
                      * @example 0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77
@@ -87565,7 +88413,7 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     accessLevel: "read_only" | "custom" | "full_admin";
-                    requestedScopes: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power")[];
+                    requestedScopes: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power" | "compute:inventory:read" | "compute:capacity:read" | "compute:policy:read" | "compute:policy:manage" | "compute:reservations:read" | "compute:diagnostics:run" | "compute:protection:read" | "compute:protection:manage" | "compute:emergency:stop")[];
                     reason?: string;
                 };
             };
@@ -87786,7 +88634,7 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     decision: "approve" | "partial" | "reject";
-                    grantedScopes?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power")[];
+                    grantedScopes?: ("monitoring:read" | "systems:read" | "docker:summary" | "vms:summary" | "services:read" | "docker:read" | "docker:manage" | "docker:console" | "vms:read" | "vms:manage" | "vms:console" | "files:read" | "files:download" | "files:upload" | "files:write" | "files:delete" | "terminal:access" | "services:manage" | "storage:read" | "storage:manage" | "smb:read" | "smb:manage" | "network:read" | "network:manage" | "security:manage" | "packages:manage" | "accounts:manage" | "automation:read" | "automation:manage" | "automation:run" | "ai:chat" | "ai:agents" | "system:config" | "system:power" | "compute:inventory:read" | "compute:capacity:read" | "compute:policy:read" | "compute:policy:manage" | "compute:reservations:read" | "compute:diagnostics:run" | "compute:protection:read" | "compute:protection:manage" | "compute:emergency:stop")[];
                     /**
                      * Format: uuid
                      * @example 0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77
@@ -90268,6 +91116,2167 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": string;
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_pool: {
+        parameters: {
+            query?: {
+                refresh?: "0" | "1" | "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeAggregatePoolView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_inventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeNodeHardwareInventory"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_capacity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeCapacityAdvertisement"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        policy: components["schemas"]["ComputeContributionPolicyView"];
+                        capacity: components["schemas"]["ComputeCapacityBreakdown"];
+                    };
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_updatePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled?: boolean;
+                    /** @enum {string} */
+                    mode?: "disabled" | "fixed" | "dynamic" | "scheduled";
+                    maxCpuMillicores?: number;
+                    maxMemoryBytes?: number;
+                    maxStorageBytes?: number;
+                    maxDiskReadBps?: number | null;
+                    maxDiskWriteBps?: number | null;
+                    maxPids?: number;
+                    minCpuHeadroomPct?: number;
+                    minAvailableMemoryBytes?: number;
+                    minFreeStorageBytes?: number;
+                    maxConcurrentWorkloads?: number;
+                    allowedWorkloadCategories?: string[];
+                    allowedRuntimes?: ("restricted_host" | "docker" | "kvm_libvirt")[];
+                    approvedStoragePaths?: string[];
+                    approvedGpuIds?: string[];
+                    scheduleTimezone?: string;
+                    scheduleWindows?: {
+                        daysOfWeek: number[];
+                        /** @example 22:00 */
+                        startTime: string;
+                        /** @example 22:00 */
+                        endTime: string;
+                    }[];
+                    /** @enum {string} */
+                    windowClosePolicy?: "drain" | "reclaim";
+                    /** @enum {string} */
+                    protectionMode?: "conservative" | "balanced" | "aggressive";
+                    cpuPressureThresholdPct?: number;
+                    memoryPressureThresholdPct?: number;
+                    ioPressureThresholdPct?: number;
+                    recoveryStabilizationSec?: number;
+                    criticalServices?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeContributionPolicyView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_listPeerGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputePeerGrantView"][];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_upsertPeerGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                peerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    maxCpuMillicores?: number | null;
+                    maxMemoryBytes?: number | null;
+                    maxStorageBytes?: number | null;
+                    /**
+                     * @default [
+                     *       "diagnostic"
+                     *     ]
+                     */
+                    allowedWorkloadCategories?: string[];
+                    /**
+                     * @default [
+                     *       "restricted_host"
+                     *     ]
+                     */
+                    allowedRuntimes?: ("restricted_host" | "docker" | "kvm_libvirt")[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputePeerGrantView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_listReservations: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeReservationView"][];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_createReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example resv-0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77 */
+                    idempotencyKey: string;
+                    /** @default diagnostic */
+                    workloadCategory?: string;
+                    /**
+                     * @default restricted_host
+                     * @enum {string}
+                     */
+                    runtime?: "restricted_host" | "docker" | "kvm_libvirt";
+                    cpuMillicores: number;
+                    memoryBytes: number;
+                    /** @default 67108864 */
+                    storageBytes?: number;
+                    diskReadBps?: number | null;
+                    diskWriteBps?: number | null;
+                    /** @default 32 */
+                    pidsLimit?: number;
+                    /** @default 120 */
+                    leaseSeconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeReservationView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_renewReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @default 120 */
+                    leaseSeconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeReservationView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_releaseReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeReservationView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_protection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeProtectionStatusView"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_protectionEvents: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeProtectionEventView"][];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_emergencyStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @default Administrator triggered emergency stop */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        policy: components["schemas"]["ComputeContributionPolicyView"];
+                        terminatedCount: number;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_clearEmergencyStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeContributionPolicyView"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_listDiagnostics: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeDiagnosticRunView"][];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_runDiagnostic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    template: "cpu_quota_verify" | "memory_limit_verify" | "disk_io_verify" | "pids_limit_verify" | "reservation_contention_verify" | "dynamic_throttle_verify" | "emergency_stop_verify" | "cleanup_verify";
+                    /**
+                     * Format: uuid
+                     * @example 0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77
+                     */
+                    destinationPeerId?: string;
+                    /**
+                     * @default restricted_host
+                     * @enum {string}
+                     */
+                    runtime?: "restricted_host" | "docker";
+                    /** @default 500 */
+                    cpuMillicores?: number;
+                    /** @default 134217728 */
+                    memoryBytes?: number;
+                    /** @default 67108864 */
+                    storageBytes?: number;
+                    diskReadBps?: number | null;
+                    diskWriteBps?: number | null;
+                    /** @default 16 */
+                    pidsLimit?: number;
+                    /** @default 8 */
+                    durationSec?: number;
+                    /** @default false */
+                    confirmProductionExecution?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeDiagnosticRunView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_cancelDiagnostic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeDiagnosticRunView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_capacity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sealed: string;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_reserve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sealed: string;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_renew: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sealed: string;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sealed: string;
+                    };
                 };
             };
             /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */

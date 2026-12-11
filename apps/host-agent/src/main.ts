@@ -27,6 +27,10 @@ import { startOneTimeTriggerScheduler } from './settings/automations/triggers.js
 import { bootAutostart } from './vm/autostart.js';
 import { startUpsMonitor } from './settings/ups/nut.js';
 import { vmAction } from './vm/domains.js';
+import { ComputeCgroupManager } from './compute/cgroups/cgroup-manager.js';
+import { ComputeDiagnosticExecutor } from './compute/diagnostics/executor.js';
+import { ComputeInventoryCollector } from './compute/inventory/collect.js';
+import { ComputeProtectionEngine } from './compute/protection/engine.js';
 
 // Download servers with several addresses (IPv6 and IPv4) get time to answer on one before the next is tried:
 // the default of a quarter second gave up on reachable ones (cdimage.debian.org).
@@ -72,7 +76,23 @@ void containers.sample().catch(() => undefined);
 const vms = new VmStats();
 const vmTick = setInterval(() => void vms.sample().catch(() => undefined), 10_000);
 void vms.sample().catch(() => undefined);
-const table = routes({ overview, history, sampler, containers, vms });
+const computeCgroups = new ComputeCgroupManager();
+const computeInventory = new ComputeInventoryCollector(overview, sampler);
+const computeExecutor = new ComputeDiagnosticExecutor(computeCgroups);
+const computeProtection = new ComputeProtectionEngine(sampler, computeInventory, computeCgroups, computeExecutor);
+await computeProtection.init().catch((e: unknown) => log('compute protection init failed', { err: String(e) }));
+computeProtection.startLoop(5_000);
+const table = routes({
+  overview,
+  history,
+  sampler,
+  containers,
+  vms,
+  computeInventory,
+  computeCgroups,
+  computeExecutor,
+  computeProtection,
+});
 
 const server = createServer((req, res) => {
   void (async () => {
@@ -134,6 +154,7 @@ server.listen(env.socket, () => {
 
 async function shutdown(signal: string) {
   log('shutting down', { signal });
+  computeProtection.stopLoop();
   stopUpsMonitor();
   stopAutomationTriggers();
   clearInterval(tick);
