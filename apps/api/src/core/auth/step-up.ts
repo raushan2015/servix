@@ -28,7 +28,11 @@ export class StepUpService {
   }
 
   async until(sessionId: string | undefined): Promise<Date | null> {
-    if (RequestContextStore.get()?.mobileBearerSession) {
+    const ctx = RequestContextStore.get();
+    if (ctx?.remoteStepUpUntil && ctx.remoteStepUpUntil > new Date()) {
+      return ctx.remoteStepUpUntil;
+    }
+    if (ctx?.mobileBearerSession) {
       return new Date(Date.now() + STEP_UP_SECONDS * 1000);
     }
     if (!sessionId) return null;
@@ -59,6 +63,7 @@ export class StepUpGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (!this.reflector.getAllAndOverride<boolean>(STEP_UP, [context.getHandler(), context.getClass()])) return true;
     const ctx = RequestContextStore.get();
+    if (ctx?.remoteStepUpUntil && ctx.remoteStepUpUntil > new Date()) return true;
     if (ctx?.mobileBearerSession) return true;
     if (!(await this.stepUp.until(ctx?.sessionId))) {
       throw problem(403, 'STEP_UP_REQUIRED', 'Confirm your password to continue');

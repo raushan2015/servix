@@ -1,6 +1,6 @@
 'use client';
 
-import { CONNECT_SCOPES, type ConnectProbeResult, type ConnectScope } from '@servix/types';
+import { CONNECT_PHASE1_SCOPES, type ConnectProbeResult, type ConnectScope } from '@servix/types';
 import { CheckCircle2, KeyRound, Lock, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Dialog } from '@/components/form/dialog';
@@ -9,7 +9,7 @@ import { t, tk } from '@/lib/i18n';
 import { useCreateConnectionRequest } from '../api/actions/use-create-request';
 import { useProbePeer } from '../api/actions/use-probe-peer';
 
-const SCOPE_LABELS: Record<ConnectScope, string> = {
+const SCOPE_LABELS: Partial<Record<ConnectScope, string>> = {
   'monitoring:read': tk('System, CPU, memory, storage & network metrics'),
   'systems:read': tk('Servix platform services & alerts'),
   'docker:summary': tk('Docker engine & container summaries'),
@@ -39,7 +39,7 @@ export function AddServerModal({
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
   const [pairingCode, setPairingCode] = useState('');
-  const [scopes, setScopes] = useState<ConnectScope[]>([...CONNECT_SCOPES]);
+  const [scopes, setScopes] = useState<ConnectScope[]>([...CONNECT_PHASE1_SCOPES]);
   const [fingerprintConfirmed, setFingerprintConfirmed] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState(false);
 
@@ -339,7 +339,7 @@ export function AddServerModal({
               <div>
                 <p className="mb-[0.35rem] text-[0.76rem] font-medium text-ink-2">{t('Requested Read-Only Scopes')}</p>
                 <div className="grid grid-cols-1 gap-[0.3rem] rounded-[0.45rem] border border-line bg-panel-2/40 p-[0.6rem]">
-                  {CONNECT_SCOPES.map((s) => (
+                  {CONNECT_PHASE1_SCOPES.map((s) => (
                     <label key={s} className="flex items-center gap-[0.45rem] text-[0.78rem] text-ink">
                       <input
                         type="checkbox"
@@ -348,7 +348,7 @@ export function AddServerModal({
                         className="accent-brand"
                       />
                       <span className="font-mono text-[0.72rem] text-brand-2">{s}</span>
-                      <span className="text-ink-2">— {t(SCOPE_LABELS[s])}</span>
+                      <span className="text-ink-2">— {t(SCOPE_LABELS[s] ?? s)}</span>
                     </label>
                   ))}
                 </div>

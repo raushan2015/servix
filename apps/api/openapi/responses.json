@@ -416,6 +416,13 @@
     "$ref": "#/components/schemas/ConnectPeerView"
    }
   },
+  "ConnectController_cancelPermissionRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPermissionRequestView"
+   }
+  },
   "ConnectController_cancelRequest": {
    "body": true,
    "contentType": "application/json",
@@ -430,6 +437,13 @@
     "$ref": "#/components/schemas/ConnectPairingCodeView"
    }
   },
+  "ConnectController_createPermissionRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPermissionRequestView"
+   }
+  },
   "ConnectController_createRequest": {
    "body": true,
    "contentType": "application/json",
@@ -437,11 +451,25 @@
     "$ref": "#/components/schemas/ConnectRequestView"
    }
   },
+  "ConnectController_decidePermissionRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectPermissionRequestView"
+   }
+  },
   "ConnectController_discover": {
    "body": true,
    "contentType": "application/json",
    "schema": {
     "$ref": "#/components/schemas/ConnectDiscoveryResult"
+   }
+  },
+  "ConnectController_dispatchRemoteOperation": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectOperationDispatchResponse"
    }
   },
   "ConnectController_getIdentity": {
@@ -468,6 +496,16 @@
     }
    }
   },
+  "ConnectController_listOperations": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ConnectOperationView"
+    }
+   }
+  },
   "ConnectController_listPeers": {
    "body": true,
    "contentType": "application/json",
@@ -475,6 +513,16 @@
     "type": "array",
     "items": {
      "$ref": "#/components/schemas/ConnectPeerView"
+    }
+   }
+  },
+  "ConnectController_listPermissionRequests": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ConnectPermissionRequestView"
     }
    }
   },
@@ -514,6 +562,13 @@
    "contentType": "application/json",
    "schema": {
     "$ref": "#/components/schemas/RemoteCapabilityResponse"
+   }
+  },
+  "ConnectController_remoteOperationStatus": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectOperationView"
    }
   },
   "ConnectController_resetIdentity": {
@@ -577,6 +632,21 @@
     "required": [
      "ok",
      "status"
+    ]
+   }
+  },
+  "ConnectPeerController_cancelPermissionRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
     ]
    }
   },
@@ -683,6 +753,36 @@
     ]
    }
   },
+  "ConnectPeerController_peerOperation": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_peerOperationStatus": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
   "ConnectPeerController_poll": {
    "body": true,
    "contentType": "application/json",
@@ -749,6 +849,51 @@
     ]
    }
   },
+  "ConnectPeerController_pollPermissionRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_receivePermissionRequest": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_receivePermissionResult": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
   "ConnectPeerController_revoke": {
    "body": true,
    "contentType": "application/json",
@@ -765,6 +910,21 @@
    }
   },
   "ConnectPeerController_rotate": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_syncPermissions": {
    "body": true,
    "contentType": "application/json",
    "schema": {
@@ -12821,6 +12981,7 @@
     "error",
     "online",
     "offline",
+    "restarting",
     "reconnecting",
     "incompatible",
     "auth_failed"
@@ -13111,6 +13272,154 @@
     "rotatedAt"
    ]
   },
+  "ConnectOperationDispatchResponse": {
+   "type": "object",
+   "properties": {
+    "operationUuid": {
+     "type": "string"
+    },
+    "replayed": {
+     "type": "boolean"
+    },
+    "expectedDisconnect": {
+     "type": "boolean"
+    },
+    "status": {
+     "$ref": "#/components/schemas/ConnectOperationStatus"
+    },
+    "data": {
+     "type": "object",
+     "additionalProperties": {}
+    }
+   },
+   "required": [
+    "operationUuid",
+    "replayed",
+    "expectedDisconnect",
+    "status",
+    "data"
+   ]
+  },
+  "ConnectOperationStatus": {
+   "type": "string",
+   "enum": [
+    "running",
+    "failed",
+    "cancelled",
+    "unknown",
+    "accepted",
+    "completed"
+   ]
+  },
+  "ConnectOperationView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "operationUuid": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "destination",
+      "origin"
+     ]
+    },
+    "peerId": {
+     "type": "string",
+     "nullable": true
+    },
+    "peerInstallationId": {
+     "type": "string"
+    },
+    "operationName": {
+     "type": "string"
+    },
+    "scope": {
+     "type": "string"
+    },
+    "targetResource": {
+     "type": "string",
+     "nullable": true
+    },
+    "originUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "originUserEmail": {
+     "type": "string",
+     "nullable": true
+    },
+    "originUserName": {
+     "type": "string",
+     "nullable": true
+    },
+    "delegatedUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "status": {
+     "$ref": "#/components/schemas/ConnectOperationStatus"
+    },
+    "idempotent": {
+     "type": "boolean"
+    },
+    "destructive": {
+     "type": "boolean"
+    },
+    "expectedDisconnect": {
+     "type": "boolean"
+    },
+    "responseStatus": {
+     "type": "number",
+     "nullable": true
+    },
+    "errorCode": {
+     "type": "string",
+     "nullable": true
+    },
+    "errorMessage": {
+     "type": "string",
+     "nullable": true
+    },
+    "correlationId": {
+     "type": "string"
+    },
+    "startedAt": {
+     "type": "string"
+    },
+    "completedAt": {
+     "type": "string",
+     "nullable": true
+    }
+   },
+   "required": [
+    "id",
+    "operationUuid",
+    "role",
+    "peerId",
+    "peerInstallationId",
+    "operationName",
+    "scope",
+    "targetResource",
+    "originUserId",
+    "originUserEmail",
+    "originUserName",
+    "delegatedUserId",
+    "status",
+    "idempotent",
+    "destructive",
+    "expectedDisconnect",
+    "responseStatus",
+    "errorCode",
+    "errorMessage",
+    "correlationId",
+    "startedAt",
+    "completedAt"
+   ]
+  },
   "ConnectPairingCodeView": {
    "type": "object",
    "properties": {
@@ -13279,6 +13588,9 @@
     "compatible": {
      "type": "boolean"
     },
+    "supportsRemoteAdmin": {
+     "type": "boolean"
+    },
     "capabilities": {
      "type": "array",
      "items": {
@@ -13291,6 +13603,22 @@
     "availabilityStatus": {
      "$ref": "#/components/schemas/ConnectAvailabilityStatus"
     },
+    "inboundAccessLevel": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "read_only",
+      "full_admin"
+     ]
+    },
+    "outboundAccessLevel": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "read_only",
+      "full_admin"
+     ]
+    },
     "inboundPermissions": {
      "type": "array",
      "items": {
@@ -13302,6 +13630,18 @@
      "items": {
       "type": "string"
      }
+    },
+    "delegatedUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "delegatedUserEmail": {
+     "type": "string",
+     "nullable": true
+    },
+    "delegatedUserName": {
+     "type": "string",
+     "nullable": true
     },
     "allowedUserIds": {
      "type": "array",
@@ -13344,11 +13684,17 @@
     "appVersion",
     "protocolVersion",
     "compatible",
+    "supportsRemoteAdmin",
     "capabilities",
     "trustStatus",
     "availabilityStatus",
+    "inboundAccessLevel",
+    "outboundAccessLevel",
     "inboundPermissions",
     "outboundPermissions",
+    "delegatedUserId",
+    "delegatedUserEmail",
+    "delegatedUserName",
     "allowedUserIds",
     "credentialVersion",
     "lastSeenAt",
@@ -13356,6 +13702,129 @@
     "lastError",
     "connectedAt",
     "revokedAt"
+   ]
+  },
+  "ConnectPermissionRequestStatus": {
+   "type": "string",
+   "enum": [
+    "cancelled",
+    "expired",
+    "pending_approval",
+    "rejected",
+    "approved",
+    "partially_approved"
+   ]
+  },
+  "ConnectPermissionRequestView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "peerId": {
+     "type": "string"
+    },
+    "peerInstallationId": {
+     "type": "string"
+    },
+    "peerDisplayName": {
+     "type": "string"
+    },
+    "direction": {
+     "$ref": "#/components/schemas/ConnectRequestDirection"
+    },
+    "requestedAccessLevel": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "read_only",
+      "full_admin"
+     ]
+    },
+    "requestedScopes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "approvedAccessLevel": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "read_only",
+      "full_admin"
+     ],
+     "nullable": true
+    },
+    "grantedScopes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "reason": {
+     "type": "string",
+     "nullable": true
+    },
+    "decisionNote": {
+     "type": "string",
+     "nullable": true
+    },
+    "requestedByUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "requestedByEmail": {
+     "type": "string",
+     "nullable": true
+    },
+    "requestedByName": {
+     "type": "string",
+     "nullable": true
+    },
+    "reviewedByUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "delegatedUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "status": {
+     "$ref": "#/components/schemas/ConnectPermissionRequestStatus"
+    },
+    "expiresAt": {
+     "type": "string"
+    },
+    "decidedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "createdAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "peerId",
+    "peerInstallationId",
+    "peerDisplayName",
+    "direction",
+    "requestedAccessLevel",
+    "requestedScopes",
+    "approvedAccessLevel",
+    "grantedScopes",
+    "reason",
+    "decisionNote",
+    "requestedByUserId",
+    "requestedByEmail",
+    "requestedByName",
+    "reviewedByUserId",
+    "delegatedUserId",
+    "status",
+    "expiresAt",
+    "decidedAt",
+    "createdAt"
    ]
   },
   "ConnectProbeResult": {

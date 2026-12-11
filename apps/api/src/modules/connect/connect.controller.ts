@@ -17,12 +17,18 @@ import type {
 import {
   acceptConnectionRequestSchema,
   createConnectionRequestSchema,
+  createPermissionRequestSchema,
+  decidePermissionRequestSchema,
+  dispatchRemoteOperationSchema,
   probePeerSchema,
   remoteCapabilityQuerySchema,
   updateConnectIdentitySchema,
   updateConnectPeerSchema,
   type AcceptConnectionRequestInput,
   type CreateConnectionRequestInput,
+  type CreatePermissionRequestInput,
+  type DecidePermissionRequestInput,
+  type DispatchRemoteOperationInput,
   type ProbePeerInput,
   type RemoteCapabilityQueryInput,
   type UpdateConnectIdentityInput,
@@ -33,10 +39,14 @@ import { RequireStepUp } from '../../core/auth/step-up.js';
 import { zod } from '../../core/http/zod-validation.pipe.js';
 import { RequirePermission } from '../../core/rbac/rbac.js';
 import { AcceptRequestCommand } from './commands/accept-request.command.js';
+import { CancelPermissionRequestCommand } from './commands/cancel-permission-request.command.js';
 import { CancelRequestCommand } from './commands/cancel-request.command.js';
 import { CreateConnectionRequestCommand } from './commands/create-connection-request.command.js';
 import { CreatePairingCodeCommand } from './commands/create-pairing-code.command.js';
+import { CreatePermissionRequestCommand } from './commands/create-permission-request.command.js';
+import { DecidePermissionRequestCommand } from './commands/decide-permission-request.command.js';
 import { DiscoverServersCommand } from './commands/discover-servers.command.js';
+import { DispatchRemoteOperationCommand } from './commands/dispatch-remote-operation.command.js';
 import { ProbePeerCommand } from './commands/probe-peer.command.js';
 import { ReconnectPeerCommand } from './commands/reconnect-peer.command.js';
 import { RejectRequestCommand } from './commands/reject-request.command.js';
@@ -49,11 +59,15 @@ import { UpdatePeerCommand } from './commands/update-peer.command.js';
 import { GetIdentityQuery } from './queries/get-identity.query.js';
 import { GetPeerQuery } from './queries/get-peer.query.js';
 import { ListEventsQuery } from './queries/list-events.query.js';
+import { ListOperationsQuery } from './queries/list-operations.query.js';
 import { ListPeersQuery } from './queries/list-peers.query.js';
+import { ListPermissionRequestsQuery } from './queries/list-permission-requests.query.js';
 import { ListRequestsQuery } from './queries/list-requests.query.js';
+import { QueryRemoteOperationStatusQuery } from './queries/query-remote-operation-status.query.js';
 import { RemoteCapabilityQuery } from './queries/remote-capability.query.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
+const opIdParam = z.string().regex(/^[a-z0-9_.]{3,120}$/).meta({ example: 'get.server.docker.containers' });
 const eventsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 
 export type RemoteCapabilityResponse =
@@ -95,6 +109,13 @@ export class ConnectController {
     private readonly rotatePeerCmd: RotatePeerCredentialsCommand,
     private readonly listEventsQ: ListEventsQuery,
     private readonly remoteCapabilityQ: RemoteCapabilityQuery,
+    private readonly listPermReqsQ: ListPermissionRequestsQuery,
+    private readonly createPermReqCmd: CreatePermissionRequestCommand,
+    private readonly cancelPermReqCmd: CancelPermissionRequestCommand,
+    private readonly decidePermReqCmd: DecidePermissionRequestCommand,
+    private readonly dispatchOpCmd: DispatchRemoteOperationCommand,
+    private readonly opStatusQ: QueryRemoteOperationStatusQuery,
+    private readonly listOpsQ: ListOperationsQuery,
   ) {}
 
   @ApiOperation({ summary: 'Get this Servix installation identity and Servix Connect settings' })
@@ -260,5 +281,72 @@ export class ConnectController {
     @Query(zod(remoteCapabilityQuerySchema)) q: RemoteCapabilityQueryInput,
   ): Promise<RemoteCapabilityResponse> {
     return this.remoteCapabilityQ.run(id, q) as Promise<RemoteCapabilityResponse>;
+  }
+
+  @ApiOperation({ summary: 'List outgoing and incoming Servix Connect permission upgrade requests' })
+  @Get('permission-requests')
+  @RequirePermission('connect:read')
+  listPermissionRequests() {
+    return this.listPermReqsQ.run();
+  }
+
+  @ApiOperation({ summary: 'Request additional permissions or full administration on a connected server' })
+  @Post('peers/:id/permission-requests')
+  @HttpCode(201)
+  @RequirePermission('connect:request')
+  createPermissionRequest(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(createPermissionRequestSchema)) body: CreatePermissionRequestInput,
+  ) {
+    return this.createPermReqCmd.execute(id, body);
+  }
+
+  @ApiOperation({ summary: 'Cancel an outgoing permission upgrade request' })
+  @Post('permission-requests/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('connect:request')
+  cancelPermissionRequest(@Param('id', zod(uuidParam)) id: string) {
+    return this.cancelPermReqCmd.execute(id);
+  }
+
+  @ApiOperation({ summary: 'Approve, partially approve, or reject an incoming permission upgrade request' })
+  @Post('permission-requests/:id/decide')
+  @HttpCode(200)
+  @RequirePermission('connect:approve')
+  @RequireStepUp()
+  decidePermissionRequest(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(decidePermissionRequestSchema)) body: DecidePermissionRequestInput,
+  ) {
+    return this.decidePermReqCmd.execute(id, body);
+  }
+
+  @ApiOperation({ summary: 'Execute an allowlisted remote operation on a connected server' })
+  @Post('peers/:id/operations/:operationId')
+  @HttpCode(200)
+  @RequirePermission('server:read')
+  dispatchRemoteOperation(
+    @Param('id', zod(uuidParam)) id: string,
+    @Param('operationId', zod(opIdParam)) operationId: string,
+    @Body(zod(dispatchRemoteOperationSchema)) body: DispatchRemoteOperationInput,
+  ) {
+    return this.dispatchOpCmd.execute(id, operationId, body);
+  }
+
+  @ApiOperation({ summary: 'Query destination execution status of a tracked remote operation' })
+  @Get('peers/:id/operations/:opId/status')
+  @RequirePermission('server:read')
+  remoteOperationStatus(
+    @Param('id', zod(uuidParam)) id: string,
+    @Param('opId', zod(uuidParam)) opId: string,
+  ) {
+    return this.opStatusQ.run(id, opId);
+  }
+
+  @ApiOperation({ summary: 'List remote operation audit and idempotency ledger records' })
+  @Get('operations')
+  @RequirePermission('connect:read')
+  listOperations(@Query(zod(eventsQuery)) q: { limit: number }) {
+    return this.listOpsQ.run(q.limit);
   }
 }

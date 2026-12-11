@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ConnectPeerView } from '@servix/types';
+import { CONNECT_WRITE_OR_STREAM_SCOPES, type ConnectPeerView } from '@servix/types';
 import type { AcceptConnectionRequestInput } from '@servix/validation';
 import { currentOrgId } from '../../../core/context/request-context.js';
 import { TENANT_DB, type TenantDb } from '../../../core/database/tenant-db.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
-import { conflict, notFound, problem } from '../../../core/errors/problem.js';
+import { badRequest, conflict, notFound, problem } from '../../../core/errors/problem.js';
 import { SecretBox } from '../../../core/secrets/secret-box.js';
 import { generatePeerSecret } from '../shared/connect-crypto.js';
 import { ConnectEventRecorder } from '../shared/connect-event-recorder.js';
@@ -43,6 +43,18 @@ export class AcceptRequestCommand {
     const identity = await this.identityService.ensureIdentity(orgId);
     const peerSecret = generatePeerSecret();
     const grantedScopes = [...new Set(input.grantedScopes)];
+    const writeScopes = new Set<string>(CONNECT_WRITE_OR_STREAM_SCOPES);
+    const hasWriteScope = grantedScopes.some((s) => writeScopes.has(s));
+    if (hasWriteScope && !input.delegatedUserId) {
+      throw badRequest(
+        'DELEGATED_USER_REQUIRED',
+        'Granting administrative or streaming scopes requires assigning a delegated local account.',
+      );
+    }
+    if (input.delegatedUserId) {
+      const m = await this.db.member.findFirst({ where: { userId: input.delegatedUserId }, select: { userId: true } });
+      if (!m) throw badRequest('INVALID_DELEGATED_USER', 'Selected delegated user is not a member of this organization');
+    }
     const now = new Date();
 
     const peer = await this.prisma.$transaction(async (tx) => {
@@ -64,6 +76,7 @@ export class AcceptRequestCommand {
           request,
           peerSecret,
           grantedScopes,
+          delegatedUserId: input.delegatedUserId ?? null,
         },
         tx,
       );

@@ -1,6 +1,11 @@
 'use client';
 
-import type { ConnectDiscoveredServer, ConnectPeerView, ConnectRequestView } from '@servix/types';
+import type {
+  ConnectDiscoveredServer,
+  ConnectPeerView,
+  ConnectPermissionRequestView,
+  ConnectRequestView,
+} from '@servix/types';
 import {
   ArrowRightLeft,
   CheckCircle2,
@@ -12,6 +17,7 @@ import {
   RefreshCw,
   Server,
   ShieldAlert,
+  ShieldCheck,
   ShieldOff,
   Sliders,
 } from 'lucide-react';
@@ -21,15 +27,24 @@ import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { t, tk } from '@/lib/i18n';
 import { useActiveServer } from '../active-server-context';
 import { useCancelConnectionRequest } from '../api/actions/use-cancel-request';
+import { useCancelPermissionRequest } from '../api/actions/use-cancel-permission-request';
 import { useReconnectConnectPeer } from '../api/actions/use-reconnect-peer';
 import { useRevokeConnectPeer } from '../api/actions/use-revoke-peer';
-import { useConnectEvents, useConnectIdentity, useConnectPeers, useConnectRequests } from '../api/queries';
+import {
+  useConnectEvents,
+  useConnectIdentity,
+  useConnectPeers,
+  useConnectPermissionRequests,
+  useConnectRequests,
+} from '../api/queries';
 import { ConnectDiscoverTab } from './connect-discover-tab';
 import { ConnectHistoryTab } from './connect-history-tab';
 import { ConnectIdentityTab } from './connect-identity-tab';
+import { DecidePermissionRequestDialog } from './decide-permission-request-dialog';
 import { IncomingRequestDialog } from './incoming-request-dialog';
 import { PeerDetailsDialog } from './peer-details-dialog';
 import { ServerRoleBadge } from './remote-banner';
+import { RequestPermissionsDialog } from './request-permissions-dialog';
 
 type ConnectTab = 'servers' | 'discover' | 'requests' | 'history' | 'identity';
 
@@ -61,14 +76,18 @@ export function ServixConnectView() {
   const identityQ = useConnectIdentity(canConnectRead);
   const peersQ = useConnectPeers(canConnectRead);
   const requestsQ = useConnectRequests(canConnectRead);
+  const permRequestsQ = useConnectPermissionRequests(canConnectRead);
   const eventsQ = useConnectEvents(50, canConnectRead);
 
   const cancelMut = useCancelConnectionRequest();
+  const cancelPermMut = useCancelPermissionRequest();
   const reconnectMut = useReconnectConnectPeer();
   const revokeMut = useRevokeConnectPeer();
 
   const [inspectPeer, setInspectPeer] = useState<ConnectPeerView | null>(null);
+  const [upgradePeer, setUpgradePeer] = useState<ConnectPeerView | null>(null);
   const [reviewRequest, setReviewRequest] = useState<ConnectRequestView | null>(null);
+  const [reviewPermRequest, setReviewPermRequest] = useState<ConnectPermissionRequestView | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ConnectPeerView | null>(null);
 
   if (!canConnectRead) {
@@ -81,8 +100,11 @@ export function ServixConnectView() {
 
   const peers = peersQ.data ?? [];
   const requests = requestsQ.data ?? [];
+  const permRequests = permRequestsQ.data ?? [];
   const incomingPending = requests.filter((r) => r.direction === 'incoming' && r.status === 'pending_approval');
+  const incomingPermPending = permRequests.filter((r) => r.direction === 'incoming' && r.status === 'pending_approval');
   const outgoing = requests.filter((r) => r.direction === 'outgoing');
+  const outgoingPerm = permRequests.filter((r) => r.direction === 'outgoing');
   const incomingHistory = requests.filter((r) => r.direction === 'incoming' && r.status !== 'pending_approval');
 
   const handleConnectDiscovered = (srv: ConnectDiscoveredServer) => {
@@ -157,8 +179,8 @@ export function ServixConnectView() {
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
           const badge =
-            tab.id === 'requests' && incomingPending.length > 0
-              ? incomingPending.length
+            tab.id === 'requests' && incomingPending.length + incomingPermPending.length > 0
+              ? incomingPending.length + incomingPermPending.length
               : tab.id === 'servers'
                 ? peers.filter((p) => p.trustStatus === 'trusted').length
                 : 0;
@@ -291,6 +313,16 @@ export function ServixConnectView() {
                           <Sliders className="h-[0.8rem] w-[0.8rem]" />
                           {t('Details & Permissions')}
                         </button>
+                        {peer.trustStatus === 'trusted' && peer.supportsRemoteAdmin && canConnectRequest && (
+                          <button
+                            type="button"
+                            onClick={() => setUpgradePeer(peer)}
+                            className="inline-flex h-[1.95rem] items-center gap-[0.35rem] rounded-[0.36rem] border border-brand/40 bg-brand/10 px-[0.7rem] text-[0.76rem] text-brand-2 hover:bg-brand/20"
+                          >
+                            <ShieldCheck className="h-[0.8rem] w-[0.8rem]" />
+                            {t('Request Access')}
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-[0.35rem]">
@@ -426,6 +458,80 @@ export function ServixConnectView() {
             )}
           </section>
 
+          <section className="rounded-card border border-line bg-panel p-[1rem]">
+            <h3 className="text-[0.92rem] font-semibold text-white">{t('Incoming Permission Requests')}</h3>
+            {incomingPermPending.length === 0 ? (
+              <p className="mt-[0.5rem] text-[0.8rem] text-ink-2">{t('No pending incoming permission upgrade requests.')}</p>
+            ) : (
+              <div className="mt-[0.75rem] space-y-[0.6rem]">
+                {incomingPermPending.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex flex-wrap items-center justify-between gap-[0.75rem] rounded-[0.45rem] border border-amber/35 bg-amber/5 p-[0.85rem]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-[0.45rem]">
+                        <span className="font-semibold text-white">{req.peerDisplayName}</span>
+                        <span className="rounded-[0.25rem] bg-brand/15 px-[0.4rem] py-[0.05rem] font-mono text-[0.68rem] text-brand-2 uppercase">
+                          {req.requestedAccessLevel}
+                        </span>
+                      </div>
+                      <p className="mt-[0.2rem] text-[0.74rem] text-ink-2">
+                        {t('Requested scopes ({count})', { count: req.requestedScopes.length })}: {req.requestedScopes.join(', ')}
+                      </p>
+                      {req.reason && <p className="mt-[0.15rem] text-[0.72rem] text-muted">{req.reason}</p>}
+                    </div>
+                    {canConnectApprove && (
+                      <button
+                        type="button"
+                        onClick={() => setReviewPermRequest(req)}
+                        className="h-[2.05rem] rounded-[0.4rem] bg-brand px-[0.9rem] text-[0.78rem] font-medium text-white hover:bg-brand/90"
+                      >
+                        {t('Review & Approve')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {outgoingPerm.length > 0 && (
+            <section className="rounded-card border border-line bg-panel p-[1rem]">
+              <h3 className="text-[0.92rem] font-semibold text-white">{t('Outgoing Permission Requests')}</h3>
+              <div className="mt-[0.75rem] space-y-[0.55rem]">
+                {outgoingPerm.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex flex-wrap items-center justify-between gap-[0.7rem] rounded-[0.45rem] border border-line bg-panel-2/40 p-[0.8rem]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-[0.45rem]">
+                        <span className="font-semibold text-white">{req.peerDisplayName}</span>
+                        <span className="rounded-[0.25rem] bg-panel-3 px-[0.4rem] py-[0.05rem] text-[0.68rem] text-ink-2 uppercase">
+                          {req.status}
+                        </span>
+                      </div>
+                      <p className="mt-[0.2rem] text-[0.72rem] text-muted">
+                        {req.requestedAccessLevel} · {t('{count} scopes', { count: req.requestedScopes.length })}
+                      </p>
+                    </div>
+                    {canConnectRequest && req.status === 'pending_approval' && (
+                      <button
+                        type="button"
+                        disabled={cancelPermMut.isPending}
+                        onClick={() => void cancelPermMut.mutateAsync(req.id)}
+                        className="h-[1.95rem] rounded-[0.35rem] border border-line-strong px-[0.75rem] text-[0.76rem] text-ink-2 hover:text-white"
+                      >
+                        {t('Cancel')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {incomingHistory.length > 0 && (
             <section className="rounded-card border border-line bg-panel p-[1rem]">
               <h3 className="text-[0.92rem] font-semibold text-white">{t('Past Incoming Requests')}</h3>
@@ -460,10 +566,22 @@ export function ServixConnectView() {
         />
       )}
 
+      {upgradePeer && (
+        <RequestPermissionsDialog peer={upgradePeer} onClose={() => setUpgradePeer(null)} />
+      )}
+
       {reviewRequest && (
         <IncomingRequestDialog
           request={reviewRequest}
           onClose={() => setReviewRequest(null)}
+        />
+      )}
+
+      {reviewPermRequest && (
+        <DecidePermissionRequestDialog
+          request={reviewPermRequest}
+          currentDelegatedUserId={peers.find((p) => p.id === reviewPermRequest.peerId)?.delegatedUserId ?? null}
+          onClose={() => setReviewPermRequest(null)}
         />
       )}
 

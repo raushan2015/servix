@@ -1,18 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ConnectPeerView } from '@servix/types';
+import { CONNECT_WRITE_OR_STREAM_SCOPES, deriveAccessLevel, type ConnectPeerView } from '@servix/types';
 import type { UpdateConnectPeerInput } from '@servix/validation';
 import { currentContext, currentOrgId } from '../../../core/context/request-context.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { TENANT_DB, type TenantDb } from '../../../core/database/tenant-db.js';
 import { badRequest, notFound } from '../../../core/errors/problem.js';
 import { ConnectEventRecorder } from '../shared/connect-event-recorder.js';
+import { ConnectIdentityService } from '../shared/connect-identity.service.js';
 import { toPeerView } from '../shared/connect-mapper.js';
+import { PeerClientService } from '../shared/peer-client.service.js';
+import { PeerStreamRegistryService } from '../streaming/peer-stream-registry.service.js';
+
+const WRITE_SCOPE_SET = new Set<string>(CONNECT_WRITE_OR_STREAM_SCOPES);
 
 @Injectable()
 export class UpdatePeerCommand {
   constructor(
     @Inject(TENANT_DB) private readonly db: TenantDb,
     private readonly prisma: PrismaService,
+    private readonly identityService: ConnectIdentityService,
+    private readonly peerClient: PeerClientService,
+    private readonly streamRegistry: PeerStreamRegistryService,
     private readonly recorder: ConnectEventRecorder,
   ) {}
 
@@ -24,6 +32,22 @@ export class UpdatePeerCommand {
 
     const inbound = input.inboundPermissions ? [...new Set(input.inboundPermissions)] : undefined;
     const allowedUsers = input.allowedUserIds ? [...new Set(input.allowedUserIds)] : undefined;
+    const nextDelegatedUserId = input.delegatedUserId !== undefined ? input.delegatedUserId : existing.delegatedUserId;
+    const nextInbound = inbound ?? existing.inboundPermissions;
+
+    if (nextInbound.some((s) => WRITE_SCOPE_SET.has(s)) && !nextDelegatedUserId) {
+      throw badRequest(
+        'DELEGATED_USER_REQUIRED',
+        'Administrative or streaming scopes require a delegated local user account on this server.',
+      );
+    }
+
+    if (input.delegatedUserId) {
+      const m = await this.db.member.findFirst({ where: { userId: input.delegatedUserId }, select: { userId: true } });
+      if (!m) {
+        throw badRequest('INVALID_DELEGATED_USER', 'Selected delegated user does not belong to this organization');
+      }
+    }
 
     if (allowedUsers && allowedUsers.length > 0) {
       const validMembers = await this.db.member.findMany({
@@ -56,14 +80,32 @@ export class UpdatePeerCommand {
           ...(input.roleLabel !== undefined ? { roleLabel: input.roleLabel } : {}),
           ...(input.customRoleLabel !== undefined ? { customRoleLabel: input.customRoleLabel } : {}),
           ...(inbound !== undefined ? { inboundPermissions: inbound } : {}),
+          ...(input.delegatedUserId !== undefined ? { delegatedUserId: input.delegatedUserId } : {}),
         },
-        include: { grants: { select: { userId: true } } },
+        include: {
+          grants: { select: { userId: true } },
+          delegatedUser: { select: { id: true, email: true, name: true } },
+        },
       });
     });
 
-    if (inbound !== undefined || allowedUsers !== undefined) {
+    // Immediately terminate active sessions whose required permissions were removed or when delegation changed.
+    if (input.delegatedUserId !== undefined && input.delegatedUserId !== existing.delegatedUserId) {
+      this.streamRegistry.terminateByPeer(existing.id);
+    } else if (inbound !== undefined) {
+      const nextSet = new Set<string>(inbound);
+      const removed = existing.inboundPermissions.filter((s) => !nextSet.has(s));
+      if (removed.length > 0) {
+        this.streamRegistry.terminateByPeer(existing.id, removed);
+      }
+    }
+
+    if (inbound !== undefined || allowedUsers !== undefined || input.delegatedUserId !== undefined) {
       const summaryParts: string[] = [];
       if (inbound !== undefined) summaryParts.push(`inbound scopes (${inbound.join(', ') || 'none'})`);
+      if (input.delegatedUserId !== undefined) {
+        summaryParts.push(`delegated user (${input.delegatedUserId ?? 'cleared'})`);
+      }
       if (allowedUsers !== undefined) summaryParts.push(`user grants (${allowedUsers.length})`);
       await this.recorder.record({
         orgId,
@@ -80,6 +122,24 @@ export class UpdatePeerCommand {
           inboundPermissions: updated.inboundPermissions,
         },
       });
+    }
+
+    // Best-effort instant permission sync so the remote peer reflects downgrades without waiting for next heartbeat.
+    if (inbound !== undefined && updated.trustStatus === 'trusted' && updated.peerSecretSealed) {
+      const identity = await this.identityService.ensureIdentity(orgId);
+      await this.peerClient
+        .callTrustedPeer({
+          identity,
+          peer: updated,
+          method: 'POST',
+          path: '/api/v1/connect/peer/permissions-sync',
+          body: {
+            grantedScopes: updated.inboundPermissions,
+            accessLevel: deriveAccessLevel(updated.inboundPermissions),
+          },
+          timeoutMs: 3_500,
+        })
+        .catch(() => undefined);
     }
 
     return toPeerView(updated);

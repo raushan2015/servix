@@ -124,6 +124,32 @@ export class NotificationTriggers {
           link: '/settings/servix-connect',
         });
         return;
+      case 'connect.permission_requested':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'security',
+          title: `Permission request from ${e.peerName}`,
+          body: `${e.peerName} requested ${e.requestedAccessLevel} (${(e.requestedScopes as string[]).length} permissions). Review and approve or reject in Settings › Servix Connect.`,
+          link: '/settings/servix-connect?tab=requests',
+          tone: 'warning',
+        });
+        return;
+      case 'connect.permission_decided':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'security',
+          email: false,
+          title: `Servix Connect: ${e.peerName} ${e.status === 'rejected' ? 'rejected' : 'updated'} permissions`,
+          body:
+            e.status === 'rejected'
+              ? `Permission upgrade request for ${e.peerName} was rejected.`
+              : `Granted ${(e.grantedScopes as string[]).length} permission scopes for ${e.peerName}.`,
+          link: '/settings/servix-connect',
+          tone: e.status === 'rejected' ? 'warning' : 'info',
+        });
+        return;
       default:
         return;
     }

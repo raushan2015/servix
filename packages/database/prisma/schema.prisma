@@ -41,7 +41,8 @@ model User {
   passkeys         Passkey[]
   sessions         Session[]
   twoFactors       TwoFactor[]
-  connectGrants    ConnectPeerGrant[]
+  connectGrants        ConnectPeerGrant[]
+  delegatedConnectPeers ConnectPeer[] @relation("ConnectPeerDelegatedUser")
 
   @@map("user")
 }
@@ -161,9 +162,11 @@ model Organization {
   chats                       Chat[]
   connectEvents               ConnectEvent[]
   connectIdentities           ConnectIdentity[]
+  connectOperations           ConnectOperation[]
   connectPairingCodes         ConnectPairingCode[]
   connectPeerGrants           ConnectPeerGrant[]
   connectPeers                ConnectPeer[]
+  connectPermissionRequests   ConnectPermissionRequest[]
   connectRequests             ConnectRequest[]
   members                     Member[]
   notifications               Notification[]
@@ -555,6 +558,8 @@ model ConnectPeer {
   inboundPermissions      String[]     @default(["monitoring:read"])
   /// Scopes THIS server is allowed to read on the peer.
   outboundPermissions     String[]     @default(["monitoring:read"])
+  /// Explicit active User on THIS server whose role/areas bound inbound Phase 2 operations from this peer.
+  delegatedUserId         String?
   peerSecretSealed         String?
   credentialVersion        Int                @default(1)
   pendingSecretSealed      String?
@@ -571,7 +576,9 @@ model ConnectPeer {
   createdAt                DateTime           @default(now())
   updatedAt                DateTime           @updatedAt
   organization             Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  delegatedUser            User?              @relation("ConnectPeerDelegatedUser", fields: [delegatedUserId], references: [id], onDelete: SetNull)
   grants                   ConnectPeerGrant[]
+  permissionRequests       ConnectPermissionRequest[]
 
   @@unique([organizationId, peerInstallationId])
   @@index([organizationId, trustStatus])
@@ -664,4 +671,74 @@ model ConnectEvent {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@map("connect_event")
+}
+
+/// Servix Connect Phase 2: permission upgrade requests and destination approvals.
+model ConnectPermissionRequest {
+  id                   String       @id @default(uuid(7))
+  organizationId       String
+  peerId               String
+  /// outgoing | incoming
+  direction            String
+  remoteRequestId      String?
+  requestedAccessLevel String       @default("custom")
+  requestedScopes      String[]     @default([])
+  approvedAccessLevel  String?
+  grantedScopes        String[]     @default([])
+  reason               String?
+  decisionNote         String?
+  requestedByUserId    String?
+  requestedByEmail     String?
+  requestedByName      String?
+  reviewedByUserId     String?
+  delegatedUserId      String?
+  /// pending_approval | approved | partially_approved | rejected | cancelled | expired
+  status               String       @default("pending_approval")
+  expiresAt            DateTime
+  decidedAt            DateTime?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  peer                 ConnectPeer  @relation(fields: [peerId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, direction, status])
+  @@index([peerId, status])
+  @@map("connect_permission_request")
+}
+
+/// Servix Connect Phase 2: persistent idempotency and audit ledger for remote administrative operations.
+model ConnectOperation {
+  id                 String       @id @default(uuid(7))
+  operationUuid      String
+  /// origin | destination
+  role               String
+  organizationId     String
+  peerId             String?
+  peerInstallationId String
+  operationName      String
+  scope              String
+  targetResource     String?
+  originUserId       String?
+  originUserEmail    String?
+  originUserName     String?
+  delegatedUserId    String?
+  /// accepted | running | completed | failed | cancelled | unknown
+  status             String       @default("accepted")
+  idempotent         Boolean      @default(false)
+  destructive        Boolean      @default(false)
+  expectedDisconnect Boolean      @default(false)
+  responseStatus     Int?
+  responseBody       Json?
+  errorCode          String?
+  errorMessage       String?
+  correlationId      String
+  startedAt          DateTime     @default(now())
+  completedAt        DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, role, operationUuid])
+  @@index([organizationId, peerId, createdAt(sort: Desc)])
+  @@map("connect_operation")
 }

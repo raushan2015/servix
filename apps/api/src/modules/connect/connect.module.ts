@@ -2,16 +2,27 @@ import { Module } from '@nestjs/common';
 import { SecretBox } from '../../core/secrets/secret-box.js';
 import { SystemsModule } from '../systems/systems.module.js';
 import { AcceptRequestCommand } from './commands/accept-request.command.js';
+import { CancelPermissionRequestCommand } from './commands/cancel-permission-request.command.js';
 import { CancelRequestCommand } from './commands/cancel-request.command.js';
 import { CreateConnectionRequestCommand } from './commands/create-connection-request.command.js';
 import { CreatePairingCodeCommand } from './commands/create-pairing-code.command.js';
+import { CreatePermissionRequestCommand } from './commands/create-permission-request.command.js';
+import { DecidePermissionRequestCommand } from './commands/decide-permission-request.command.js';
 import { DiscoverServersCommand } from './commands/discover-servers.command.js';
+import { DispatchRemoteOperationCommand } from './commands/dispatch-remote-operation.command.js';
 import { HandlePeerCancelCommand } from './commands/handle-peer-cancel.command.js';
 import { HandlePeerCapabilityCommand } from './commands/handle-peer-capability.command.js';
 import { HandlePeerChallengeCommand } from './commands/handle-peer-challenge.command.js';
 import { HandlePeerHandshakeAcceptCommand } from './commands/handle-peer-handshake-accept.command.js';
 import { HandlePeerHandshakeConfirmCommand } from './commands/handle-peer-handshake-confirm.command.js';
+import { HandlePeerOperationStatusCommand } from './commands/handle-peer-operation-status.command.js';
+import { HandlePeerOperationCommand } from './commands/handle-peer-operation.command.js';
 import { HandlePeerPairCommand } from './commands/handle-peer-pair.command.js';
+import { HandlePeerPermissionCancelCommand } from './commands/handle-peer-permission-cancel.command.js';
+import { HandlePeerPermissionPollCommand } from './commands/handle-peer-permission-poll.command.js';
+import { HandlePeerPermissionRequestCommand } from './commands/handle-peer-permission-request.command.js';
+import { HandlePeerPermissionResultCommand } from './commands/handle-peer-permission-result.command.js';
+import { HandlePeerPermissionsSyncCommand } from './commands/handle-peer-permissions-sync.command.js';
 import { HandlePeerPollCommand } from './commands/handle-peer-poll.command.js';
 import { HandlePeerRevokeCommand } from './commands/handle-peer-revoke.command.js';
 import { HandlePeerRotateCommand } from './commands/handle-peer-rotate.command.js';
@@ -32,15 +43,22 @@ import { GetIdentityQuery } from './queries/get-identity.query.js';
 import { GetPeerInfoQuery } from './queries/get-peer-info.query.js';
 import { GetPeerQuery } from './queries/get-peer.query.js';
 import { ListEventsQuery } from './queries/list-events.query.js';
+import { ListOperationsQuery } from './queries/list-operations.query.js';
 import { ListPeersQuery } from './queries/list-peers.query.js';
+import { ListPermissionRequestsQuery } from './queries/list-permission-requests.query.js';
 import { ListRequestsQuery } from './queries/list-requests.query.js';
+import { QueryRemoteOperationStatusQuery } from './queries/query-remote-operation-status.query.js';
 import { RemoteCapabilityQuery } from './queries/remote-capability.query.js';
+import { RemoteOperationDispatcherService } from './operations/remote-operation-dispatcher.service.js';
 import { ConnectCapabilitiesService } from './shared/connect-capabilities.js';
 import { ConnectEventRecorder } from './shared/connect-event-recorder.js';
 import { ConnectIdentityService } from './shared/connect-identity.service.js';
 import { HandshakeFinalizer } from './shared/handshake-finalizer.js';
 import { PeerAuthGuard } from './shared/peer-auth.guard.js';
 import { PeerClientService } from './shared/peer-client.service.js';
+import { PermissionRequestSyncService } from './shared/permission-request-sync.js';
+import { RemoteDelegationService } from './shared/remote-delegation.service.js';
+import { PeerStreamRegistryService } from './streaming/peer-stream-registry.service.js';
 
 @Module({
   imports: [SystemsModule],
@@ -51,6 +69,10 @@ import { PeerClientService } from './shared/peer-client.service.js';
     ConnectIdentityService,
     PeerClientService,
     PeerAuthGuard,
+    PeerStreamRegistryService,
+    PermissionRequestSyncService,
+    RemoteDelegationService,
+    RemoteOperationDispatcherService,
     ConnectCapabilitiesService,
     HandshakeFinalizer,
     MdnsDiscoveryService,
@@ -60,7 +82,10 @@ import { PeerClientService } from './shared/peer-client.service.js';
     GetPeerQuery,
     ListPeersQuery,
     ListRequestsQuery,
+    ListPermissionRequestsQuery,
+    ListOperationsQuery,
     ListEventsQuery,
+    QueryRemoteOperationStatusQuery,
     RemoteCapabilityQuery,
     UpdateIdentityCommand,
     RotateIdentityCommand,
@@ -76,6 +101,10 @@ import { PeerClientService } from './shared/peer-client.service.js';
     RevokePeerCommand,
     ReconnectPeerCommand,
     RotatePeerCredentialsCommand,
+    CreatePermissionRequestCommand,
+    CancelPermissionRequestCommand,
+    DecidePermissionRequestCommand,
+    DispatchRemoteOperationCommand,
     HandlePeerChallengeCommand,
     HandlePeerPairCommand,
     HandlePeerPollCommand,
@@ -85,6 +114,13 @@ import { PeerClientService } from './shared/peer-client.service.js';
     HandlePeerRotateCommand,
     HandlePeerRevokeCommand,
     HandlePeerCapabilityCommand,
+    HandlePeerPermissionRequestCommand,
+    HandlePeerPermissionCancelCommand,
+    HandlePeerPermissionPollCommand,
+    HandlePeerPermissionResultCommand,
+    HandlePeerPermissionsSyncCommand,
+    HandlePeerOperationCommand,
+    HandlePeerOperationStatusCommand,
   ],
 })
 export class ConnectModule {}

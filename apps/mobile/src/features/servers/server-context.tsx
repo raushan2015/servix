@@ -1,8 +1,10 @@
 import type { ConnectPeerView } from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
-import React, { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { RemoteConfirmSheet } from '@/features/connect/components/remote-confirm-sheet';
 import { useConnectPeers } from '@/features/connect/api/queries';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
+import { registerMobileRemoteTarget } from '@/lib/remote-confirm';
 import { scopedServerId } from '@/lib/server-aware-api';
 import type { SavedServer } from '@/lib/servers';
 
@@ -110,7 +112,25 @@ export function ServerProvider({
     ],
   );
 
-  return <ServerContext.Provider value={value}>{children}</ServerContext.Provider>;
+  useEffect(() => {
+    if (!resolvedPeerId || !activePeer) return;
+    registerMobileRemoteTarget(scopedServerId(server.id, resolvedPeerId), {
+      id: activePeer.id,
+      installationId: activePeer.peerInstallationId,
+      name: activePeer.displayName,
+      fingerprint: activePeer.fingerprint,
+      roleLabel: activePeer.roleLabel,
+      customRoleLabel: activePeer.customRoleLabel,
+      supportsRemoteAdmin: activePeer.supportsRemoteAdmin,
+    });
+  }, [activePeer, resolvedPeerId, server.id]);
+
+  return (
+    <ServerContext.Provider value={value}>
+      {children}
+      <RemoteConfirmSheet />
+    </ServerContext.Provider>
+  );
 }
 
 export function useOptionalCurrentServer(): ServerContextValue | null {

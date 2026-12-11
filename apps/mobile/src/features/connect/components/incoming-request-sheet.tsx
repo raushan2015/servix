@@ -1,4 +1,4 @@
-import { CONNECT_SCOPES, type ConnectRequestView, type ConnectScope } from '@servix/types';
+import { CONNECT_PHASE1_SCOPES, type ConnectRequestView, type ConnectScope } from '@servix/types';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -26,7 +26,7 @@ export function IncomingRequestSheet({
   useEffect(() => {
     if (!request) return;
     const valid = request.requestedScopes.filter((s): s is ConnectScope =>
-      (CONNECT_SCOPES as readonly string[]).includes(s),
+      (CONNECT_PHASE1_SCOPES as readonly string[]).includes(s),
     );
     setGrantedScopes(valid.length ? valid : ['monitoring:read']);
   }, [request]);
@@ -82,7 +82,7 @@ export function IncomingRequestSheet({
         </Card>
 
         <Text style={styles.sectionTitle}>{t('Grant Read-Only Permissions')}</Text>
-        {CONNECT_SCOPES.map((s) => (
+        {CONNECT_PHASE1_SCOPES.map((s) => (
           <Switch key={s} label={s} value={grantedScopes.includes(s)} onValueChange={() => toggle(s)} />
         ))}
       </View>

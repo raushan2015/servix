@@ -23,6 +23,8 @@ const TENANT_MODELS = new Set<string>([
   'ConnectIdentity',
   'ConnectPeer',
   'ConnectPeerGrant',
+  'ConnectPermissionRequest',
+  'ConnectOperation',
   'ConnectRequest',
   'ConnectPairingCode',
   'ConnectEvent',

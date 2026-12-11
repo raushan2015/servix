@@ -11,7 +11,10 @@ export class GetPeerQuery {
   async run(id: string): Promise<ConnectPeerView> {
     const row = await this.db.connectPeer.findFirst({
       where: { id },
-      include: { grants: { select: { userId: true } } },
+      include: {
+        grants: { select: { userId: true } },
+        delegatedUser: { select: { id: true, email: true, name: true } },
+      },
     });
     if (!row) throw notFound('Peer server not found');
     return toPeerView(row);

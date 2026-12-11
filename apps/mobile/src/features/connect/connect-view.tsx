@@ -3,6 +3,7 @@ import type {
   ConnectDiscoveryResult,
   ConnectPairingCodeView,
   ConnectPeerView,
+  ConnectPermissionRequestView,
   ConnectRequestView,
 } from '@servix/types';
 import { useRouter } from 'expo-router';
@@ -26,6 +27,7 @@ import { t } from '@/lib/i18n';
 import { colors, radii, spacing } from '@/lib/theme';
 import {
   useCancelConnectionRequest,
+  useCancelPermissionRequest,
   useCreatePairingCode,
   useDiscoverServers,
   useResetConnectIdentity,
@@ -36,9 +38,11 @@ import {
   useConnectEvents,
   useConnectIdentity,
   useConnectPeers,
+  useConnectPermissionRequests,
   useConnectRequests,
 } from './api/queries';
 import { AddPeerSheet } from './components/add-peer-sheet';
+import { DecidePermissionRequestSheet } from './components/decide-permission-request-sheet';
 import { IncomingRequestSheet } from './components/incoming-request-sheet';
 import { PeerDetailsSheet } from './components/peer-details-sheet';
 import { formatRoleLabel } from './components/remote-peer-banner';
@@ -59,6 +63,7 @@ export function ConnectView() {
     open: false,
   });
   const [reviewReq, setReviewReq] = useState<ConnectRequestView | null>(null);
+  const [reviewPermReq, setReviewPermReq] = useState<ConnectPermissionRequestView | null>(null);
   const [inspectPeer, setInspectPeer] = useState<ConnectPeerView | null>(null);
   const [discovery, setDiscovery] = useState<ConnectDiscoveryResult | null>(null);
   const [pairingCode, setPairingCode] = useState<ConnectPairingCodeView | null>(null);
@@ -69,10 +74,12 @@ export function ConnectView() {
   const identityQ = useConnectIdentity(serverId, canRead);
   const peersQ = useConnectPeers(serverId, canRead);
   const requestsQ = useConnectRequests(serverId, canRead);
+  const permReqsQ = useConnectPermissionRequests(serverId, canRead);
   const eventsQ = useConnectEvents(serverId, 50, canRead);
 
   const discoverMut = useDiscoverServers(serverId);
   const cancelMut = useCancelConnectionRequest(serverId);
+  const cancelPermMut = useCancelPermissionRequest(serverId);
   const updateIdMut = useUpdateConnectIdentity(serverId);
   const pairingMut = useCreatePairingCode(serverId);
   const rotateIdMut = useRotateConnectIdentity(serverId);
@@ -87,10 +94,15 @@ export function ConnectView() {
 
   const peers = peersQ.data ?? [];
   const requests = requestsQ.data ?? [];
+  const permRequests = permReqsQ.data ?? [];
   const incomingPending = requests.filter(
     (r) => r.direction === 'incoming' && r.status === 'pending_approval',
   );
+  const incomingPermPending = permRequests.filter(
+    (r) => r.direction === 'incoming' && r.status === 'pending_approval',
+  );
   const outgoing = requests.filter((r) => r.direction === 'outgoing');
+  const outgoingPerm = permRequests.filter((r) => r.direction === 'outgoing');
 
   const handleDiscover = async () => {
     const res = await discoverMut.mutateAsync();
@@ -124,7 +136,7 @@ export function ConnectView() {
           [
             ['servers', t('Servers')],
             ['discover', t('Discover')],
-            ['requests', incomingPending.length ? `${t('Requests')} (${incomingPending.length})` : t('Requests')],
+            ['requests', incomingPending.length + incomingPermPending.length ? `${t('Requests')} (${incomingPending.length + incomingPermPending.length})` : t('Requests')],
             ['history', t('History')],
             ['identity', t('Identity')],
           ] as [Tab, string][]
@@ -149,6 +161,7 @@ export function ConnectView() {
               void identityQ.refetch();
               void peersQ.refetch();
               void requestsQ.refetch();
+              void permReqsQ.refetch();
               void eventsQ.refetch();
             }}
           />
@@ -341,6 +354,56 @@ export function ConnectView() {
                 </Card>
               )}
             </Section>
+
+            <Section title={t('Incoming Permission Requests')}>
+              {incomingPermPending.length === 0 ? (
+                <Text style={styles.muted}>{t('No pending incoming permission requests.')}</Text>
+              ) : (
+                <Card padded={false}>
+                  {incomingPermPending.map((req, idx) => (
+                    <ListRow
+                      key={req.id}
+                      title={req.peerDisplayName}
+                      subtitle={`${req.requestedAccessLevel} · ${t('{count} scopes', { count: req.requestedScopes.length })}`}
+                      borderBottom={idx < incomingPermPending.length - 1}
+                      onPress={() => canApprove && setReviewPermReq(req)}
+                      trailing={
+                        canApprove ? (
+                          <Button label={t('Review')} size="sm" onPress={() => setReviewPermReq(req)} />
+                        ) : undefined
+                      }
+                    />
+                  ))}
+                </Card>
+              )}
+            </Section>
+
+            {outgoingPerm.length > 0 ? (
+              <Section title={t('Outgoing Permission Requests')}>
+                <Card padded={false}>
+                  {outgoingPerm.map((req, idx) => (
+                    <ListRow
+                      key={req.id}
+                      title={req.peerDisplayName}
+                      subtitle={`${req.requestedAccessLevel} · ${req.status}`}
+                      borderBottom={idx < outgoingPerm.length - 1}
+                      trailing={
+                        canRequest && req.status === 'pending_approval' ? (
+                          <Button
+                            label={t('Cancel')}
+                            size="sm"
+                            variant="secondary"
+                            onPress={() => void cancelPermMut.mutateAsync(req.id)}
+                          />
+                        ) : (
+                          <StatusPill label={req.status} tone="info" />
+                        )
+                      }
+                    />
+                  ))}
+                </Card>
+              </Section>
+            ) : null}
           </>
         ) : null}
 
@@ -466,6 +529,13 @@ export function ConnectView() {
         serverId={serverId}
         request={reviewReq}
         onClose={() => setReviewReq(null)}
+      />
+
+      <DecidePermissionRequestSheet
+        serverId={serverId}
+        request={reviewPermReq}
+        currentDelegatedUserId={peers.find((p) => p.id === reviewPermReq?.peerId)?.delegatedUserId ?? null}
+        onClose={() => setReviewPermReq(null)}
       />
 
       <PeerDetailsSheet

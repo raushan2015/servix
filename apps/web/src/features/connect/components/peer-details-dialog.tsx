@@ -1,7 +1,17 @@
 'use client';
 
-import { CONNECT_ROLE_LABELS, CONNECT_SCOPES, type ConnectPeerView, type ConnectRoleLabel, type ConnectScope } from '@servix/types';
-import { KeyRound, RefreshCw, ShieldOff } from 'lucide-react';
+import {
+  CONNECT_FULL_ADMIN_SCOPES,
+  CONNECT_READ_ONLY_SCOPES,
+  CONNECT_ROLE_LABELS,
+  CONNECT_SCOPE_CATALOG,
+  CONNECT_SCOPES,
+  CONNECT_WRITE_OR_STREAM_SCOPES,
+  type ConnectPeerView,
+  type ConnectRoleLabel,
+  type ConnectScope,
+} from '@servix/types';
+import { KeyRound, RefreshCw, ShieldCheck, ShieldOff } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { Dialog } from '@/components/form/dialog';
@@ -12,6 +22,9 @@ import { useRevokeConnectPeer } from '../api/actions/use-revoke-peer';
 import { useRotatePeerCredentials } from '../api/actions/use-rotate-peer-credentials';
 import { useUpdateConnectPeer } from '../api/actions/use-update-peer';
 import { ServerRoleBadge } from './remote-banner';
+import { RequestPermissionsDialog } from './request-permissions-dialog';
+
+const WRITE_SET = new Set<string>(CONNECT_WRITE_OR_STREAM_SCOPES);
 
 const ROLE_OPTIONS: { value: ConnectRoleLabel; label: string }[] = [
   { value: 'production', label: tk('Production') },
@@ -36,11 +49,14 @@ export function PeerDetailsDialog({
   const [inboundPermissions, setInboundPermissions] = useState<ConnectScope[]>(
     peer.inboundPermissions.filter((s): s is ConnectScope => (CONNECT_SCOPES as readonly string[]).includes(s)),
   );
+  const [delegatedUserId, setDelegatedUserId] = useState<string>(peer.delegatedUserId ?? '');
   const [allowedUserIds, setAllowedUserIds] = useState<string[]>(peer.allowedUserIds ?? []);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [openUpgrade, setOpenUpgrade] = useState(false);
 
   const membersQ = useMembers();
-  const nonAdminMembers = (membersQ.data ?? []).filter((m) => m.role === 'operator' || m.role === 'viewer');
+  const allMembers = membersQ.data ?? [];
+  const nonAdminMembers = allMembers.filter((m) => m.role === 'operator' || m.role === 'viewer');
 
   const updateMut = useUpdateConnectPeer();
   const reconnectMut = useReconnectConnectPeer();
@@ -55,6 +71,8 @@ export function PeerDetailsDialog({
     setAllowedUserIds((prev) => (prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]));
   };
 
+  const needsDelegation = inboundPermissions.some((s) => WRITE_SET.has(s));
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     await updateMut.mutateAsync({
@@ -63,6 +81,7 @@ export function PeerDetailsDialog({
       roleLabel: roleLabel ? (roleLabel as (typeof CONNECT_ROLE_LABELS)[number]) : null,
       customRoleLabel: roleLabel === 'custom' ? customRoleLabel.trim() || null : null,
       inboundPermissions,
+      delegatedUserId: delegatedUserId ? delegatedUserId : null,
       allowedUserIds,
     });
     onClose();
@@ -193,9 +212,39 @@ export function PeerDetailsDialog({
               </dd>
             </div>
             <div className="grid grid-cols-1 gap-[0.2rem] py-[0.45rem] sm:grid-cols-[11rem_minmax(0,1fr)]">
-              <dt className="text-ink-2">{t('Permissions Granted to Us')}</dt>
-              <dd className="font-mono text-ink">{peer.outboundPermissions.join(', ') || '—'}</dd>
+              <dt className="text-ink-2">{t('Access Granted to Us')}</dt>
+              <dd className="space-y-[0.25rem]">
+                <div className="flex flex-wrap items-center gap-[0.45rem]">
+                  <span className="rounded-[0.25rem] bg-brand/15 px-[0.4rem] py-[0.05rem] text-[0.7rem] font-semibold text-brand-2 uppercase">
+                    {peer.outboundAccessLevel}
+                  </span>
+                  <span className="text-ink-2">
+                    ({t('{count} scopes', { count: peer.outboundPermissions.length })})
+                  </span>
+                  {peer.trustStatus === 'trusted' && peer.supportsRemoteAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setOpenUpgrade(true)}
+                      className="inline-flex h-[1.65rem] items-center gap-[0.3rem] rounded-[0.3rem] border border-brand/40 bg-brand/15 px-[0.55rem] text-[0.71rem] font-medium text-white hover:bg-brand/25"
+                    >
+                      <ShieldCheck className="h-[0.75rem] w-[0.75rem]" />
+                      {t('Request Permissions')}
+                    </button>
+                  )}
+                </div>
+                <div className="break-all font-mono text-[0.72rem] text-ink">
+                  {peer.outboundPermissions.join(', ') || '—'}
+                </div>
+              </dd>
             </div>
+            {peer.delegatedUserEmail && (
+              <div className="grid grid-cols-1 gap-[0.2rem] py-[0.45rem] sm:grid-cols-[11rem_minmax(0,1fr)]">
+                <dt className="text-ink-2">{t('Delegated Account')}</dt>
+                <dd className="text-ink">
+                  {peer.delegatedUserName ? `${peer.delegatedUserName} (${peer.delegatedUserEmail})` : peer.delegatedUserEmail}
+                </dd>
+              </div>
+            )}
             {peer.lastError && (
               <div className="grid grid-cols-1 gap-[0.2rem] py-[0.45rem] sm:grid-cols-[11rem_minmax(0,1fr)]">
                 <dt className="text-ink-2">{t('Last Error')}</dt>
@@ -245,22 +294,82 @@ export function PeerDetailsDialog({
               )}
 
               <div>
-                <p className="mb-[0.3rem] text-[0.76rem] font-medium text-ink-2">
-                  {t('Inbound Permissions (what {name} may read from this server)', { name: peer.displayName })}
-                </p>
-                <div className="grid grid-cols-1 gap-[0.25rem] rounded-[0.45rem] border border-line bg-panel-2/40 p-[0.6rem] sm:grid-cols-2">
-                  {CONNECT_SCOPES.map((s) => (
-                    <label key={s} className="flex items-center gap-[0.45rem] text-[0.78rem] text-ink">
-                      <input
-                        type="checkbox"
-                        checked={inboundPermissions.includes(s)}
-                        onChange={() => toggleInbound(s)}
-                        className="accent-brand"
-                      />
-                      <span className="font-mono text-[0.74rem]">{s}</span>
-                    </label>
+                <div className="mb-[0.35rem] flex flex-wrap items-center justify-between gap-[0.4rem]">
+                  <p className="text-[0.76rem] font-medium text-ink-2">
+                    {t('Inbound Permissions (what {name} may do on this server)', { name: peer.displayName })}
+                  </p>
+                  <div className="flex flex-wrap gap-[0.3rem]">
+                    <button
+                      type="button"
+                      onClick={() => setInboundPermissions([...CONNECT_READ_ONLY_SCOPES])}
+                      className="rounded-[0.3rem] border border-line-strong px-[0.45rem] py-[0.12rem] text-[0.7rem] text-ink-2 hover:text-white"
+                    >
+                      {t('Read-Only')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInboundPermissions([...CONNECT_FULL_ADMIN_SCOPES])}
+                      className="rounded-[0.3rem] border border-amber/40 bg-amber/10 px-[0.45rem] py-[0.12rem] text-[0.7rem] text-amber hover:bg-amber/20"
+                    >
+                      {t('Full Administration')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInboundPermissions([])}
+                      className="rounded-[0.3rem] border border-line-strong px-[0.45rem] py-[0.12rem] text-[0.7rem] text-red hover:bg-red/10"
+                    >
+                      {t('Clear All')}
+                    </button>
+                  </div>
+                </div>
+                <div className="max-h-[14rem] space-y-[0.55rem] overflow-y-auto rounded-[0.45rem] border border-line bg-panel-2/40 p-[0.65rem]">
+                  {Array.from(new Set(CONNECT_SCOPE_CATALOG.map((c) => c.group))).map((group) => (
+                    <div key={group} className="space-y-[0.2rem]">
+                      <div className="text-[0.68rem] font-semibold tracking-[0.04em] text-brand-2 uppercase">
+                        {t(group)}
+                      </div>
+                      <div className="grid grid-cols-1 gap-[0.22rem] sm:grid-cols-2">
+                        {CONNECT_SCOPE_CATALOG.filter((c) => c.group === group).map((item) => (
+                          <label key={item.scope} className="flex items-center gap-[0.45rem] text-[0.75rem] text-ink">
+                            <input
+                              type="checkbox"
+                              checked={inboundPermissions.includes(item.scope)}
+                              onChange={() => toggleInbound(item.scope)}
+                              className="accent-brand"
+                            />
+                            <span className="truncate font-mono text-[0.72rem]">{item.scope}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
+              </div>
+
+              <div>
+                <label className="mb-[0.15rem] block text-[0.76rem] font-medium text-ink-2">
+                  {t('Delegated Local Account (for inbound remote operations)')}
+                </label>
+                <p className="mb-[0.3rem] text-[0.71rem] text-muted">
+                  {t('Required whenever inbound write or terminal scopes are enabled. Remote actions are constrained by this user’s local role and server areas.')}
+                </p>
+                <select
+                  value={delegatedUserId}
+                  onChange={(e) => setDelegatedUserId(e.target.value)}
+                  className="h-[2.2rem] w-full rounded-[0.4rem] border border-line bg-field px-[0.7rem] text-[0.8rem] text-ink outline-none focus:border-brand"
+                >
+                  <option value="">{t('None (read-only baseline only)')}</option>
+                  {allMembers.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.name} ({m.email}) · {m.role}
+                    </option>
+                  ))}
+                </select>
+                {needsDelegation && !delegatedUserId && (
+                  <p className="mt-[0.3rem] text-[0.74rem] text-amber">
+                    {t('Select a delegated account above before saving administrative permissions.')}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -299,6 +408,10 @@ export function PeerDetailsDialog({
           )}
         </div>
       </Dialog>
+
+      {openUpgrade && (
+        <RequestPermissionsDialog peer={peer} onClose={() => setOpenUpgrade(false)} />
+      )}
 
       {confirmRevoke && (
         <ConfirmDialog

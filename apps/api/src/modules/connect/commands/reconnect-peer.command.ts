@@ -25,7 +25,10 @@ export class ReconnectPeerCommand {
     await this.peerHealth.checkPeer(identity, peer);
     const reloaded = await this.db.connectPeer.findFirst({
       where: { id: peer.id },
-      include: { grants: { select: { userId: true } } },
+      include: {
+        grants: { select: { userId: true } },
+        delegatedUser: { select: { id: true, email: true, name: true } },
+      },
     });
     return toPeerView(reloaded ?? peer);
   }

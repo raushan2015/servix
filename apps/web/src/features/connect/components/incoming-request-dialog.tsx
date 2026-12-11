@@ -1,6 +1,6 @@
 'use client';
 
-import { CONNECT_SCOPES, type ConnectRequestView, type ConnectScope } from '@servix/types';
+import { CONNECT_PHASE1_SCOPES, type ConnectRequestView, type ConnectScope } from '@servix/types';
 import { Check, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { Dialog } from '@/components/form/dialog';
@@ -8,7 +8,7 @@ import { t, tk } from '@/lib/i18n';
 import { useAcceptConnectionRequest } from '../api/actions/use-accept-request';
 import { useRejectConnectionRequest } from '../api/actions/use-reject-request';
 
-const SCOPE_LABELS: Record<ConnectScope, string> = {
+const SCOPE_LABELS: Partial<Record<ConnectScope, string>> = {
   'monitoring:read': tk('System, CPU, memory, storage & network metrics'),
   'systems:read': tk('Servix platform services & alerts'),
   'docker:summary': tk('Docker engine & container summaries'),
@@ -24,7 +24,7 @@ export function IncomingRequestDialog({
   onClose: () => void;
 }) {
   const initialScopes = request.requestedScopes.filter((s): s is ConnectScope =>
-    (CONNECT_SCOPES as readonly string[]).includes(s),
+    (CONNECT_PHASE1_SCOPES as readonly string[]).includes(s),
   );
   const [grantedScopes, setGrantedScopes] = useState<ConnectScope[]>(
     initialScopes.length ? initialScopes : ['monitoring:read'],
@@ -140,7 +140,7 @@ export function IncomingRequestDialog({
             {t('Approval grants read-only monitoring scopes below and never grants unrestricted remote shell or administrative access.')}
           </p>
           <div className="grid grid-cols-1 gap-[0.3rem] rounded-[0.45rem] border border-line bg-panel-2/40 p-[0.65rem]">
-            {CONNECT_SCOPES.map((scope) => (
+            {CONNECT_PHASE1_SCOPES.map((scope) => (
               <label key={scope} className="flex items-center gap-[0.5rem] text-[0.78rem] text-ink">
                 <input
                   type="checkbox"
@@ -149,7 +149,7 @@ export function IncomingRequestDialog({
                   className="accent-brand"
                 />
                 <span className="font-mono text-[0.72rem] text-brand-2">{scope}</span>
-                <span className="text-ink-2">— {t(SCOPE_LABELS[scope])}</span>
+                <span className="text-ink-2">— {t(SCOPE_LABELS[scope] ?? scope)}</span>
               </label>
             ))}
           </div>

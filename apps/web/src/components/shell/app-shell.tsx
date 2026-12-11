@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { StepUpPrompt } from '@/components/security/step-up-prompt';
+import { RemoteConfirmPrompt } from '@/components/security/remote-confirm-prompt';
 // Side effect: dates print in the user's time zone, the same as on the server.
 import '@/lib/app-time-zone';
 import { AppFooter } from './app-footer';
@@ -74,6 +75,7 @@ export function AppShell({ data, children }: { data: ShellData; children: ReactN
         </main>
         {config.footer && <AppFooter status={config.footerStatus} />}
         <StepUpPrompt />
+        <RemoteConfirmPrompt />
         <StretchPanels />
       </div>
     </ActiveServerProvider>

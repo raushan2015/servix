@@ -8,6 +8,7 @@ import { ConnectEventRecorder } from '../shared/connect-event-recorder.js';
 import { ConnectIdentityService } from '../shared/connect-identity.service.js';
 import { toPeerView } from '../shared/connect-mapper.js';
 import { PeerClientService } from '../shared/peer-client.service.js';
+import { PeerStreamRegistryService } from '../streaming/peer-stream-registry.service.js';
 
 @Injectable()
 export class RevokePeerCommand {
@@ -16,6 +17,7 @@ export class RevokePeerCommand {
     private readonly prisma: PrismaService,
     private readonly identityService: ConnectIdentityService,
     private readonly peerClient: PeerClientService,
+    private readonly streamRegistry: PeerStreamRegistryService,
     private readonly recorder: ConnectEventRecorder,
   ) {}
 
@@ -29,14 +31,20 @@ export class RevokePeerCommand {
     const identity = await this.identityService.ensureIdentity(orgId);
 
     // Revoke locally and erase stored peer secrets immediately before touching the network.
+    this.streamRegistry.terminateByPeer(peer.id);
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.connectPeerGrant.deleteMany({ where: { peerId: peer.id } });
+      await tx.connectPermissionRequest.updateMany({
+        where: { peerId: peer.id, status: 'pending_approval' },
+        data: { status: 'cancelled', decidedAt: new Date() },
+      });
       return tx.connectPeer.update({
         where: { id: peer.id },
         data: {
           trustStatus: 'revoked',
           availabilityStatus: 'offline',
           revokedAt: new Date(),
+          delegatedUserId: null,
           peerSecretSealed: null,
           pendingSecretSealed: null,
           pendingCredentialVersion: null,
@@ -44,7 +52,10 @@ export class RevokePeerCommand {
           previousSecretExpiresAt: null,
           lastError: 'Connection revoked locally',
         },
-        include: { grants: { select: { userId: true } } },
+        include: {
+          grants: { select: { userId: true } },
+          delegatedUser: { select: { id: true, email: true, name: true } },
+        },
       });
     });
 

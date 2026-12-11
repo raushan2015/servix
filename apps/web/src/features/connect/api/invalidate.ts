@@ -6,6 +6,8 @@ export async function invalidateConnect(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: qk.connect.identity }),
     qc.invalidateQueries({ queryKey: qk.connect.peers }),
     qc.invalidateQueries({ queryKey: qk.connect.requests }),
+    qc.invalidateQueries({ queryKey: qk.connect.permissionRequests }),
+    qc.invalidateQueries({ queryKey: ['connect', 'operations'] }),
     qc.invalidateQueries({ queryKey: ['connect', 'events'] }),
   ]);
 }

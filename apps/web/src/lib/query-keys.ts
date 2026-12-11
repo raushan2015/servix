@@ -220,6 +220,8 @@ export const qk = {
     peers: ['connect', 'peers'] as const,
     peer: (id: string) => ['connect', 'peer', id] as const,
     requests: ['connect', 'requests'] as const,
+    permissionRequests: ['connect', 'permission-requests'] as const,
+    operations: (limit: number) => ['connect', 'operations', limit] as const,
     events: (limit: number) => ['connect', 'events', limit] as const,
   },
   scoped: (serverId: string, baseKey: readonly unknown[]) =>

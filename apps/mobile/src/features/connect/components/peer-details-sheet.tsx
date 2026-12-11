@@ -1,6 +1,10 @@
 import {
+  CONNECT_FULL_ADMIN_SCOPES,
+  CONNECT_READ_ONLY_SCOPES,
   CONNECT_ROLE_LABELS,
+  CONNECT_SCOPE_CATALOG,
   CONNECT_SCOPES,
+  CONNECT_WRITE_OR_STREAM_SCOPES,
   type ConnectPeerView,
   type ConnectRoleLabel,
   type ConnectScope,
@@ -23,6 +27,9 @@ import {
   useUpdateConnectPeer,
 } from '../api/actions';
 import { useConnectWorkspaceMembers } from '../api/queries';
+import { RequestPermissionsSheet } from './request-permissions-sheet';
+
+const WRITE_SET = new Set<string>(CONNECT_WRITE_OR_STREAM_SCOPES);
 
 export function PeerDetailsSheet({
   serverId,
@@ -40,11 +47,14 @@ export function PeerDetailsSheet({
   const [displayName, setDisplayName] = useState('');
   const [roleLabel, setRoleLabel] = useState<ConnectRoleLabel | null>(null);
   const [inbound, setInbound] = useState<ConnectScope[]>(['monitoring:read']);
+  const [delegatedUserId, setDelegatedUserId] = useState<string | null>(null);
   const [allowedUserIds, setAllowedUserIds] = useState<string[]>([]);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [openUpgrade, setOpenUpgrade] = useState(false);
 
   const membersQ = useConnectWorkspaceMembers(serverId, Boolean(peer) && canManage);
-  const nonAdminMembers = (membersQ.data ?? []).filter(
+  const allMembers = membersQ.data ?? [];
+  const nonAdminMembers = allMembers.filter(
     (m) => m.role === 'operator' || m.role === 'viewer',
   );
 
@@ -62,11 +72,15 @@ export function PeerDetailsSheet({
         (CONNECT_SCOPES as readonly string[]).includes(s),
       ),
     );
+    setDelegatedUserId(peer.delegatedUserId ?? null);
     setAllowedUserIds(peer.allowedUserIds ?? []);
     setConfirmRevoke(false);
+    setOpenUpgrade(false);
   }, [peer]);
 
   if (!peer) return null;
+
+  const needsDelegation = inbound.some((s) => WRITE_SET.has(s));
 
   const toggleInbound = (s: ConnectScope) =>
     setInbound((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
@@ -90,7 +104,7 @@ export function PeerDetailsSheet({
               <Button
                 label={updateMut.isPending ? t('Saving…') : t('Save')}
                 loading={updateMut.isPending}
-                disabled={!displayName.trim()}
+                disabled={!displayName.trim() || (needsDelegation && !delegatedUserId)}
                 onPress={() =>
                   void updateMut
                     .mutateAsync({
@@ -98,6 +112,7 @@ export function PeerDetailsSheet({
                       displayName: displayName.trim(),
                       roleLabel,
                       inboundPermissions: inbound,
+                      delegatedUserId,
                       allowedUserIds,
                     })
                     .then(onClose)
@@ -120,8 +135,16 @@ export function PeerDetailsSheet({
             <Text style={styles.value}>
               {peer.lastSeenAt ? dateTime(peer.lastSeenAt) : '—'}
             </Text>
-            <Text style={styles.label}>{t('Outbound Permissions')}</Text>
+            <Text style={styles.label}>{t('Outbound Access ({level})', { level: peer.outboundAccessLevel })}</Text>
             <Text style={styles.mono}>{peer.outboundPermissions.join(', ') || '—'}</Text>
+            {peer.delegatedUserEmail ? (
+              <>
+                <Text style={styles.label}>{t('Delegated Account')}</Text>
+                <Text style={styles.value}>
+                  {peer.delegatedUserName ? `${peer.delegatedUserName} (${peer.delegatedUserEmail})` : peer.delegatedUserEmail}
+                </Text>
+              </>
+            ) : null}
             {peer.lastError ? <Text style={styles.err}>{peer.lastError}</Text> : null}
           </Card>
 
@@ -133,6 +156,14 @@ export function PeerDetailsSheet({
                 variant="secondary"
                 onPress={() => void reconnectMut.mutateAsync(peer.id)}
               />
+              {peer.supportsRemoteAdmin ? (
+                <Button
+                  label={t('Request Access')}
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => setOpenUpgrade(true)}
+                />
+              ) : null}
               {canManage ? (
                 <>
                   <Button
@@ -173,15 +204,66 @@ export function PeerDetailsSheet({
                   </Pressable>
                 ))}
               </View>
-              <Text style={styles.sectionTitle}>{t('Inbound Permissions')}</Text>
-              {CONNECT_SCOPES.map((s) => (
+              <Text style={styles.sectionTitle}>{t('Inbound Permissions ({level})', { level: peer.inboundAccessLevel })}</Text>
+              <View style={styles.roleRow}>
+                <Pressable
+                  onPress={() => setInbound([...CONNECT_READ_ONLY_SCOPES])}
+                  style={styles.rolePill}
+                >
+                  <Text style={styles.roleText}>{t('Read-Only')}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setInbound([...CONNECT_FULL_ADMIN_SCOPES])}
+                  style={styles.rolePill}
+                >
+                  <Text style={styles.roleText}>{t('Full Admin')}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setInbound([])}
+                  style={styles.rolePill}
+                >
+                  <Text style={styles.roleText}>{t('Clear')}</Text>
+                </Pressable>
+              </View>
+              {CONNECT_SCOPE_CATALOG.map((item) => (
                 <Switch
-                  key={s}
-                  label={s}
-                  value={inbound.includes(s)}
-                  onValueChange={() => toggleInbound(s)}
+                  key={item.scope}
+                  label={t(item.label)}
+                  description={item.scope}
+                  value={inbound.includes(item.scope)}
+                  onValueChange={() => toggleInbound(item.scope)}
                 />
               ))}
+              <Text style={styles.sectionTitle}>{t('Delegated Local Account')}</Text>
+              <Text style={styles.mutedNote}>
+                {t('Required when granting inbound administration or terminal scopes.')}
+              </Text>
+              <View style={styles.roleRow}>
+                <Pressable
+                  onPress={() => setDelegatedUserId(null)}
+                  style={[styles.rolePill, !delegatedUserId && styles.rolePillActive]}
+                >
+                  <Text style={[styles.roleText, !delegatedUserId && styles.roleTextActive]}>
+                    {t('None')}
+                  </Text>
+                </Pressable>
+                {allMembers.map((m) => (
+                  <Pressable
+                    key={m.userId}
+                    onPress={() => setDelegatedUserId(m.userId)}
+                    style={[styles.rolePill, delegatedUserId === m.userId && styles.rolePillActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.roleText,
+                        delegatedUserId === m.userId && styles.roleTextActive,
+                      ]}
+                    >
+                      {m.name} ({m.role})
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
               <Text style={styles.sectionTitle}>{t('User Access (Operators & Viewers)')}</Text>
               <Text style={styles.mutedNote}>
                 {t('Administrators always have access. Operators and viewers only see this server when granted below.')}
@@ -202,6 +284,12 @@ export function PeerDetailsSheet({
           ) : null}
         </View>
       </Sheet>
+
+      <RequestPermissionsSheet
+        serverId={serverId}
+        peer={openUpgrade ? peer : null}
+        onClose={() => setOpenUpgrade(false)}
+      />
 
       <ConfirmSheet
         visible={confirmRevoke}

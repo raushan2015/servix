@@ -1,6 +1,12 @@
 'use client';
 
-import type { ConnectEventView, ConnectIdentityView, ConnectPeerView, ConnectRequestView } from '@servix/types';
+import type {
+  ConnectEventView,
+  ConnectIdentityView,
+  ConnectPeerView,
+  ConnectPermissionRequestView,
+  ConnectRequestView,
+} from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
@@ -25,6 +31,14 @@ export const useConnectRequests = (enabled = true) =>
   useQuery({
     queryKey: qk.connect.requests,
     queryFn: () => api<ConnectRequestView[]>('/connect/requests'),
+    enabled,
+    refetchInterval: 10_000,
+  });
+
+export const useConnectPermissionRequests = (enabled = true) =>
+  useQuery({
+    queryKey: qk.connect.permissionRequests,
+    queryFn: () => api<ConnectPermissionRequestView[]>('/connect/permission-requests'),
     enabled,
     refetchInterval: 10_000,
   });

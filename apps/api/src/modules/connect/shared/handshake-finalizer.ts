@@ -91,6 +91,7 @@ export class HandshakeFinalizer {
           availabilityStatus: 'online',
           inboundPermissions: [],
           outboundPermissions: secretData.grantedScopes,
+          delegatedUserId: null,
           peerSecretSealed: this.secrets.seal(secretData.peerSecret),
           pendingSecretSealed: null,
           pendingCredentialVersion: null,
@@ -114,6 +115,7 @@ export class HandshakeFinalizer {
           // Never auto-grant or retain reverse-direction inbound permissions across reconnects; admin must explicitly grant them.
           inboundPermissions: [],
           outboundPermissions: secretData.grantedScopes,
+          delegatedUserId: null,
           peerSecretSealed: this.secrets.seal(secretData.peerSecret),
           pendingSecretSealed: null,
           pendingCredentialVersion: null,
@@ -290,10 +292,11 @@ export class HandshakeFinalizer {
       request: ConnectRequest;
       peerSecret: string;
       grantedScopes: string[];
+      delegatedUserId?: string | null;
     },
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<ConnectPeer> {
-    const { identity, request, peerSecret, grantedScopes } = opts;
+    const { identity, request, peerSecret, grantedScopes, delegatedUserId = null } = opts;
     const now = new Date();
     const peer = await db.connectPeer.upsert({
       where: {
@@ -319,6 +322,7 @@ export class HandshakeFinalizer {
         inboundPermissions: grantedScopes,
         // Outbound permissions toward the requester stay empty until the requester explicitly grants them.
         outboundPermissions: [],
+        delegatedUserId,
         peerSecretSealed: this.secrets.seal(peerSecret),
         pendingSecretSealed: null,
         pendingCredentialVersion: null,
@@ -341,6 +345,7 @@ export class HandshakeFinalizer {
         availabilityStatus: 'online',
         inboundPermissions: grantedScopes,
         outboundPermissions: [],
+        delegatedUserId,
         peerSecretSealed: this.secrets.seal(peerSecret),
         pendingSecretSealed: null,
         pendingCredentialVersion: null,

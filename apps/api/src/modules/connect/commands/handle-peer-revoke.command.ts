@@ -2,23 +2,31 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { ConnectEventRecorder } from '../shared/connect-event-recorder.js';
 import type { AuthenticatedPeerContext } from '../shared/peer-auth.guard.js';
+import { PeerStreamRegistryService } from '../streaming/peer-stream-registry.service.js';
 
 @Injectable()
 export class HandlePeerRevokeCommand {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly streamRegistry: PeerStreamRegistryService,
     private readonly recorder: ConnectEventRecorder,
   ) {}
 
   async execute(ctx: AuthenticatedPeerContext, reason?: string): Promise<{ ok: true }> {
+    this.streamRegistry.terminateByPeer(ctx.peer.id);
     await this.prisma.$transaction(async (tx) => {
       await tx.connectPeerGrant.deleteMany({ where: { peerId: ctx.peer.id } });
+      await tx.connectPermissionRequest.updateMany({
+        where: { peerId: ctx.peer.id, status: 'pending_approval' },
+        data: { status: 'cancelled', decidedAt: new Date() },
+      });
       await tx.connectPeer.update({
         where: { id: ctx.peer.id },
         data: {
           trustStatus: 'revoked',
           availabilityStatus: 'offline',
           revokedAt: new Date(),
+          delegatedUserId: null,
           peerSecretSealed: null,
           pendingSecretSealed: null,
           pendingCredentialVersion: null,

@@ -91,6 +91,12 @@ export interface DomainEvents {
   'connect.auth_failed': Base & { peerInstallationId: string; peerName: string; reason: string };
   'connect.protocol_incompatible': Base & { peerInstallationId: string; peerName: string; peerVersion: string };
   'connect.suspicious_attempt': Base & { source: string; reason: string };
+  'connect.permission_requested': Base & { requestId: string; peerId: string; peerInstallationId: string; peerName: string; requestedAccessLevel: string; requestedScopes: string[] };
+  'connect.permission_decided': Base & { requestId: string; peerId: string; peerInstallationId: string; peerName: string; status: string; grantedScopes: string[]; delegatedUserId?: string | null };
+  'connect.operation_executed': Base & { operationUuid: string; operationName: string; scope: string; targetResource?: string | null; peerId?: string | null; peerInstallationId: string; originUserEmail?: string | null; delegatedUserId?: string | null; correlationId: string };
+  'connect.operation_failed': Base & { operationUuid: string; operationName: string; scope: string; targetResource?: string | null; peerId?: string | null; peerInstallationId: string; originUserEmail?: string | null; error: string; correlationId: string };
+  'connect.stream_opened': Base & { sessionId: string; streamType: string; peerId?: string | null; peerInstallationId: string; scope: string; originUserEmail?: string | null; delegatedUserId?: string | null };
+  'connect.stream_closed': Base & { sessionId: string; streamType: string; peerId?: string | null; peerInstallationId: string; seconds: number; reason?: string };
 }
 
 export type EventName = keyof DomainEvents;

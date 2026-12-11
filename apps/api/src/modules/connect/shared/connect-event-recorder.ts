@@ -19,6 +19,7 @@ export class ConnectEventRecorder {
     kind: string;
     detail?: string | null;
     actorUserId?: string | null;
+    correlationId?: string | null;
     eventName?: K;
     eventPayload?: Omit<EventPayload<K>, 'orgId' | 'actor'>;
   }): Promise<void> {
@@ -36,7 +37,7 @@ export class ConnectEventRecorder {
         kind: opts.kind,
         detail: opts.detail ?? null,
         actorUserId: opts.actorUserId ?? (actor.type === 'user' ? actor.id : null),
-        correlationId: ctx?.requestId ?? null,
+        correlationId: opts.correlationId ?? ctx?.requestId ?? null,
       },
     });
 

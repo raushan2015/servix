@@ -25,6 +25,11 @@ export interface RequestContext {
   readOnlyKey?: boolean;
   /** Authenticated via a mobile app Bearer session token (personal device; password step-up is waived). */
   mobileBearerSession?: boolean;
+  /** Verified remote Servix Connect step-up window passed by an authenticated peer origin. */
+  remoteStepUpUntil?: Date;
+  /** Set when executing a delegated Servix Connect Phase 2 operation on behalf of a trusted peer. */
+  delegatedFromPeerId?: string;
+  originActor?: { userId: string; email: string; name: string };
   ipAddress?: string | null;
 }
 

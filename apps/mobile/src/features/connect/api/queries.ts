@@ -2,6 +2,7 @@ import type {
   ConnectEventView,
   ConnectIdentityView,
   ConnectPeerView,
+  ConnectPermissionRequestView,
   ConnectRequestView,
   MemberRow,
 } from '@servix/types';
@@ -14,6 +15,7 @@ export function connectQk(serverId: string) {
     identity: [serverId, 'connect', 'identity'] as const,
     peers: [serverId, 'connect', 'peers'] as const,
     requests: [serverId, 'connect', 'requests'] as const,
+    permissionRequests: [serverId, 'connect', 'permission-requests'] as const,
     events: (limit: number) => [serverId, 'connect', 'events', limit] as const,
     members: [serverId, 'connect', 'members'] as const,
   };
@@ -39,6 +41,14 @@ export const useConnectRequests = (serverId: string, enabled = true) =>
   useQuery({
     queryKey: connectQk(serverId).requests,
     queryFn: () => serverApi<ConnectRequestView[]>(serverId, '/connect/requests'),
+    enabled: Boolean(serverId) && enabled,
+    refetchInterval: 10_000,
+  });
+
+export const useConnectPermissionRequests = (serverId: string, enabled = true) =>
+  useQuery({
+    queryKey: connectQk(serverId).permissionRequests,
+    queryFn: () => serverApi<ConnectPermissionRequestView[]>(serverId, '/connect/permission-requests'),
     enabled: Boolean(serverId) && enabled,
     refetchInterval: 10_000,
   });

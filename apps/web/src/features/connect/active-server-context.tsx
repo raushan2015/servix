@@ -1,9 +1,16 @@
 'use client';
 
-import type { ConnectAvailabilityStatus, ConnectPeerView, ConnectRoleLabel } from '@servix/types';
+import {
+  CONNECT_PROTOCOL_VERSION,
+  type ConnectAccessLevel,
+  type ConnectAvailabilityStatus,
+  type ConnectPeerView,
+  type ConnectRoleLabel,
+} from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMe } from '@/features/profile/api/queries';
+import { registerRemoteTargetDescriptor } from '@/lib/remote-confirm';
 import { useConnectIdentity, useConnectPeers } from './api/queries';
 import { AddServerModal } from './components/add-server-modal';
 
@@ -39,6 +46,7 @@ function writeSessionActiveId(id: string) {
 export interface ActiveServerDescriptor {
   id: string;
   installationId: string;
+  fingerprint: string | null;
   name: string;
   address: string;
   roleLabel: ConnectRoleLabel | null;
@@ -47,7 +55,9 @@ export interface ActiveServerDescriptor {
   online: boolean;
   status: ConnectAvailabilityStatus | 'online';
   compatible: boolean;
+  supportsRemoteAdmin: boolean;
   protocolVersion: string;
+  accessLevel: ConnectAccessLevel;
   permissions: string[];
   lastSeenAt: string | null;
   latencyMs: number | null;
@@ -74,6 +84,7 @@ interface ActiveServerContextValue {
 const DEFAULT_LOCAL: ActiveServerDescriptor = {
   id: 'local',
   installationId: 'local',
+  fingerprint: null,
   name: 'Local server',
   address: 'This installation',
   roleLabel: null,
@@ -82,7 +93,9 @@ const DEFAULT_LOCAL: ActiveServerDescriptor = {
   online: true,
   status: 'online',
   compatible: true,
-  protocolVersion: '1.0',
+  supportsRemoteAdmin: true,
+  protocolVersion: CONNECT_PROTOCOL_VERSION,
+  accessLevel: 'full_admin',
   permissions: ['monitoring:read', 'systems:read', 'docker:summary', 'vms:summary', 'services:read'],
   lastSeenAt: null,
   latencyMs: null,
@@ -132,6 +145,7 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
     return {
       id: 'local',
       installationId: id.installationId,
+      fingerprint: id.fingerprint,
       name: id.displayName,
       address: id.advertisedAddresses[0] ?? 'This installation',
       roleLabel: id.roleLabel,
@@ -140,7 +154,9 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
       online: true,
       status: 'online',
       compatible: true,
+      supportsRemoteAdmin: true,
       protocolVersion: id.protocolVersion,
+      accessLevel: 'full_admin',
       permissions: id.capabilities,
       lastSeenAt: null,
       latencyMs: null,
@@ -167,12 +183,16 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
         ...DEFAULT_LOCAL,
         id: activeId,
         installationId: anyPeerMatch?.peerInstallationId ?? activeId,
+        fingerprint: anyPeerMatch?.fingerprint ?? null,
         name: anyPeerMatch?.displayName ?? 'Remote server',
         address: anyPeerMatch?.primaryAddress ?? 'Unavailable',
         roleLabel: anyPeerMatch?.roleLabel ?? null,
         customRoleLabel: anyPeerMatch?.customRoleLabel ?? null,
         isRemote: true,
         online: false,
+        supportsRemoteAdmin: anyPeerMatch ? anyPeerMatch.supportsRemoteAdmin : false,
+        accessLevel: anyPeerMatch?.outboundAccessLevel ?? 'read_only',
+        permissions: [],
         status: peersQ.isLoading ? 'reconnecting' : peersQ.isError ? 'error' : 'offline',
         lastError: peersQ.isError
           ? 'Could not verify connected server list'
@@ -188,6 +208,7 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
     return {
       id: activePeer.id,
       installationId: activePeer.peerInstallationId,
+      fingerprint: activePeer.fingerprint,
       name: activePeer.displayName,
       address: activePeer.primaryAddress,
       roleLabel: activePeer.roleLabel,
@@ -196,13 +217,28 @@ export function ActiveServerProvider({ children }: { children: ReactNode }) {
       online: activePeer.availabilityStatus === 'online',
       status: activePeer.availabilityStatus,
       compatible: activePeer.compatible,
+      supportsRemoteAdmin: activePeer.supportsRemoteAdmin,
       protocolVersion: activePeer.protocolVersion,
+      accessLevel: activePeer.outboundAccessLevel,
       permissions: activePeer.outboundPermissions,
       lastSeenAt: activePeer.lastSeenAt,
       latencyMs: activePeer.lastLatencyMs,
       lastError: activePeer.lastError,
     };
   }, [activeId, activePeer, anyPeerMatch, localServer, peersQ.isError, peersQ.isFetched, peersQ.isLoading]);
+
+  useEffect(() => {
+    if (!activeServer.isRemote) return;
+    registerRemoteTargetDescriptor({
+      id: activeServer.id,
+      installationId: activeServer.installationId,
+      name: activeServer.name,
+      fingerprint: activeServer.fingerprint,
+      roleLabel: activeServer.roleLabel,
+      customRoleLabel: activeServer.customRoleLabel,
+      supportsRemoteAdmin: activeServer.supportsRemoteAdmin,
+    });
+  }, [activeServer]);
 
   const selectServer = useCallback(
     (nextId: string) => {

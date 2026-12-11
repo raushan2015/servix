@@ -1,18 +1,153 @@
-/** Servix Connect: multi-server identity, discovery, pairing, trust, and read-only remote monitoring. */
+/** Servix Connect: multi-server identity, discovery, pairing, trust, remote permissions & administration. */
 
-export const CONNECT_PROTOCOL_VERSION = '1.0' as const;
+export const CONNECT_PROTOCOL_VERSION = '2.0' as const;
+export const CONNECT_SUPPORTED_PROTOCOL_VERSIONS = ['1.0', '2.0'] as const;
 
 export const CONNECT_ROLE_LABELS = ['production', 'development', 'staging', 'backup', 'custom'] as const;
 export type ConnectRoleLabel = (typeof CONNECT_ROLE_LABELS)[number];
 
-export const CONNECT_SCOPES = [
+export const CONNECT_ACCESS_LEVELS = ['read_only', 'custom', 'full_admin'] as const;
+export type ConnectAccessLevel = (typeof CONNECT_ACCESS_LEVELS)[number];
+
+export const CONNECT_PHASE1_SCOPES = [
   'monitoring:read',
   'systems:read',
   'docker:summary',
   'vms:summary',
   'services:read',
 ] as const;
+
+export const CONNECT_SCOPES = [
+  // Phase 1 read-only baseline
+  'monitoring:read',
+  'systems:read',
+  'docker:summary',
+  'vms:summary',
+  'services:read',
+  // Phase 2 granular read & administration scopes
+  'docker:read',
+  'docker:manage',
+  'docker:console',
+  'vms:read',
+  'vms:manage',
+  'vms:console',
+  'files:read',
+  'files:download',
+  'files:upload',
+  'files:write',
+  'files:delete',
+  'terminal:access',
+  'services:manage',
+  'storage:read',
+  'storage:manage',
+  'smb:read',
+  'smb:manage',
+  'network:read',
+  'network:manage',
+  'security:manage',
+  'packages:manage',
+  'accounts:manage',
+  'automation:read',
+  'automation:manage',
+  'automation:run',
+  'ai:chat',
+  'ai:agents',
+  'system:config',
+  'system:power',
+] as const;
 export type ConnectScope = (typeof CONNECT_SCOPES)[number];
+
+export const CONNECT_READ_ONLY_SCOPES: readonly ConnectScope[] = [
+  'monitoring:read',
+  'systems:read',
+  'docker:summary',
+  'docker:read',
+  'vms:summary',
+  'vms:read',
+  'services:read',
+  'files:read',
+  'files:download',
+  'storage:read',
+  'smb:read',
+  'network:read',
+  'automation:read',
+];
+
+export const CONNECT_FULL_ADMIN_SCOPES: readonly ConnectScope[] = [...CONNECT_SCOPES];
+
+export const CONNECT_WRITE_OR_STREAM_SCOPES: readonly ConnectScope[] = CONNECT_SCOPES.filter(
+  (s) => !(CONNECT_READ_ONLY_SCOPES as readonly string[]).includes(s),
+);
+
+export interface ConnectScopeCatalogItem {
+  scope: ConnectScope;
+  group:
+    | 'Monitoring & Systems'
+    | 'Docker'
+    | 'Virtual Machines'
+    | 'Files'
+    | 'Terminal'
+    | 'Services'
+    | 'Storage & SMB'
+    | 'Network & Security'
+    | 'System & Packages'
+    | 'Automation'
+    | 'AI';
+  label: string;
+  description: string;
+  risk: 'read' | 'write' | 'privileged';
+}
+
+export const CONNECT_SCOPE_CATALOG: readonly ConnectScopeCatalogItem[] = [
+  { scope: 'monitoring:read', group: 'Monitoring & Systems', label: 'Dashboard & Hardware Monitoring', description: 'View CPU, memory, GPU, disk, network trends and activity', risk: 'read' },
+  { scope: 'systems:read', group: 'Monitoring & Systems', label: 'Servix Systems Read', description: 'View Servix services, health checks, alerts and events', risk: 'read' },
+  { scope: 'docker:summary', group: 'Docker', label: 'Docker Summary', description: 'View container list and engine summary', risk: 'read' },
+  { scope: 'docker:read', group: 'Docker', label: 'Docker Inspect & Logs', description: 'Inspect containers, logs, images, volumes, networks and stacks', risk: 'read' },
+  { scope: 'docker:manage', group: 'Docker', label: 'Docker Administration', description: 'Create, start, stop, restart, remove containers, stacks, volumes, networks and images', risk: 'write' },
+  { scope: 'docker:console', group: 'Docker', label: 'Docker Container Consoles', description: 'Open interactive shells and run exec commands inside containers', risk: 'privileged' },
+  { scope: 'vms:summary', group: 'Virtual Machines', label: 'VM Summary', description: 'View VM list and virtualization summary', risk: 'read' },
+  { scope: 'vms:read', group: 'Virtual Machines', label: 'VM Inspect & Snapshots', description: 'Inspect VM specs, XML, snapshots, virtual networks, pools and logs', risk: 'read' },
+  { scope: 'vms:manage', group: 'Virtual Machines', label: 'VM Administration', description: 'Create, start, stop, clone, edit and delete VMs, disks and snapshots', risk: 'write' },
+  { scope: 'vms:console', group: 'Virtual Machines', label: 'VM Consoles & Credentials', description: 'Connect to live VNC graphical consoles and view install credentials', risk: 'privileged' },
+  { scope: 'files:read', group: 'Files', label: 'Browse & Search Files', description: 'Browse allowed directories, inspect file stats and search files', risk: 'read' },
+  { scope: 'files:download', group: 'Files', label: 'Read & Download Files', description: 'View text files and stream downloads (sensitive files require step-up)', risk: 'read' },
+  { scope: 'files:upload', group: 'Files', label: 'Upload Files', description: 'Upload files into allowed directories', risk: 'write' },
+  { scope: 'files:write', group: 'Files', label: 'Edit, Create & Share Files', description: 'Create folders, edit text files, rename, move, copy, restore versions and create share links', risk: 'write' },
+  { scope: 'files:delete', group: 'Files', label: 'Delete Files & Revoke Shares', description: 'Delete files/folders and revoke shared download links', risk: 'privileged' },
+  { scope: 'terminal:access', group: 'Terminal', label: 'Interactive Host Terminal', description: 'Open interactive host shell & tmux sessions and run terminal commands', risk: 'privileged' },
+  { scope: 'services:read', group: 'Services', label: 'System Services Read', description: 'View system service statuses and health', risk: 'read' },
+  { scope: 'services:manage', group: 'Services', label: 'System Services & Servix Control', description: 'Start, stop, restart, enable/disable system and Servix services and read logs', risk: 'privileged' },
+  { scope: 'storage:read', group: 'Storage & SMB', label: 'Storage & Backup Read', description: 'Inspect drives, SMART health, mounts, RAID, ZFS, Btrfs, LVM and backups', risk: 'read' },
+  { scope: 'storage:manage', group: 'Storage & SMB', label: 'Storage & Backup Management', description: 'Mount, format, wipe, partition, manage swap, LUKS, NFS, RAID/ZFS/Btrfs/LVM and backups', risk: 'privileged' },
+  { scope: 'smb:read', group: 'Storage & SMB', label: 'SMB Shares Read', description: 'View Samba shares, connected clients and settings', risk: 'read' },
+  { scope: 'smb:manage', group: 'Storage & SMB', label: 'SMB Shares Management', description: 'Create/edit Samba shares, users, groups and disconnect clients', risk: 'write' },
+  { scope: 'network:read', group: 'Network & Security', label: 'Network & DNS Read', description: 'Inspect interfaces, routes, DNS, WireGuard, Tailscale, Wi-Fi and Bluetooth', risk: 'read' },
+  { scope: 'network:manage', group: 'Network & Security', label: 'Network & VPN Management', description: 'Configure interfaces, VLANs, routes, DNS, WireGuard and Tailscale', risk: 'privileged' },
+  { scope: 'security:manage', group: 'Network & Security', label: 'Firewall, SSH & Certificates', description: 'Manage firewall rules, Fail2ban, AppArmor/SELinux, SSH settings and TLS certificates', risk: 'privileged' },
+  { scope: 'packages:manage', group: 'System & Packages', label: 'Packages, Updates & Boot', description: 'Install/upgrade packages, repositories, kernel/bootloader settings and Servix updates', risk: 'privileged' },
+  { scope: 'accounts:manage', group: 'System & Packages', label: 'OS Users, Groups & Processes', description: 'Manage Linux OS accounts, sudo policy and inspect/signal processes', risk: 'privileged' },
+  { scope: 'system:config', group: 'System & Packages', label: 'Server System Configuration', description: 'Configure hostname, locale, time/NTP, logs, /etc config files, diagnostics, UPS and sysctl', risk: 'write' },
+  { scope: 'system:power', group: 'System & Packages', label: 'Reboot & Shutdown', description: 'Reboot or shut down the remote Linux server', risk: 'privileged' },
+  { scope: 'automation:read', group: 'Automation', label: 'Automation Read', description: 'View automation scripts, templates, versions and scheduled cron jobs', risk: 'read' },
+  { scope: 'automation:manage', group: 'Automation', label: 'Automation Authoring', description: 'Create, edit, publish, enable and delete automations and cron jobs', risk: 'write' },
+  { scope: 'automation:run', group: 'Automation', label: 'Automation Execution & Logs', description: 'Trigger/stop automation runs and inspect execution logs', risk: 'privileged' },
+  { scope: 'ai:chat', group: 'AI', label: 'Remote AI Chat', description: 'Use AI Chat targeting the remote server with its configured command approvals', risk: 'privileged' },
+  { scope: 'ai:agents', group: 'AI', label: 'Remote AI Agents & Skills', description: 'Install, configure, sign out and manage AI Agents, Hermes runtime and Skills', risk: 'privileged' },
+];
+
+export function deriveAccessLevel(scopes: readonly string[]): ConnectAccessLevel {
+  const uniq = new Set(scopes);
+  if (CONNECT_FULL_ADMIN_SCOPES.every((s) => uniq.has(s))) return 'full_admin';
+  const readSet = new Set<string>(CONNECT_READ_ONLY_SCOPES);
+  if ([...uniq].every((s) => readSet.has(s))) return 'read_only';
+  return 'custom';
+}
+
+export function scopesForAccessLevel(level: ConnectAccessLevel): ConnectScope[] {
+  if (level === 'full_admin') return [...CONNECT_FULL_ADMIN_SCOPES];
+  if (level === 'read_only') return [...CONNECT_READ_ONLY_SCOPES];
+  return [...CONNECT_PHASE1_SCOPES];
+}
 
 export type ConnectTransportSecurity = 'https' | 'http_e2ee';
 
@@ -22,6 +157,7 @@ export type ConnectAvailabilityStatus =
   | 'online'
   | 'offline'
   | 'reconnecting'
+  | 'restarting'
   | 'incompatible'
   | 'auth_failed'
   | 'error';
@@ -34,6 +170,14 @@ export type ConnectRequestStatus =
   | 'cancelled'
   | 'expired'
   | 'failed';
+
+export type ConnectPermissionRequestStatus =
+  | 'pending_approval'
+  | 'approved'
+  | 'partially_approved'
+  | 'rejected'
+  | 'cancelled'
+  | 'expired';
 
 export type ConnectRequestDirection = 'outgoing' | 'incoming';
 
@@ -134,11 +278,17 @@ export interface ConnectPeerView {
   appVersion: string;
   protocolVersion: string;
   compatible: boolean;
+  supportsRemoteAdmin: boolean;
   capabilities: string[];
   trustStatus: ConnectTrustStatus;
   availabilityStatus: ConnectAvailabilityStatus;
+  inboundAccessLevel: ConnectAccessLevel;
+  outboundAccessLevel: ConnectAccessLevel;
   inboundPermissions: string[];
   outboundPermissions: string[];
+  delegatedUserId: string | null;
+  delegatedUserEmail: string | null;
+  delegatedUserName: string | null;
   allowedUserIds: string[];
   credentialVersion: number;
   lastSeenAt: string | null;
@@ -167,6 +317,56 @@ export interface ConnectRequestView {
   expiresAt: string;
   respondedAt: string | null;
   createdAt: string;
+}
+
+export interface ConnectPermissionRequestView {
+  id: string;
+  peerId: string;
+  peerInstallationId: string;
+  peerDisplayName: string;
+  direction: ConnectRequestDirection;
+  requestedAccessLevel: ConnectAccessLevel;
+  requestedScopes: string[];
+  approvedAccessLevel: ConnectAccessLevel | null;
+  grantedScopes: string[];
+  reason: string | null;
+  decisionNote: string | null;
+  requestedByUserId: string | null;
+  requestedByEmail: string | null;
+  requestedByName: string | null;
+  reviewedByUserId: string | null;
+  delegatedUserId: string | null;
+  status: ConnectPermissionRequestStatus;
+  expiresAt: string;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export type ConnectOperationStatus = 'accepted' | 'running' | 'completed' | 'failed' | 'cancelled' | 'unknown';
+
+export interface ConnectOperationView {
+  id: string;
+  operationUuid: string;
+  role: 'origin' | 'destination';
+  peerId: string | null;
+  peerInstallationId: string;
+  operationName: string;
+  scope: string;
+  targetResource: string | null;
+  originUserId: string | null;
+  originUserEmail: string | null;
+  originUserName: string | null;
+  delegatedUserId: string | null;
+  status: ConnectOperationStatus;
+  idempotent: boolean;
+  destructive: boolean;
+  expectedDisconnect: boolean;
+  responseStatus: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  correlationId: string;
+  startedAt: string;
+  completedAt: string | null;
 }
 
 export interface ConnectEventView {
@@ -204,3 +404,19 @@ export type RemoteCapabilityName =
   | 'systems.resources'
   | 'systems.events'
   | 'systems.alerts';
+
+export interface ConnectOperationDispatchResponse {
+  operationUuid: string;
+  replayed: boolean;
+  expectedDisconnect: boolean;
+  status: ConnectOperationStatus;
+  data: Record<string, unknown>;
+}
+
+export interface ConnectRemoteStreamTicketView {
+  ticket: string;
+  sessionId: string;
+  peerId: string;
+  streamType: 'terminal' | 'container_shell' | 'vm_console';
+  expiresAt: string;
+}

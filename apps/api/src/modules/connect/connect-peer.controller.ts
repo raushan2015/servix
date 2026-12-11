@@ -6,7 +6,13 @@ import {
   peerChallengeSchema,
   peerHandshakeAcceptSchema,
   peerHandshakeConfirmSchema,
+  peerOperationFrameSchema,
   peerPairSchema,
+  peerPermissionCancelFrameSchema,
+  peerPermissionDecisionFrameSchema,
+  peerPermissionPollFrameSchema,
+  peerPermissionRequestFrameSchema,
+  peerPermissionsSyncFrameSchema,
   peerPollRequestSchema,
   peerRotateCredentialsSchema,
   type PeerCancelRequestInput,
@@ -25,7 +31,14 @@ import { HandlePeerCapabilityCommand } from './commands/handle-peer-capability.c
 import { HandlePeerChallengeCommand } from './commands/handle-peer-challenge.command.js';
 import { HandlePeerHandshakeAcceptCommand } from './commands/handle-peer-handshake-accept.command.js';
 import { HandlePeerHandshakeConfirmCommand } from './commands/handle-peer-handshake-confirm.command.js';
+import { HandlePeerOperationStatusCommand } from './commands/handle-peer-operation-status.command.js';
+import { HandlePeerOperationCommand } from './commands/handle-peer-operation.command.js';
 import { HandlePeerPairCommand } from './commands/handle-peer-pair.command.js';
+import { HandlePeerPermissionCancelCommand } from './commands/handle-peer-permission-cancel.command.js';
+import { HandlePeerPermissionPollCommand } from './commands/handle-peer-permission-poll.command.js';
+import { HandlePeerPermissionRequestCommand } from './commands/handle-peer-permission-request.command.js';
+import { HandlePeerPermissionResultCommand } from './commands/handle-peer-permission-result.command.js';
+import { HandlePeerPermissionsSyncCommand } from './commands/handle-peer-permissions-sync.command.js';
 import { HandlePeerPollCommand } from './commands/handle-peer-poll.command.js';
 import { HandlePeerRevokeCommand } from './commands/handle-peer-revoke.command.js';
 import { HandlePeerRotateCommand } from './commands/handle-peer-rotate.command.js';
@@ -36,6 +49,7 @@ import { PeerAuthGuard, type PeerRequest } from './shared/peer-auth.guard.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
 const sealedBodySchema = z.object({ sealed: z.string().min(16).max(65536) });
+const sealedLargeBodySchema = z.object({ sealed: z.string().min(16).max(3 * 1024 * 1024) });
 type SealedBody = z.infer<typeof sealedBodySchema>;
 
 function unwrapPeerFrame<T>(req: PeerRequest, body: SealedBody, schema: z.ZodType<T>): T {
@@ -86,6 +100,13 @@ export class ConnectPeerController {
     private readonly rotateCmd: HandlePeerRotateCommand,
     private readonly revokeCmd: HandlePeerRevokeCommand,
     private readonly capabilityCmd: HandlePeerCapabilityCommand,
+    private readonly permRequestCmd: HandlePeerPermissionRequestCommand,
+    private readonly permCancelCmd: HandlePeerPermissionCancelCommand,
+    private readonly permPollCmd: HandlePeerPermissionPollCommand,
+    private readonly permResultCmd: HandlePeerPermissionResultCommand,
+    private readonly permsSyncCmd: HandlePeerPermissionsSyncCommand,
+    private readonly operationCmd: HandlePeerOperationCommand,
+    private readonly opStatusCmd: HandlePeerOperationStatusCommand,
     private readonly identityService: ConnectIdentityService,
   ) {}
 
@@ -187,6 +208,97 @@ export class ConnectPeerController {
   async revoke(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
     const input = unwrapPeerFrame(req, body, z.object({ reason: z.string().max(200).optional() }));
     const result = await this.revokeCmd.execute(req.connectPeer!, input.reason);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Receive an incoming permission upgrade request from an authenticated peer' })
+  @UseGuards(PeerAuthGuard)
+  @Post('permission-requests')
+  @HttpCode(201)
+  async receivePermissionRequest(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, peerPermissionRequestFrameSchema);
+    const result = await this.permRequestCmd.execute(req.connectPeer!, input);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Cancel an incoming permission upgrade request from an authenticated peer' })
+  @UseGuards(PeerAuthGuard)
+  @Post('permission-requests/cancel')
+  @HttpCode(200)
+  async cancelPermissionRequest(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, peerPermissionCancelFrameSchema);
+    const result = await this.permCancelCmd.execute(req.connectPeer!, input);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Poll status of a permission upgrade request from an authenticated peer' })
+  @UseGuards(PeerAuthGuard)
+  @Post('permission-requests/poll')
+  @HttpCode(200)
+  async pollPermissionRequest(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, peerPermissionPollFrameSchema);
+    const result = await this.permPollCmd.execute(req.connectPeer!, input);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Receive a permission upgrade decision callback from an authenticated peer' })
+  @UseGuards(PeerAuthGuard)
+  @Post('permission-requests/result')
+  @HttpCode(200)
+  async receivePermissionResult(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, peerPermissionDecisionFrameSchema);
+    const result = await this.permResultCmd.execute(req.connectPeer!, input);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Synchronize updated granted permissions pushed from an authenticated peer' })
+  @UseGuards(PeerAuthGuard)
+  @Post('permissions-sync')
+  @HttpCode(200)
+  async syncPermissions(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, peerPermissionsSyncFrameSchema);
+    const result = await this.permsSyncCmd.execute(req.connectPeer!, input);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Execute an allowlisted Phase 2 operation under destination RBAC & delegation' })
+  @UseGuards(PeerAuthGuard)
+  @Post('operation')
+  @HttpCode(200)
+  async peerOperation(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedLargeBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, peerOperationFrameSchema);
+    const result = await this.operationCmd.execute(req.connectPeer!, input);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Query destination execution status of a tracked remote operation' })
+  @UseGuards(PeerAuthGuard)
+  @Post('operations/status')
+  @HttpCode(200)
+  async peerOperationStatus(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, z.object({ operationUuid: z.string().uuid() }));
+    const result = await this.opStatusCmd.execute(req.connectPeer!, input.operationUuid);
     return wrapPeerFrame(req, result);
   }
 }

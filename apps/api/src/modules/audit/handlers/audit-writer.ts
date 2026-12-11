@@ -69,6 +69,12 @@ const AUDITED = new Set<EventName>([
   'connect.auth_failed',
   'connect.protocol_incompatible',
   'connect.suspicious_attempt',
+  'connect.permission_requested',
+  'connect.permission_decided',
+  'connect.operation_executed',
+  'connect.operation_failed',
+  'connect.stream_opened',
+  'connect.stream_closed',
 ]);
 
 @Injectable()

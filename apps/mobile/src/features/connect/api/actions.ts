@@ -3,12 +3,15 @@ import type {
   ConnectIdentityView,
   ConnectPairingCodeView,
   ConnectPeerView,
+  ConnectPermissionRequestView,
   ConnectProbeResult,
   ConnectRequestView,
 } from '@servix/types';
 import type {
   AcceptConnectionRequestInput,
   CreateConnectionRequestInput,
+  CreatePermissionRequestInput,
+  DecidePermissionRequestInput,
   ProbePeerInput,
   UpdateConnectIdentityInput,
   UpdateConnectPeerInput,
@@ -186,5 +189,44 @@ export function useRevokeConnectPeer(serverId: string) {
       qc.removeQueries({ queryKey: [`${serverId}::peer:${id}`] });
       return invalidateConnect(qc, serverId);
     },
+  });
+}
+
+export function useCreatePermissionRequest(serverId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ peerId, ...body }: { peerId: string } & CreatePermissionRequestInput) =>
+      serverApi<ConnectPermissionRequestView>(
+        serverId,
+        `/connect/peers/${encodeURIComponent(peerId)}/permission-requests`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    onSuccess: () => invalidateConnect(qc, serverId),
+  });
+}
+
+export function useCancelPermissionRequest(serverId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      serverApi<ConnectPermissionRequestView>(
+        serverId,
+        `/connect/permission-requests/${encodeURIComponent(id)}/cancel`,
+        { method: 'POST', body: '{}' },
+      ),
+    onSuccess: () => invalidateConnect(qc, serverId),
+  });
+}
+
+export function useDecidePermissionRequest(serverId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string } & DecidePermissionRequestInput) =>
+      serverApi<ConnectPermissionRequestView>(
+        serverId,
+        `/connect/permission-requests/${encodeURIComponent(id)}/decide`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    onSuccess: () => invalidateConnect(qc, serverId),
   });
 }

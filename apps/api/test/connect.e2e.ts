@@ -536,5 +536,223 @@ describe('Servix Connect e2e', () => {
     const clonedId = await hostA.client.get('/connect/identity');
     expect(clonedId.status).toBe(200);
     expect(clonedId.body.cloneDetected).toBe(true);
-  });
+
+    // 8. Phase 2 Permission Upgrade Workflow & Immediate Downgrade Synchronization
+    // Phase 1 reconnect above leaves peer2OnA on read-only ['monitoring:read']. Request Docker & Services upgrades:
+    const upgradeReq = await hostA.client.post(`/connect/peers/${peer2OnA.id}/permission-requests`, {
+      accessLevel: 'custom',
+      requestedScopes: ['docker:read', 'docker:manage', 'services:read', 'services:manage'],
+      reason: 'Need Docker and service restart access for staging validation',
+    });
+    expect(upgradeReq.status).toBe(201);
+    expect(upgradeReq.body.status).toBe('pending_approval');
+
+    // Duplicate concurrent permission request while pending is rejected
+    const dupUpgrade = await hostA.client.post(`/connect/peers/${peer2OnA.id}/permission-requests`, {
+      accessLevel: 'full_admin',
+      requestedScopes: ['monitoring:read', 'docker:manage'],
+    });
+    expect(dupUpgrade.status).toBe(409);
+
+    // Destination (Peer 2) sees incoming permission request and cannot decide without step-up authentication
+    const peer2PermList = await peer2Owner.client.get('/connect/permission-requests');
+    expect(peer2PermList.status).toBe(200);
+    const incPermReq = peer2PermList.body.find(
+      (r: any) => r.direction === 'incoming' && r.status === 'pending_approval',
+    );
+    expect(incPermReq).toBeTruthy();
+
+    const noStepUpDecide = await peer2Owner.client.post(`/connect/permission-requests/${incPermReq.id}/decide`, {
+      decision: 'approve',
+    });
+    expect(noStepUpDecide.status).toBe(403);
+    expect(noStepUpDecide.body.code).toBe('STEP_UP_REQUIRED');
+
+    // Unlock step-up on Peer 2 and partially approve a subset (excluding services:manage), binding delegated owner user
+    expect((await peer2Owner.client.post('/me/step-up', { password: peer2Owner.password })).status).toBe(200);
+    const partialRes = await peer2Owner.client.post(`/connect/permission-requests/${incPermReq.id}/decide`, {
+      decision: 'partial',
+      grantedScopes: ['docker:read', 'docker:manage', 'services:read'],
+      note: 'Docker management approved; service restarts kept read-only',
+    });
+    expect(partialRes.status).toBe(200);
+    expect(partialRes.body.status).toBe('partially_approved');
+    expect(partialRes.body.delegatedUserId).toBeTruthy();
+
+    // Reject injecting an unrequested scope during partial approval
+    const reqForInjectTest = await hostA.client.post(`/connect/peers/${peer2OnA.id}/permission-requests`, {
+      accessLevel: 'custom',
+      requestedScopes: ['files:read'],
+    });
+    expect(reqForInjectTest.status).toBe(201);
+    const peer2PermList2 = await peer2Owner.client.get('/connect/permission-requests');
+    const incPermReq2 = peer2PermList2.body.find(
+      (r: any) => r.direction === 'incoming' && r.status === 'pending_approval',
+    );
+    expect(incPermReq2).toBeTruthy();
+    const badSubset = await peer2Owner.client.post(`/connect/permission-requests/${incPermReq2.id}/decide`, {
+      decision: 'partial',
+      grantedScopes: ['files:read', 'system:power'],
+    });
+    expect(badSubset.status).toBe(400);
+
+    // Reject second request cleanly
+    const rejectedPerm = await peer2Owner.client.post(`/connect/permission-requests/${incPermReq2.id}/decide`, {
+      decision: 'reject',
+    });
+    expect(rejectedPerm.status).toBe(200);
+    expect(rejectedPerm.body.status).toBe('rejected');
+
+    // Sync Server A (origin) so outgoing request reflects rejection + Peer 2 grantedScopes
+    const syncedReqsA = await hostA.client.get('/connect/permission-requests');
+    expect(syncedReqsA.status).toBe(200);
+    const peer2UpdatedOnA = (await hostA.client.get(`/connect/peers/${peer2OnA.id}`)).body;
+    expect(peer2UpdatedOnA.outboundPermissions).toEqual(['docker:read', 'docker:manage', 'services:read']);
+
+    // Immediate reduction on Peer 2 takes effect immediately on Peer 2 and syncs to Server A on check/heartbeat
+    const peer1OnBReconn = (await peer2Owner.client.get('/connect/peers')).body.find(
+      (p: any) => p.peerInstallationId === idA && p.trustStatus === 'trusted',
+    );
+    expect(peer1OnBReconn).toBeTruthy();
+    const downgradeRes = await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: ['docker:read'],
+    });
+    expect(downgradeRes.status).toBe(200);
+    expect(downgradeRes.body.inboundPermissions).toEqual(['docker:read']);
+
+    const peer2AfterDowngradeOnA = (await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`)).body;
+    expect(peer2AfterDowngradeOnA.outboundPermissions).toEqual(['docker:read']);
+
+    // Clearing delegatedUserId while holding administrative/streaming scopes is rejected
+    const clearDelegateErr = await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: ['docker:manage'],
+      delegatedUserId: null,
+    });
+    expect(clearDelegateErr.status).toBe(400);
+    expect(clearDelegateErr.body.code).toBe('DELEGATED_USER_REQUIRED');
+
+    // 9. Phase 2 Remote Operation Dispatch, Security, Step-Up, Confirmation, Idempotency & Cross-Server Isolation
+    // Reject unknown operation identifiers (no arbitrary forwarding)
+    const unknownOp = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/arbitrary.exec.cmd`, {});
+    expect(unknownOp.status).toBe(400);
+    expect(unknownOp.body.code).toBe('OPERATION_NOT_SUPPORTED');
+
+    // Reject streaming-only operations via JSON operation dispatcher
+    const streamOpOnJson = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/get.server.files.download`,
+      { query: { path: '/etc/hosts' } },
+    );
+    expect(streamOpOnJson.status).toBe(400);
+    expect(streamOpOnJson.body.code).toBe('STREAMING_REQUIRED');
+
+    // Reject operation whose required scope was not granted (peer2OnA currently only has docker:read)
+    const deniedScopeOp = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.chats`, {});
+    expect(deniedScopeOp.status).toBe(403);
+    expect(deniedScopeOp.body.code).toBe('PEER_SCOPE_DENIED');
+
+    // Upgrade Peer 2 grant for Peer 1 to include ai:chat + packages:manage (for step-up/destructive checks) and sync A
+    const grantChatOnB = await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: ['docker:read', 'ai:chat', 'packages:manage'],
+    });
+    expect(grantChatOnB.status).toBe(200);
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    // Operation requiring step-up & destructive confirmation fails safely until both are satisfied
+    const rebootNoConfirm = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.boot.reboot`,
+      {},
+    );
+    expect(rebootNoConfirm.status).toBe(400);
+    expect(rebootNoConfirm.body.code).toBe('CONFIRMATION_REQUIRED');
+
+    const rebootWrongTarget = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.boot.reboot`,
+      { confirmation: { installationId: idA, displayName: 'Development Server', targetResource: '/server/boot/reboot' } },
+    );
+    expect(rebootWrongTarget.status).toBe(400);
+    expect(rebootWrongTarget.body.code).toBe('CONFIRMATION_REQUIRED');
+
+    const freshOperator = await newMember(hostA.orgId, 'operator', 'Operator Without Peer Grant');
+    const opDeniedPeer = await freshOperator.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/get.systems.services`,
+      {},
+    );
+    expect(opDeniedPeer.status).toBe(403);
+
+    const freshAdmin = await newMember(hostA.orgId, 'admin', 'Fresh Admin Without StepUp');
+    const peer2IdentityOnB = (await peer2Owner.client.get('/connect/identity')).body;
+    expect(peer2IdentityOnB.installationId).toBe(peer2OnA.peerInstallationId);
+    const rebootNoStepUp = await freshAdmin.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.boot.reboot`,
+      {
+        body: { mode: 'normal' },
+        confirmation: {
+          installationId: peer2IdentityOnB.installationId,
+          displayName: peer2IdentityOnB.displayName,
+          targetResource: '/server/boot/reboot',
+        },
+      },
+    );
+    expect(rebootNoStepUp.status, JSON.stringify(rebootNoStepUp.body)).toBe(403);
+    expect(rebootNoStepUp.body.code).toBe('STEP_UP_REQUIRED');
+
+    // Non-idempotent remote write (post.chats) executes on Peer 2 ONLY with explicit operationUuid
+    const opUuid = randomUUID();
+    const createRemoteChat = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.chats`, {
+      operationUuid: opUuid,
+      targetResource: '/chats',
+    });
+    expect(createRemoteChat.status, JSON.stringify(createRemoteChat.body)).toBe(200);
+    expect(createRemoteChat.body.replayed).toBe(false);
+    expect(createRemoteChat.body.operationUuid).toBe(opUuid);
+    const createdChatId = createRemoteChat.body.data?.id as string;
+    expect(createdChatId).toBeTruthy();
+
+    // Verify isolation: chat exists on Peer 2 and does NOT exist on Host A
+    const peer2ChatsAfter = await peer2Owner.client.get('/chats');
+    expect(peer2ChatsAfter.status).toBe(200);
+    expect(peer2ChatsAfter.body.some((c: any) => c.id === createdChatId)).toBe(true);
+    const hostAChatsAfter = await hostA.client.get('/chats');
+    expect(hostAChatsAfter.status).toBe(200);
+    expect(hostAChatsAfter.body.some((c: any) => c.id === createdChatId)).toBe(false);
+
+    // Replaying exact same operationUuid does not re-execute (idempotency & retry safety)
+    const replayRemoteChat = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.chats`, {
+      operationUuid: opUuid,
+      targetResource: '/chats',
+    });
+    expect(replayRemoteChat.status, JSON.stringify(replayRemoteChat.body)).toBe(200);
+    expect(replayRemoteChat.body.replayed).toBe(true);
+    expect(replayRemoteChat.body.data?.id).toBe(createdChatId);
+
+    // Operation status query & ledger reflect completion on origin and audit on both servers
+    const statusRes = await hostA.client.get(`/connect/peers/${peer2OnA.id}/operations/${opUuid}/status`);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.status).toBe('completed');
+    const opsListA = await hostA.client.get('/connect/operations?limit=20');
+    expect(opsListA.status).toBe(200);
+    expect(opsListA.body.some((o: any) => o.operationUuid === opUuid && o.status === 'completed')).toBe(true);
+    const eventsB = await peer2Owner.client.get('/connect/events?limit=25');
+    expect(eventsB.body.some((e: any) => e.kind === 'operation_executed' && e.correlationId === opUuid)).toBe(true);
+
+    // Destructive delete requires exact target installation confirmation and removes ONLY on Peer 2
+    const delMissingConfirm = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/delete.chats.by_id`, {
+      params: { id: createdChatId },
+    });
+    expect(delMissingConfirm.status).toBe(400);
+    expect(delMissingConfirm.body.code).toBe('CONFIRMATION_REQUIRED');
+
+    const delOk = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/delete.chats.by_id`, {
+      params: { id: createdChatId },
+      targetResource: `/chats/${createdChatId}`,
+      confirmation: {
+        installationId: peer2IdentityOnB.installationId,
+        displayName: peer2IdentityOnB.displayName,
+        targetResource: `/chats/${createdChatId}`,
+      },
+    });
+    expect(delOk.status, JSON.stringify(delOk.body)).toBe(200);
+    const peer2ChatsFinal = await peer2Owner.client.get('/chats');
+    expect(peer2ChatsFinal.body.some((c: any) => c.id === createdChatId)).toBe(false);
+  }, 60_000);
 });

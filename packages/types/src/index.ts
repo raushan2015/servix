@@ -39,3 +39,4 @@ export * from './server-ups.js';
 export * from './feedback.js';
 export * from './panel.js';
 export * from './connect.js';
+export * from './connect-operations.js';

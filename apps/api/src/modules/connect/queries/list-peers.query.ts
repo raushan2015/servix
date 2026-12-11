@@ -16,7 +16,10 @@ export class ListPeersQuery {
     if (hasAdminRead) {
       const rows = await this.db.connectPeer.findMany({
         orderBy: [{ trustStatus: 'asc' }, { displayName: 'asc' }],
-        include: { grants: { select: { userId: true } } },
+        include: {
+          grants: { select: { userId: true } },
+          delegatedUser: { select: { id: true, email: true, name: true } },
+        },
       });
       return rows.map(toPeerView);
     }
@@ -28,7 +31,10 @@ export class ListPeersQuery {
         grants: { some: { userId: ctx.userId } },
       },
       orderBy: [{ displayName: 'asc' }],
-      include: { grants: { where: { userId: ctx.userId }, select: { userId: true } } },
+      include: {
+        grants: { where: { userId: ctx.userId }, select: { userId: true } },
+        delegatedUser: { select: { id: true, email: true, name: true } },
+      },
     });
     return rows.map(toPeerView);
   }

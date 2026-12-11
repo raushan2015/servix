@@ -1,4 +1,4 @@
-import { CONNECT_SCOPES, type ConnectProbeResult, type ConnectScope } from '@servix/types';
+import { CONNECT_PHASE1_SCOPES, type ConnectProbeResult, type ConnectScope } from '@servix/types';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -37,7 +37,7 @@ export function AddPeerSheet({
   const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
   const [pairingCode, setPairingCode] = useState('');
   const [fingerprintTrusted, setFingerprintTrusted] = useState(false);
-  const [scopes, setScopes] = useState<ConnectScope[]>([...CONNECT_SCOPES]);
+  const [scopes, setScopes] = useState<ConnectScope[]>([...CONNECT_PHASE1_SCOPES]);
   const [sent, setSent] = useState(false);
 
   const probeMut = useProbePeer(serverId);
@@ -260,7 +260,7 @@ export function AddPeerSheet({
               )}
 
               <Text style={styles.sectionLabel}>{t('Requested Read-Only Scopes')}</Text>
-              {CONNECT_SCOPES.map((scope) => (
+              {CONNECT_PHASE1_SCOPES.map((scope) => (
                 <Switch
                   key={scope}
                   label={scope}
