@@ -2,7 +2,7 @@
 
 Author: Raushan  
 License: Apache 2.0  
-Protocol version: `1.0`
+Protocol version: `1.0` (Phase 1 discovery & read-only foundation; see [`SERVIX-CONNECT-PHASE2.md`](./SERVIX-CONNECT-PHASE2.md) for protocol `2.0` remote administration, permission upgrades, WebSocket streaming, benchmarks, and rollback procedures)
 
 Servix Connect provides peer-to-peer multi-server discovery, cryptographic trust establishment, and read-only remote monitoring across independent self-hosted Servix installations—without requiring a central controller or cloud relay.
 

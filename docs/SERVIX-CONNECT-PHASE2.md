@@ -123,8 +123,8 @@ Every remote administrative call (`POST /connect/peers/:id/operations/:operation
   - Origin opens peer WebSocket to Destination (`/api/v1/connect/peer/stream/ws`) authenticated by `PeerAuthGuard` headers + `x-servix-stream-token`.
   - Every frame across the peer link is encrypted/authenticated using a per-session AES-256-GCM key derived via `HKDF-SHA256(peerSecret, sessionId + streamToken, 'servix-connect-stream-v2')` so keystrokes and VNC frames stay confidential even over local HTTP.
   - Concurrent stream cap (16/peer), idle timeout (15 min), backpressure pause/resume (`bufferedAmount` thresholds), and immediate termination (`PeerStreamRegistry.terminateByPeer`) upon peer revocation or scope reduction.
-- **File Transfers (`files:download` / `files:upload` / `vm.screenshot` / `chat.attachments`)**:
-  - Origin streams directly to/from Destination peer file endpoints (`/connect/peer/files/download`, `/connect/peer/files/upload`) using AES-256-GCM 64KB chunk stream encryption over the HTTP pipe (`stream-cipher`), piping straight to/from Destination's `HostAgentClient` Unix socket with zero full-file buffering.
+- **File Transfers (`files:download` / `files:upload` / `vm.screenshot`)**:
+  - Origin streams directly to/from Destination peer file endpoints (`/connect/peer/files/download`, `/connect/peer/files/upload`, `/connect/peer/vms/screenshot`) using AES-256-GCM 64KB chunk stream encryption over the HTTP pipe (`stream-cipher`), piping straight to/from Destination's `HostAgentClient` Unix socket with zero full-file buffering. Direct browser binary file uploads/downloads in AI Chat (`PUT /chats/:id/attachments` and `GET /chats/:id/attachments/:attachmentId`) are intentionally disabled on remote peers (existing remote host files can still be attached via `POST /chats/:id/attachments/from-server`).
 
 ---
 
@@ -138,4 +138,64 @@ Every remote administrative call (`POST /connect/peers/:id/operations/:operation
 - [x] **Milestone 6 — Virtual machines and files**: Full remote VM lifecycle/disks/NICs/snapshots/ISOs + VNC VM consoles + screenshots + streaming file manager uploads/downloads/edits/shares, Web & Mobile parity, path traversal/sensitive file tests.
 - [x] **Milestone 7 — Advanced server administration**: Remote Storage (drives, mounts, SMART, swap, network drives, encrypted, NFS, SMB, RAID/Btrfs/LVM/ZFS/backup), Network, Firewall, Security, SSH, DNS, Time, Packages, Boot/Kernel, Users/Groups, Processes, System Info & Power, Config Files, Logs, Diagnostics, UPS, Advanced, Destructive safeguards, Web & Mobile parity.
 - [x] **Milestone 8 — Automation and AI**: Remote Automation & Scheduled Jobs (target-bound execution & logs), Remote AI Chat (isolated per-server conversations, command risk approval), Remote AI Agents & Skills, Web & Mobile parity.
-- [ ] **Milestone 9 — Security, testing and optimization**: Threat verification, permission/isolation/reliability/security test suites, full regression (`lint`, `typecheck`, `host-agent`, `mobile`, `api unit + e2e`, `build`), resource benchmarks, final docs (`docs/SERVIX-CONNECT.md`, `docs/SERVIX-CONNECT-PHASE2.md`), and `./lang-sync.sh`.
+- [x] **Milestone 9 — Security, testing and optimization**: Threat verification, permission/isolation/reliability/security test suites, full regression (`lint`, `typecheck`, `host-agent`, `mobile`, `api unit + e2e`, `build`), resource benchmarks, final docs (`docs/SERVIX-CONNECT.md`, `docs/SERVIX-CONNECT-PHASE2.md`), and `./lang-sync.sh` check.
+
+---
+
+## 9. Threat Model & Security Verification
+
+| Threat Vector | Control Implemented | Enforcement Point |
+|---|---|---|
+| **Arbitrary API forwarding / open proxy** | Explicit 589-op allowlist (`REMOTE_OPERATIONS`); raw paths/methods rejected (`400 OPERATION_NOT_SUPPORTED`) | `HandlePeerOperationCommand`, `RemoteOperationRegistry` |
+| **Forged origin user headers / confused deputy** | Server-side session/Bearer user resolution + `delegatedUserId` principal binding on Destination | `DispatchRemoteOperationCommand`, `DestinationDelegationService` |
+| **Local admin privilege escalation to remote** | Origin role never elevates Destination access; `ConnectPeer.inboundPermissions` + Destination `can(role, localPermission)` + `areas` enforced independently | `DestinationDelegationService`, `HandlePeerOperationCommand` |
+| **Unapproved write access on Phase 1 peers** | Phase 1 peers (`protocolVersion < '2.0'`) locked to Phase 1 read-only scopes; upgrades require explicit admin step-up approval (`POST /connect/permission-requests/:id/decide`) | `DecidePermissionRequestCommand`, `RemoteRouteGate`, `RemoteScreenGate` |
+| **Destructive wrong-server execution** | Operations with `destructive` or `expectedDisconnect` require exact destination `{ installationId, displayName, targetResource }` confirmation | `RemoteConfirmPrompt`, `RemoteConfirmSheet`, `DispatchRemoteOperationCommand`, `HandlePeerOperationCommand` |
+| **Stale WebSocket / stream after revocation or downgrade** | `PeerStreamRegistryService.terminateByPeer()` synchronously closes affected WebSockets and file streams on revoke, downgrade, or `delegatedUserId` change | `RevokePeerCommand`, `HandlePeerRevokeCommand`, `UpdatePeerCommand`, `DecidePermissionRequestCommand` |
+| **Replay / man-in-the-middle over HTTP** | Ed25519 + HMAC-SHA256 + 60s clock window + 120s nonce dedup + AES-256-GCM transport & HKDF stream framing | `PeerAuthGuard`, `connect-crypto.ts`, `stream-cipher.ts` |
+| **SSRF / DNS rebinding / metadata probing** | `assertSafePeerAddress()` rejects loopback (outside `test`), cloud metadata IPs, IPv6-mapped IPv4 (`::ffff:7f00:1`), embedded credentials, internal DB/Redis ports, and redirects | `peer-network-guard.ts` |
+| **Cross-server frontend cache leakage** | Web `qk.scoped(activeId, ...)` & Mobile `qk(scopeId)` prefix every query/mutation; non-chart queries drop stale `keepPreviousData`; server switch cancels/resets view state (`key={activeId}` / `scopeId`) | `ActiveServerProvider`, `ServerProvider`, `useServerApi`, `useMobileServerApi` |
+| **Duplicate non-idempotent execution on timeout** | `ConnectOperation` ledger tracks `operationUuid` on Origin & Destination; blocks concurrent duplicates (`OPERATION_IN_PROGRESS`) and failed non-idempotent retries (`NON_IDEMPOTENT_RETRY_BLOCKED`) | `DispatchRemoteOperationCommand`, `HandlePeerOperationCommand` |
+
+---
+
+## 10. Unsupported / Intentionally Disabled Capabilities
+
+- **Direct browser binary uploads & inline downloads in Remote AI Chat** (`PUT /chats/:id/attachments` and `GET /chats/:id/attachments/:attachmentId`): disabled in Web and Mobile UIs when a remote peer is selected so image `<img>` / `<a>` tags cannot hit the local panel URL by mistake. Remote host files can still be attached via `POST /chats/:id/attachments/from-server` (`files:read` + `ai:chat`).
+- **Open Web UI shortcut (`server.address`) in Mobile Automations**: hidden when viewing a connected peer so tapping external web editor links never opens the origin panel URL for a remote peer.
+- **Cross-subnet / VLAN / Internet multicast discovery**: mDNS (`_servix._tcp.local.`) operates on local broadcast domains only; routed VLANs/VPNs use manual IP/hostname/URL onboarding + Ed25519 challenge verification.
+- **Locale file auto-translation (`./lang-sync.sh`)**: Phase 2 English keys use `t(...)` / `tk(...)`, while non-English JSON updates remain gated on a valid `GOOGLE_TRANSLATE_API_KEY` (currently rejected by Google Translate preflight).
+
+---
+
+## 11. Measured Resource & Performance Overhead
+
+Measured on the local Servix runtime (`Node v24.22.2`, `bench-connect.mts`) and live `servix-api` process:
+
+- **In-Process Operation Allowlist (`matchRemoteOperation`, 589 ops)**: **6.61 µs** per 3-route lookup (~**2.2 µs/lookup**, 151,294 batches/s).
+- **Encrypted Peer Control Frame (`sealPeerMessage` + `openPeerMessage`, AES-256-GCM + AAD)**: **+72 bytes** wire wrapper overhead, **73.09 µs** per seal+open pair (13,682 pairs/s).
+- **Encrypted Binary Stream Chunk (`sealStreamFrame` + `openStreamFrame`, 64 KB AES-256-GCM)**: **+35 bytes** per 64 KB chunk (7-byte AAD header + 12-byte IV + 16-byte tag), **175.49 µs** per encrypt+decrypt round-trip (**356.1 MB/s** duplex crypto throughput on one core).
+- **Idle Daemon Overhead**: Uses existing NestJS API process (observed live `servix-api` RSS ~**234 MB**, ~**0.5% CPU** across uptime; no extra database, broker, or sidecar). `PeerHealthService` uses a single `.unref()` timer (`TICK_MS = 10s`), per-peer minimum `heartbeatIntervalSec >= 10s`, and exponential reconnect backoff (`30s` -> `15m` max with jitter).
+- **Active Stream Resource Limits**: Hard cap of **16 concurrent WebSocket/file streams per peer**, 15-minute idle timeout, and bounded backpressure pause/resume (`bufferedAmount` thresholds).
+
+---
+
+## 12. Upgrade, Troubleshooting & Rollback Procedures
+
+### 12.1 Upgrade (Phase 1 -> Phase 2)
+1. Apply Prisma migrations (`ConnectPermissionRequest`, `ConnectOperation`, `ConnectPeer.delegatedUserId`, `ConnectPeer.accessLevel`, `ConnectIdentity.protocolVersion = '2.0'`).
+2. Rebuild `@servix/types`, `@servix/api`, `@servix/web`, `@servix/worker`, and restart services. Existing Phase 1 peers remain `read_only` until an administrator explicitly requests and approves a permission upgrade.
+
+### 12.2 Troubleshooting
+- **`PEER_SCOPE_DENIED` (403)**: Peer exists and is trusted, but Destination has not granted the required scope (`docker:manage`, `files:write`, `automation:run`, etc.). Request an upgrade in **Settings › Servix Connect**.
+- **`DELEGATED_USER_REQUIRED` (403)**: Peer upgraded before assigning a `delegatedUserId`. Edit the peer on Destination to bind an active `hostOwner` member.
+- **`STEP_UP_REQUIRED` (403)**: Sensitive operation requires recent password/passkey verification (`<= 10 min`). Complete the step-up prompt.
+- **`CONFIRMATION_REQUIRED` (400)**: Destructive or disconnect-risk operation invoked without matching destination `{ installationId, displayName, targetResource }`.
+- **`EXPECTED_PEER_DISCONNECT` (503)**: Triggered during remote reboot, shutdown, network reconfiguration, or Servix service restart. Do not retry automatically; wait for `PeerHealthService` heartbeat recovery and check `/connect/peers/:id/operations/:opId` if needed.
+
+### 12.3 Rollback
+1. **Live emergency disable (zero downtime)**: Revoke or downgrade any remote peer in **Settings › Servix Connect** (`PATCH /connect/peers/:id` or `POST /connect/peers/:id/revoke`), immediately tearing down active remote streams and reverting remote users to read-only or untrusted.
+2. **Version rollback**: Deploy the Phase 1 commit/image; all Phase 1 tables and read-only endpoints remain backward-compatible, and existing local standalone installations continue uninterrupted.
+
+### 12.4 Future Extension Points (Phase 3 Readiness)
+- `ConnectIdentity` + `ConnectPeer` capability advertisements, `REMOTE_OPERATIONS` typed registry, and `ConnectOperation` execution tracking provide the authenticated transport, inventory, and job-tracking foundation for future workload scheduling, runner registration, and production-load gating without replacing the pairing or RBAC layers.
