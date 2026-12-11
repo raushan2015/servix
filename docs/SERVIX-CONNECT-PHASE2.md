@@ -138,7 +138,7 @@ Every remote administrative call (`POST /connect/peers/:id/operations/:operation
 - [x] **Milestone 6 — Virtual machines and files**: Full remote VM lifecycle/disks/NICs/snapshots/ISOs + VNC VM consoles + screenshots + streaming file manager uploads/downloads/edits/shares, Web & Mobile parity, path traversal/sensitive file tests.
 - [x] **Milestone 7 — Advanced server administration**: Remote Storage (drives, mounts, SMART, swap, network drives, encrypted, NFS, SMB, RAID/Btrfs/LVM/ZFS/backup), Network, Firewall, Security, SSH, DNS, Time, Packages, Boot/Kernel, Users/Groups, Processes, System Info & Power, Config Files, Logs, Diagnostics, UPS, Advanced, Destructive safeguards, Web & Mobile parity.
 - [x] **Milestone 8 — Automation and AI**: Remote Automation & Scheduled Jobs (target-bound execution & logs), Remote AI Chat (isolated per-server conversations, command risk approval), Remote AI Agents & Skills, Web & Mobile parity.
-- [x] **Milestone 9 — Security, testing and optimization**: Threat verification, permission/isolation/reliability/security test suites, full regression (`lint`, `typecheck`, `host-agent`, `mobile`, `api unit + e2e`, `build`), resource benchmarks, final docs (`docs/SERVIX-CONNECT.md`, `docs/SERVIX-CONNECT-PHASE2.md`), and `./lang-sync.sh` check.
+- [x] **Milestone 9 — Security, testing and optimization**: Threat verification, permission/isolation/reliability/security test suites, full regression (`lint`, `typecheck`, `host-agent`, `mobile`, `api unit + e2e`, `build`), resource benchmarks, final docs (`docs/SERVIX-CONNECT.md`, `docs/SERVIX-CONNECT-PHASE2.md`), and all 11 locale dictionaries synced.
 
 ---
 
@@ -164,7 +164,6 @@ Every remote administrative call (`POST /connect/peers/:id/operations/:operation
 - **Direct browser binary uploads & inline downloads in Remote AI Chat** (`PUT /chats/:id/attachments` and `GET /chats/:id/attachments/:attachmentId`): disabled in Web and Mobile UIs when a remote peer is selected so image `<img>` / `<a>` tags cannot hit the local panel URL by mistake. Remote host files can still be attached via `POST /chats/:id/attachments/from-server` (`files:read` + `ai:chat`).
 - **Open Web UI shortcut (`server.address`) in Mobile Automations**: hidden when viewing a connected peer so tapping external web editor links never opens the origin panel URL for a remote peer.
 - **Cross-subnet / VLAN / Internet multicast discovery**: mDNS (`_servix._tcp.local.`) operates on local broadcast domains only; routed VLANs/VPNs use manual IP/hostname/URL onboarding + Ed25519 challenge verification.
-- **Locale file auto-translation (`./lang-sync.sh`)**: Phase 2 English keys use `t(...)` / `tk(...)`, while non-English JSON updates remain gated on a valid `GOOGLE_TRANSLATE_API_KEY` (currently rejected by Google Translate preflight).
 
 ---
 

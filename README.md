@@ -87,7 +87,25 @@ Runs directly on your machine using the AI agent subscriptions you already pay f
 - **Authentication:** Email/password, TOTP two-factor authentication, Passkeys (WebAuthn), and optional SSO (Google, Microsoft, GitHub) via Better Auth.
 - **Step-Up Verification:** High-risk and destructive operations require password confirmation, valid for a **3-hour** grace window per session.
 - **Roles & Audit Trail:** Owner/Administrator (full control), Operator (view + container/VM actions), and Viewer (read-only), with per-area access controls and panel audit logs.
-- **11 Languages:** English, Arabic, Burmese, Chinese, Hindi, Japanese, Korean, Nepali, Russian, Sinhala, and Vietnamese.
+- **11 Languages (Web & Mobile):** Shared localization across both the web panel and the mobile app (with automatic RTL layout for Arabic).
+
+### Supported Languages (11)
+
+| Code | Language | Native Name | Text Direction |
+|---|---|---|---|
+| `en` | English *(source)* | English | LTR |
+| `ar` | Arabic | العربية | RTL |
+| `zh` | Chinese (Simplified) | 中文 | LTR |
+| `hi` | Hindi | हिन्दी | LTR |
+| `ja` | Japanese | 日本語 | LTR |
+| `ko` | Korean | 한국어 | LTR |
+| `my` | Burmese (Myanmar) | မြန်မာ | LTR |
+| `ne` | Nepali | नेपाली | LTR |
+| `ru` | Russian | Русский | LTR |
+| `si` | Sinhala | සිංහල | LTR |
+| `vi` | Vietnamese | Tiếng Việt | LTR |
+
+> **Switching & Syncing:** Change languages from the sign-in screen or **Profile › Preferences** (persisted via cookie on web and device/profile preference on mobile). Contributors adding UI text via `t('...')` or `tk('...')` can update all dictionaries in `apps/web/src/locales/` by running `./lang-sync.sh`.
 
 ---
 
