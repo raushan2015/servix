@@ -11,7 +11,7 @@ export default function DockerContainerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   return (
-    <RemoteScreenGate feature={t('Container Details')}>
+    <RemoteScreenGate feature={t('Container Details')} requiredScope="docker:read">
       <ContainerDetailView
         serverId={serverId}
         containerId={id ?? ''}

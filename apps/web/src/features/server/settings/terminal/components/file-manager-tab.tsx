@@ -4,19 +4,22 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, File, Folder, FolderOpen, HardDrive } from 'lucide-react';
 import type { FileContent, FileEntry, FileRoot } from '@servix/types';
-import { api } from '@/lib/api';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
 import { t } from '@/lib/i18n';
 
 /** A light real file browser over the same /server/files API the Files page uses. */
 export function FileManagerTab({ onRun }: { onRun: (command: string) => void }) {
+  const { activeId } = useActiveServer();
   const [rootPath, setRootPath] = useState<string | null>(null);
   /** Folder below the root, relative ('' = the root itself). */
   const [dir, setDir] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
 
   const { data: roots } = useQuery({
-    queryKey: ['server', 'files', 'roots'],
-    queryFn: () => api<FileRoot[]>('/server/files/roots'),
+    queryKey: qk.scoped(activeId, ['server', 'files', 'roots']),
+    queryFn: () => serverAwareApi<FileRoot[]>(activeId, '/server/files/roots'),
     staleTime: 60_000,
   });
   const root = (roots ?? []).find((r) => r.path === rootPath) ?? (roots ?? [])[0];
@@ -24,15 +27,15 @@ export function FileManagerTab({ onRun }: { onRun: (command: string) => void }) 
   const abs = (rel: string) => (rel ? `${root?.path.replace(/\/$/, '')}/${rel}` : (root?.path ?? ''));
 
   const { data: entries } = useQuery({
-    queryKey: ['server', 'files', 'list', abs(dir ?? '')],
-    queryFn: () => api<FileEntry[]>(`/server/files/list?path=${encodeURIComponent(abs(dir ?? ''))}`),
+    queryKey: qk.scoped(activeId, ['server', 'files', 'list', abs(dir ?? '')]),
+    queryFn: () => serverAwareApi<FileEntry[]>(activeId, `/server/files/list?path=${encodeURIComponent(abs(dir ?? ''))}`),
     enabled: !!root,
     refetchInterval: 15_000,
   });
 
   const { data: fileText } = useQuery({
-    queryKey: ['server', 'files', 'text', abs(selectedFile ?? '')],
-    queryFn: () => api<FileContent>(`/server/files/read?path=${encodeURIComponent(abs(selectedFile!))}`),
+    queryKey: qk.scoped(activeId, ['server', 'files', 'text', abs(selectedFile ?? '')]),
+    queryFn: () => serverAwareApi<FileContent>(activeId, `/server/files/read?path=${encodeURIComponent(abs(selectedFile!))}`),
     enabled: !!root && !!selectedFile,
     staleTime: Infinity,
     retry: false,

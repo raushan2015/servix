@@ -7,6 +7,7 @@ import { CancelRequestCommand } from './commands/cancel-request.command.js';
 import { CreateConnectionRequestCommand } from './commands/create-connection-request.command.js';
 import { CreatePairingCodeCommand } from './commands/create-pairing-code.command.js';
 import { CreatePermissionRequestCommand } from './commands/create-permission-request.command.js';
+import { CreateStreamTicketCommand } from './commands/create-stream-ticket.command.js';
 import { DecidePermissionRequestCommand } from './commands/decide-permission-request.command.js';
 import { DiscoverServersCommand } from './commands/discover-servers.command.js';
 import { DispatchRemoteOperationCommand } from './commands/dispatch-remote-operation.command.js';
@@ -26,6 +27,7 @@ import { HandlePeerPermissionsSyncCommand } from './commands/handle-peer-permiss
 import { HandlePeerPollCommand } from './commands/handle-peer-poll.command.js';
 import { HandlePeerRevokeCommand } from './commands/handle-peer-revoke.command.js';
 import { HandlePeerRotateCommand } from './commands/handle-peer-rotate.command.js';
+import { HandlePeerStreamIssueCommand } from './commands/handle-peer-stream-issue.command.js';
 import { ProbePeerCommand } from './commands/probe-peer.command.js';
 import { ReconnectPeerCommand } from './commands/reconnect-peer.command.js';
 import { RejectRequestCommand } from './commands/reject-request.command.js';
@@ -58,6 +60,7 @@ import { PeerAuthGuard } from './shared/peer-auth.guard.js';
 import { PeerClientService } from './shared/peer-client.service.js';
 import { PermissionRequestSyncService } from './shared/permission-request-sync.js';
 import { RemoteDelegationService } from './shared/remote-delegation.service.js';
+import { ConnectStreamGateway } from './streaming/connect-stream.gateway.js';
 import { PeerStreamRegistryService } from './streaming/peer-stream-registry.service.js';
 
 @Module({
@@ -70,6 +73,7 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     PeerClientService,
     PeerAuthGuard,
     PeerStreamRegistryService,
+    ConnectStreamGateway,
     PermissionRequestSyncService,
     RemoteDelegationService,
     RemoteOperationDispatcherService,
@@ -105,6 +109,7 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     CancelPermissionRequestCommand,
     DecidePermissionRequestCommand,
     DispatchRemoteOperationCommand,
+    CreateStreamTicketCommand,
     HandlePeerChallengeCommand,
     HandlePeerPairCommand,
     HandlePeerPollCommand,
@@ -121,6 +126,7 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     HandlePeerPermissionsSyncCommand,
     HandlePeerOperationCommand,
     HandlePeerOperationStatusCommand,
+    HandlePeerStreamIssueCommand,
   ],
 })
 export class ConnectModule {}

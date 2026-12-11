@@ -353,4 +353,77 @@ export class PeerClientService {
 
     throw lastErr ?? problem(502, 'PEER_UNREACHABLE', 'Remote Servix server is not reachable');
   }
+
+  /**
+   * Builds signed peer headers + SSRF-safe resolved IP candidate list for WebSocket and raw HTTP streaming channels.
+   */
+  async prepareSignedPeerStreamRequest(opts: {
+    identity: ConnectIdentity;
+    peer: ConnectPeer;
+    method: 'GET' | 'POST' | 'PUT';
+    path: string;
+    bodyHash?: string;
+  }): Promise<{
+    peerSecret: string;
+    headers: Record<string, string>;
+    targets: Array<{ url: URL; pinnedIp: string; family: number; port: number }>;
+  }> {
+    if (opts.peer.trustStatus !== 'trusted' || !opts.peer.peerSecretSealed) {
+      throw problem(403, 'PEER_REVOKED', 'Cannot stream with a revoked peer');
+    }
+    const peerSecret = this.secrets.open(opts.peer.peerSecretSealed);
+    const privateKey = this.identityService.unsealPrivateKey(opts.identity);
+    const timestamp = new Date().toISOString();
+    const nonce = randomBytes(16).toString('base64url');
+    const cleanPath = opts.path.split('?')[0]!;
+    const canonical = canonicalPeerSignatureInput({
+      method: opts.method,
+      path: cleanPath,
+      timestamp,
+      nonce,
+      peerId: opts.identity.installationId,
+      targetId: opts.peer.peerInstallationId,
+      bodyHash: opts.bodyHash ?? sha256Hex(''),
+    });
+    const signature = signEd25519(privateKey, canonical);
+    const hmac = computeRequestHmac(peerSecret, canonical);
+
+    const addresses = [
+      opts.peer.primaryAddress,
+      ...(Array.isArray(opts.peer.knownAddresses)
+        ? opts.peer.knownAddresses.filter((a): a is string => typeof a === 'string')
+        : []),
+    ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+
+    const targets: Array<{ url: URL; pinnedIp: string; family: number; port: number }> = [];
+    for (const baseUrl of addresses) {
+      try {
+        const parsed = parsePeerTargetUrl(baseUrl);
+        const resolved = await resolveSafePeerTarget(parsed, {
+          blockedLoopbackPort: this.env.NODE_ENV === 'test' ? undefined : this.env.API_PORT,
+        });
+        const port = Number(resolved.url.port || (resolved.url.protocol === 'https:' ? 443 : 80));
+        targets.push({ url: resolved.url, pinnedIp: resolved.pinnedIp, family: resolved.family, port });
+      } catch {
+        /* skip unsafe or invalid candidate */
+      }
+    }
+    if (targets.length === 0) {
+      throw problem(502, 'PEER_UNREACHABLE', 'No safe network address available for remote server');
+    }
+
+    return {
+      peerSecret,
+      targets,
+      headers: {
+        'x-servix-peer-id': opts.identity.installationId,
+        'x-servix-target-id': opts.peer.peerInstallationId,
+        'x-servix-timestamp': timestamp,
+        'x-servix-nonce': nonce,
+        'x-servix-signature': signature,
+        'x-servix-hmac': hmac,
+        'x-servix-key-version': String(opts.peer.credentialVersion),
+      },
+    };
+  }
 }

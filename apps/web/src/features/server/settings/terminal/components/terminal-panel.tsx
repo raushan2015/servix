@@ -5,7 +5,9 @@ import { useEffect, useRef, useState, forwardRef, useImperativeHandle } from 're
 import { Copy, Eraser, Maximize, Minus, Play, Plus, RotateCw, X } from 'lucide-react';
 import { TerminalKeys } from '@/components/terminal/terminal-keys';
 import { wsOrigin } from '@/lib/ws-origin';
-import { api } from '@/lib/api';
+import { openRemoteStreamUrl } from '@/lib/remote-stream';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { serverAwareApi } from '@/lib/server-aware-api';
 import { passImeKeys } from '@/components/terminal/ime-keys';
 import { t as tr } from '@/lib/i18n';
 
@@ -15,10 +17,15 @@ export type TerminalHandle = { runCommand: (cmd: string) => void; typeCommand: (
 
 /** The terminal of Settings › Terminal: the server's shell, or the tmux session named in `tmux` (attached, or made). */
 export const TerminalPanel = forwardRef<TerminalHandle, { tmux?: string | null }>(({ tmux = null }, ref) => {
+  const { activeId, activeServer, isRemote } = useActiveServer();
+  // Capture target identity at mount so a running shell is permanently bound to this server.
+  const pinnedTargetRef = useRef({ id: activeId, name: activeServer.name, isRemote });
+  const pinned = pinnedTargetRef.current;
+
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<State>({ kind: 'connecting' });
   const [inputVal, setInputVal] = useState('');
-  const [serverName, setServerName] = useState('Local Server');
+  const [serverName, setServerName] = useState(pinned.isRemote ? pinned.name : 'Local Server');
   /** Bumping this starts a fresh shell session. */
   const [session, setSession] = useState(0);
   const [fontSize, setFontSize] = useState(14);
@@ -28,10 +35,14 @@ export const TerminalPanel = forwardRef<TerminalHandle, { tmux?: string | null }
   const fitRef = useRef<import('@xterm/addon-fit').FitAddon | null>(null);
   const closeRef = useRef<() => void>(() => {});
   useEffect(() => {
-    api<{ name: string }[]>('/server/servers')
+    if (pinned.isRemote) {
+      setServerName(pinned.name);
+      return;
+    }
+    serverAwareApi<{ name: string }[]>(pinned.id, '/server/servers')
       .then((d) => d[0] && setServerName(d[0].name))
       .catch(() => undefined);
-  }, []);
+  }, [pinned.id, pinned.isRemote, pinned.name]);
   // Font size changes apply to the live terminal; the PTY learns its new size from the resize observer.
   useEffect(() => {
     if (!termRef.current) return;
@@ -102,7 +113,31 @@ export const TerminalPanel = forwardRef<TerminalHandle, { tmux?: string | null }
       fitRef.current = fit;
 
       const q = new URLSearchParams({ mode, ...(tmux ? { session: tmux } : {}), cols: String(term.cols), rows: String(term.rows) });
-      const ws = new WebSocket(`${wsOrigin()}/api/v1/ai-agents/terminal?${q}`);
+      let wsUrl = `${wsOrigin()}/api/v1/ai-agents/terminal?${q}`;
+      if (pinned.isRemote) {
+        try {
+          const base = await openRemoteStreamUrl(
+            pinned.id,
+            'terminal',
+            tmux ? { mode: 'tmux', session: tmux } : { mode: 'shell' },
+          );
+          wsUrl = `${base}&${new URLSearchParams({ cols: String(term.cols), rows: String(term.rows) })}`;
+        } catch (err) {
+          term.dispose();
+          if (!disposed) {
+            setState({
+              kind: 'ended',
+              message: err instanceof Error ? err.message : tr('Could not open remote terminal stream.'),
+            });
+          }
+          return;
+        }
+      }
+      if (disposed) {
+        term.dispose();
+        return;
+      }
+      const ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
       closeRef.current = () => ws.close();
       

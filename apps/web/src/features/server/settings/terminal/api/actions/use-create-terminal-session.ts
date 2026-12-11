@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { TERMINAL_SESSIONS } from '../queries';
 
 /** Start a new tmux session on the server; the answer names it. */
 export function useCreateTerminalSession() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name?: string) => api<{ name: string }>('/server/terminal/sessions', { method: 'POST', body: JSON.stringify(name ? { name } : {}) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: TERMINAL_SESSIONS }),
-  });
+  return useScopedMutation<string | undefined, { name: string }>(
+    (serverId, name) =>
+      serverAwareApi<{ name: string }>(serverId, '/server/terminal/sessions', {
+        method: 'POST',
+        body: JSON.stringify(name ? { name } : {}),
+        targetResource: name || 'tmux',
+      }),
+    (qc, serverId) => qc.invalidateQueries({ queryKey: qk.scoped(serverId, TERMINAL_SESSIONS) }),
+  );
 }

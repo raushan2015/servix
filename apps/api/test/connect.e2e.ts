@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { createPrismaClient } from '@servix/database';
@@ -823,5 +824,103 @@ describe('Servix Connect e2e', () => {
     expect([502, 503]).toContain(serviceReachDest.status);
     expect(serviceReachDest.body.code).not.toBe('PEER_SCOPE_DENIED');
     expect(serviceReachDest.body.code).not.toBe('FORBIDDEN');
+
+    // 11. Phase 2 Milestone 5: Encrypted Peer Streaming, Stream Tickets, Step-Up & WS Security
+    // Stream ticket without terminal:access is rejected
+    const noTermTicket = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'terminal',
+      params: { mode: 'shell' },
+    });
+    expect(noTermTicket.status).toBe(403);
+    expect(noTermTicket.body.code).toBe('PEER_SCOPE_DENIED');
+
+    // Grant terminal:access + docker:console on Peer 2 and sync on Host A
+    await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: ['docker:read', 'docker:manage', 'docker:console', 'terminal:access'],
+    });
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    // Invalid tmux session name is rejected at parameter boundary
+    const badTmuxTicket = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'terminal',
+      params: { mode: 'tmux', session: '../bad/name' },
+    });
+    expect(badTmuxTicket.status).toBe(400);
+
+    // container_shell requires step-up proof (freshAdmin lacks step-up)
+    const shellNoStepUp = await freshAdmin.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'container_shell',
+      params: { id: 'nginx-app' },
+    });
+    expect(shellNoStepUp.status).toBe(403);
+    expect(shellNoStepUp.body.code).toBe('STEP_UP_REQUIRED');
+
+    // Authorized administrator obtains a single-use encrypted stream ticket from Peer 2
+    const termTicket = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'terminal',
+      params: { mode: 'shell' },
+    });
+    expect(termTicket.status, JSON.stringify(termTicket.body)).toBe(200);
+    expect(termTicket.body.ticket).toBeTruthy();
+    expect(termTicket.body.sessionId).toBeTruthy();
+    expect(termTicket.body.streamType).toBe('terminal');
+
+    // Unauthenticated WebSocket upgrade against destination peer stream endpoint fails closed
+    const unauthWsStatus = await new Promise<number>((resolveStatus, rejectStatus) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: peer2Port,
+          path: `/api/v1/connect/peer/stream/ws?sessionId=${encodeURIComponent(termTicket.body.sessionId)}`,
+          headers: {
+            Connection: 'Upgrade',
+            Upgrade: 'websocket',
+            'Sec-WebSocket-Version': '13',
+            'Sec-WebSocket-Key': Buffer.from(randomUUID().slice(0, 16)).toString('base64'),
+          },
+        },
+        (res) => {
+          res.resume();
+          resolveStatus(res.statusCode ?? 0);
+        },
+      );
+      req.on('upgrade', (_res, sock) => {
+        sock.destroy();
+        resolveStatus(101);
+      });
+      req.on('error', rejectStatus);
+      req.end();
+    });
+    expect(unauthWsStatus).toBe(403);
+
+    // Unauthenticated origin WebSocket upgrade without cookie/ticket fails closed
+    const apiUrl = new URL(inject('api'));
+    const unauthOriginWs = await new Promise<number>((resolveStatus, rejectStatus) => {
+      const req = http.request(
+        {
+          host: apiUrl.hostname,
+          port: Number(apiUrl.port),
+          path: `/api/v1/connect/peers/${peer2OnA.id}/ws?streamTicket=${encodeURIComponent(termTicket.body.ticket)}`,
+          headers: {
+            Origin: 'http://localhost:3210',
+            Connection: 'Upgrade',
+            Upgrade: 'websocket',
+            'Sec-WebSocket-Version': '13',
+            'Sec-WebSocket-Key': Buffer.from(randomUUID().slice(0, 16)).toString('base64'),
+          },
+        },
+        (res) => {
+          res.resume();
+          resolveStatus(res.statusCode ?? 0);
+        },
+      );
+      req.on('upgrade', (_res, sock) => {
+        sock.destroy();
+        resolveStatus(101);
+      });
+      req.on('error', rejectStatus);
+      req.end();
+    });
+    expect([401, 403]).toContain(unauthOriginWs);
   }, 60_000);
 });

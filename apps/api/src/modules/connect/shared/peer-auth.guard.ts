@@ -59,12 +59,32 @@ export class PeerAuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<PeerRequest>();
-    const peerId = req.header('x-servix-peer-id')?.trim();
-    const targetId = req.header('x-servix-target-id')?.trim();
-    const timestamp = req.header('x-servix-timestamp')?.trim();
-    const nonce = req.header('x-servix-nonce')?.trim();
-    const signature = req.header('x-servix-signature')?.trim();
-    const hmac = req.header('x-servix-hmac')?.trim();
+    const rawBody = req.method === 'GET' || req.method === 'HEAD' ? '' : JSON.stringify(req.body ?? {});
+    const path = req.originalUrl.split('?')[0] ?? req.path;
+    req.connectPeer = await this.verifyIncomingHeaders({
+      method: req.method,
+      path,
+      rawBody,
+      header: (name) => req.header(name),
+    });
+    return true;
+  }
+
+  /**
+   * Reusable peer cryptographic header authentication for both Express HTTP routes and WebSocket upgrades.
+   */
+  async verifyIncomingHeaders(opts: {
+    method: string;
+    path: string;
+    rawBody: string;
+    header: (name: string) => string | undefined;
+  }): Promise<AuthenticatedPeerContext> {
+    const peerId = opts.header('x-servix-peer-id')?.trim();
+    const targetId = opts.header('x-servix-target-id')?.trim();
+    const timestamp = opts.header('x-servix-timestamp')?.trim();
+    const nonce = opts.header('x-servix-nonce')?.trim();
+    const signature = opts.header('x-servix-signature')?.trim();
+    const hmac = opts.header('x-servix-hmac')?.trim();
 
     if (!peerId || !targetId || !timestamp || !nonce || !signature || !hmac) {
       throw problem(401, 'PEER_AUTH_MISSING', 'Missing peer authentication headers');
@@ -103,16 +123,15 @@ export class PeerAuthGuard implements CanActivate {
       throw problem(403, 'PEER_REVOKED', 'This peer connection has been revoked');
     }
 
-    const rawBody = req.method === 'GET' || req.method === 'HEAD' ? '' : JSON.stringify(req.body ?? {});
-    const path = req.originalUrl.split('?')[0] ?? req.path;
+    const cleanPath = opts.path.split('?')[0] ?? opts.path;
     const canonical = canonicalPeerSignatureInput({
-      method: req.method,
-      path,
+      method: opts.method,
+      path: cleanPath,
       timestamp,
       nonce,
       peerId,
       targetId,
-      bodyHash: sha256Hex(rawBody),
+      bodyHash: sha256Hex(opts.rawBody),
     });
 
     if (!verifyEd25519(peer.publicKey, canonical, signature)) {
@@ -168,7 +187,6 @@ export class PeerAuthGuard implements CanActivate {
       throw problem(401, 'PEER_CREDENTIAL_INVALID', 'Peer credential verification failed');
     }
 
-    req.connectPeer = { identity, peer, peerSecret: matchedSecret, nonce };
-    return true;
+    return { identity, peer, peerSecret: matchedSecret, nonce };
   }
 }

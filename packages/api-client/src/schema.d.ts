@@ -12442,6 +12442,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connect/peers/{id}/stream-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a one-time encrypted stream ticket for terminal, container shell, or VM console
+         * @description Needs the permission `server:manage`. An API key needs full access.
+         */
+        post: operations["ConnectController_issueStreamTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connect/peer/info": {
         parameters: {
             query?: never;
@@ -12796,6 +12816,26 @@ export interface paths {
          * @description No sign-in needed.
          */
         post: operations["ConnectPeerController_peerOperationStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/stream/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a one-time stream session token for an authenticated peer
+         * @description No sign-in needed.
+         */
+        post: operations["ConnectPeerController_peerStreamIssue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13959,6 +13999,14 @@ export interface components {
             existingRequestId: string | null;
             /** @enum {string|null} */
             existingRequestStatus: "failed" | "cancelled" | "connecting" | "expired" | "accepted" | "pending_approval" | "rejected" | null;
+        };
+        ConnectRemoteStreamTicketView: {
+            ticket: string;
+            sessionId: string;
+            peerId: string;
+            /** @enum {string} */
+            streamType: "terminal" | "container_shell" | "vm_console";
+            expiresAt: string;
         };
         /** @enum {string} */
         ConnectRequestDirection: "incoming" | "outgoing";
@@ -88071,6 +88119,123 @@ export interface operations {
             };
         };
     };
+    ConnectController_issueStreamTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    streamType: "terminal" | "container_shell" | "vm_console";
+                    /** @default {} */
+                    params?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectRemoteStreamTicketView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     ConnectPeerController_info: {
         parameters: {
             query?: never;
@@ -89377,6 +89542,80 @@ export interface operations {
         };
     };
     ConnectPeerController_peerOperationStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sealed: string;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ConnectPeerController_peerStreamIssue: {
         parameters: {
             query?: never;
             header?: never;

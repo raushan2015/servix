@@ -4,6 +4,8 @@ import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '@/components/form/dialog';
 import { passImeKeys } from '@/components/terminal/ime-keys';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { openRemoteStreamUrl } from '@/lib/remote-stream';
 import { t } from '@/lib/i18n';
 
 type State = { kind: 'connecting' } | { kind: 'open' } | { kind: 'ended'; message: string };
@@ -26,10 +28,17 @@ export function TerminalDialog({
   tool?: string;
   onClose: () => void;
 }) {
+  const { activeId, activeServer, isRemote, hasScope } = useActiveServer();
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<State>({ kind: 'connecting' });
+  const requiredScope = mode === 'shell' ? 'terminal:access' : 'ai:agents';
+  const permitted = !isRemote || hasScope(requiredScope);
 
   useEffect(() => {
+    if (!permitted) {
+      setState({ kind: 'ended', message: t('Required permission ({scope}) is not granted for this connected server.', { scope: requiredScope }) });
+      return;
+    }
     let disposed = false;
     let cleanup = () => {};
     void (async () => {
@@ -50,7 +59,27 @@ export function TerminalDialog({
       fit.fit();
 
       const q = new URLSearchParams({ mode, ...(tool ? { tool } : {}), cols: String(term.cols), rows: String(term.rows) });
-      const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/v1/ai-agents/terminal?${q}`);
+      let wsUrl = `${location.origin.replace(/^http/, 'ws')}/api/v1/ai-agents/terminal?${q}`;
+      if (isRemote) {
+        try {
+          const base = await openRemoteStreamUrl(activeId, 'terminal', {
+            mode,
+            ...(tool ? { tool } : {}),
+          });
+          wsUrl = `${base}&${new URLSearchParams({ cols: String(term.cols), rows: String(term.rows) })}`;
+        } catch (err) {
+          term.dispose();
+          if (!disposed) {
+            setState({ kind: 'ended', message: err instanceof Error ? err.message : t('Could not connect to remote terminal') });
+          }
+          return;
+        }
+      }
+      if (disposed) {
+        term.dispose();
+        return;
+      }
+      const ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
       ws.onopen = () => {
         setState({ kind: 'open' });
@@ -84,11 +113,11 @@ export function TerminalDialog({
       disposed = true;
       cleanup();
     };
-  }, [mode, tool]);
+  }, [activeId, isRemote, mode, permitted, requiredScope, tool]);
 
   return (
     <Dialog
-      title={title}
+      title={isRemote ? `${title} — ${activeServer.name}` : title}
       subtitle={subtitle}
       width="54rem"
       onClose={onClose}

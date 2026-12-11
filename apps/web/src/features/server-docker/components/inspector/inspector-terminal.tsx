@@ -7,6 +7,7 @@ import { CommandConsole } from '@/components/terminal/command-console';
 import { TerminalKeys } from '@/components/terminal/terminal-keys';
 import { XtermSession, type XtermHandle, type XtermState } from '@/components/terminal/xterm-session';
 import { wsOrigin } from '@/lib/ws-origin';
+import { openRemoteStreamUrl } from '@/lib/remote-stream';
 import { useActiveServer } from '@/features/connect/active-server-context';
 import { useExecContainer } from '../../api/actions/use-exec-container';
 import { useOpenContainerShell } from '../../api/actions/use-open-container-shell';
@@ -20,14 +21,15 @@ type Gate = { kind: 'asking' } | { kind: 'ready' } | { kind: 'refused'; message:
  * whose shell cannot hold a terminal.
  */
 export function InspectorTerminal({ c }: { c: ContainerDetail }) {
-  const { isRemote, hasScope } = useActiveServer();
+  const { activeId, isRemote, hasScope } = useActiveServer();
   const canConsole = !isRemote || hasScope('docker:console');
   const exec = useExecContainer();
   const openShell = useOpenContainerShell();
   const frame = useRef<HTMLDivElement>(null);
   const term = useRef<XtermHandle>(null);
-  const [mode, setMode] = useState<'shell' | 'single'>(isRemote ? 'single' : 'shell');
+  const [mode, setMode] = useState<'shell' | 'single'>('shell');
   const [gate, setGate] = useState<Gate>({ kind: 'asking' });
+  const [remoteWsUrl, setRemoteWsUrl] = useState<string | null>(null);
   const [state, setState] = useState<XtermState>({ kind: 'connecting' });
   const [ctrl, setCtrl] = useState(false);
   /** Bumping this starts a fresh shell. */
@@ -39,17 +41,41 @@ export function InspectorTerminal({ c }: { c: ContainerDetail }) {
   const asked = useRef<{ key: string; answer: Promise<unknown> } | null>(null);
   useEffect(() => {
     if (mode !== 'shell') return;
-    if (isRemote) {
+    if (isRemote && !canConsole) {
+      setRemoteWsUrl(null);
       setGate({
         kind: 'refused',
-        message: canConsole
-          ? t('Interactive container shell streaming for remote peers will be enabled in Milestone 5. Use One command below.')
-          : t('Container console access (docker:console) is not granted for this connected server.'),
+        message: t('Container console access (docker:console) is not granted for this connected server.'),
       });
       return;
     }
     let gone = false;
-    const key = `${c.id}:${session}`;
+    const key = `${activeId}:${c.id}:${session}`;
+    if (isRemote) {
+      setRemoteWsUrl(null);
+      setGate({ kind: 'asking' });
+      void openRemoteStreamUrl(activeId, 'container_shell', { id: c.id, name: c.name }, true).then(
+        (url) => {
+          if (gone) return;
+          setRemoteWsUrl(url);
+          setGate({ kind: 'ready' });
+        },
+        (e: unknown) => {
+          if (!gone) {
+            setGate({
+              kind: 'refused',
+              message:
+                e instanceof Error && e.message !== 'Cancelled'
+                  ? e.message
+                  : t('Confirm your password to open a terminal.'),
+            });
+          }
+        },
+      );
+      return () => {
+        gone = true;
+      };
+    }
     if (asked.current?.key !== key) {
       setGate({ kind: 'asking' });
       asked.current = { key, answer: ask({ id: c.id }) };
@@ -61,7 +87,7 @@ export function InspectorTerminal({ c }: { c: ContainerDetail }) {
     return () => {
       gone = true;
     };
-  }, [ask, c.id, mode, session]);
+  }, [activeId, ask, c.id, c.name, canConsole, isRemote, mode, session]);
 
   const tool = 'flex h-[1.7rem] shrink-0 flex-nowrap items-center gap-[0.3rem] rounded-[0.3rem] border border-line-strong px-[0.5rem] text-[0.68rem] text-ink hover:border-brand/60 disabled:opacity-40';
   const open = gate.kind === 'ready' && state.kind === 'open';
@@ -102,11 +128,15 @@ export function InspectorTerminal({ c }: { c: ContainerDetail }) {
       ) : (
         <>
           <div className="relative min-h-[14rem] flex-1 overflow-hidden rounded-[0.4rem] border border-line bg-[#020a14] p-[0.35rem]">
-            {!isRemote && gate.kind === 'ready' && (
+            {gate.kind === 'ready' && (!isRemote || remoteWsUrl) && (
               <XtermSession
-                key={session}
+                key={`${activeId}:${session}`}
                 ref={term}
-                url={`${wsOrigin()}/api/v1/server/docker/containers/shell?${new URLSearchParams({ id: c.id, name: c.name })}`}
+                url={
+                  isRemote && remoteWsUrl
+                    ? remoteWsUrl
+                    : `${wsOrigin()}/api/v1/server/docker/containers/shell?${new URLSearchParams({ id: c.id, name: c.name })}`
+                }
                 fontSize={12}
                 className="h-full w-full"
                 onState={setState}

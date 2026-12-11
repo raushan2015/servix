@@ -10,6 +10,9 @@ import { useFeedback } from '../../use-feedback';
 import { useCreateTerminalSession } from '../api/actions/use-create-terminal-session';
 import { useInstallTmux } from '../api/actions/use-install-tmux';
 import { useKillTerminalSession } from '../api/actions/use-kill-terminal-session';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { useMe } from '@/features/profile/api/queries';
+import { qk } from '@/lib/query-keys';
 import { TERMINAL_SESSIONS, useTerminalSessions } from '../api/queries';
 import { t } from '@/lib/i18n';
 
@@ -26,6 +29,10 @@ const ago = (iso: string) => {
  * running when the page is closed, until it is ended here or from inside (exit).
  */
 export function ConnectionsSidebar({ activeId, onSelect }: { activeId: TerminalTarget; onSelect: (id: TerminalTarget) => void }) {
+  const { activeId: activeServerId, isRemote, hasScope } = useActiveServer();
+  const me = useMe().data;
+  const canManageTerminal =
+    (me?.permissions.includes('server:manage') ?? false) && (!isRemote || hasScope('terminal:access'));
   const fb = useFeedback();
   const qc = useQueryClient();
   const sessions = useTerminalSessions();
@@ -122,7 +129,7 @@ export function ConnectionsSidebar({ activeId, onSelect }: { activeId: TerminalT
           onClose={() => setEnding(null)}
         />
       )}
-      {task && <HostTaskDialog title={t('Install tmux')} taskId={task.id} onDone={() => void qc.invalidateQueries({ queryKey: TERMINAL_SESSIONS })} onClose={() => setTask(null)} />}
+      {task && <HostTaskDialog title={t('Install tmux')} taskId={task.id} onDone={() => void qc.invalidateQueries({ queryKey: qk.scoped(activeServerId, TERMINAL_SESSIONS) })} onClose={() => setTask(null)} />}
     </div>
   );
 }

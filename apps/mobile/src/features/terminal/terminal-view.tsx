@@ -48,8 +48,9 @@ import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
 import { useServerOverview } from '@/features/server/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useCurrentServer } from '@/features/servers/server-context';
-import { serverApi } from '@/lib/api';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
 import {
   clearClipboardHistory,
   copyToClipboard,
@@ -61,7 +62,7 @@ import { isDemoServer } from '@/lib/demo-mode';
 import { bytes, dateTime } from '@/lib/format';
 import { t, tk } from '@/lib/i18n';
 import { qs } from '@/lib/query-keys';
-import { buildTicketedSocketUrl } from '@/lib/socket-ticket';
+import { buildPeerStreamSocketUrl, buildTicketedSocketUrl } from '@/lib/socket-ticket';
 import { listDirectoryViaShell } from '@/lib/terminal-exec';
 import { colors, radii, spacing } from '@/lib/theme';
 import {
@@ -393,7 +394,7 @@ function stripAnsi(raw: string): string {
 
 export function TerminalView() {
   const router = useRouter();
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeer, activePeerId } = useCurrentServer();
   const meQuery = useMe(serverId);
   const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
 
@@ -531,7 +532,15 @@ export function TerminalView() {
       const query = isTmux
         ? `/ai-agents/terminal?mode=tmux&session=${encodeURIComponent(sessionTarget.slice(5))}&cols=120&rows=34`
         : '/ai-agents/terminal?mode=shell&cols=120&rows=34';
-      const url = await buildTicketedSocketUrl(serverId, query);
+      const url = activePeerId
+        ? await buildPeerStreamSocketUrl(
+            serverId,
+            activePeerId,
+            'terminal',
+            isTmux ? { mode: 'tmux', session: sessionTarget.slice(5) } : { mode: 'shell' },
+            { cols: '120', rows: '34' },
+          )
+        : await buildTicketedSocketUrl(serverId, query);
       const ws = new WebSocket(url);
       wsRef.current = ws;
       wsTimeoutRef.current = setTimeout(() => {
@@ -588,6 +597,16 @@ export function TerminalView() {
       setWsState('ready');
     }
   };
+
+  useEffect(() => {
+    try {
+      wsRef.current?.close();
+    } catch {
+      // ignore
+    }
+    wsRef.current = null;
+    setWsState('ready');
+  }, [activePeerId, serverId]);
 
   useEffect(() => {
     return () => {
@@ -841,21 +860,23 @@ export function TerminalView() {
       let entries: FileEntry[] = [];
       if (dirToList === '/') {
         try {
-          entries = await listDirectoryViaShell(serverId, '/');
+          entries = await listDirectoryViaShell(serverId, '/', activePeerId);
         } catch {
-          entries = await serverApi<FileEntry[]>(
+          entries = await peerAwareServerApi<FileEntry[]>(
             serverId,
+            activePeerId,
             `/server/files/list${qs({ path: dirToList })}`,
           );
         }
       } else {
         try {
-          entries = await serverApi<FileEntry[]>(
+          entries = await peerAwareServerApi<FileEntry[]>(
             serverId,
+            activePeerId,
             `/server/files/list${qs({ path: dirToList })}`,
           );
         } catch {
-          entries = await listDirectoryViaShell(serverId, dirToList);
+          entries = await listDirectoryViaShell(serverId, dirToList, activePeerId);
         }
       }
       const matches = entries.filter((e) => e.name.startsWith(prefix));
@@ -1159,8 +1180,8 @@ export function TerminalView() {
         title={t('Terminal')}
         subtitle={
           activeSession.startsWith('tmux:')
-            ? `${server.name} · tmux:${activeSession.slice(5)}`
-            : `${server.name} (${ipAddr})`
+            ? `${activePeer?.displayName ?? server.name} · tmux:${activeSession.slice(5)}`
+            : `${activePeer?.displayName ?? server.name} (${ipAddr})`
         }
         badge={
           <View style={styles.termHeaderBadge}>
@@ -1211,6 +1232,8 @@ export function TerminalView() {
           </View>
         }
       />
+
+      <RemotePeerBanner />
 
       {/* Terminal Output Viewport */}
       <ScrollView

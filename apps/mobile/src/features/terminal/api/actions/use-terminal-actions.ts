@@ -1,92 +1,85 @@
 import type { ExecResult } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
 import { isDestructiveShellCommand, runTicketedShellCommand } from '@/lib/terminal-exec';
+import { useMobileScopedMutation } from '@/lib/use-scoped-mutation';
 import type { TerminalSnippet } from '../queries';
 
 export function useCreateTerminalSession(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name?: string) =>
-      serverApi<{ name: string }>(serverId, '/server/terminal/sessions', {
+  return useMobileScopedMutation<string | undefined, { name: string }>(
+    serverId,
+    (ctx, name) =>
+      peerAwareServerApi<{ name: string }>(ctx.serverId, ctx.peerId, '/server/terminal/sessions', {
         method: 'POST',
         body: JSON.stringify(name ? { name } : {}),
+        targetResource: name || 'tmux',
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).terminal.sessions });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).terminal.sessions }),
+  );
 }
 
 export function useKillTerminalSession(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) =>
-      serverApi(serverId, '/server/terminal/sessions/kill', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, name) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/terminal/sessions/kill', {
         method: 'POST',
         body: JSON.stringify({ name }),
+        targetResource: name,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).terminal.sessions });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).terminal.sessions }),
+  );
 }
 
 export function useInstallTmux(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      serverApi(serverId, '/server/terminal/tmux/install', {
+  return useMobileScopedMutation<void, unknown>(
+    serverId,
+    (ctx) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/terminal/tmux/install', {
         method: 'POST',
         body: JSON.stringify({}),
+        targetResource: 'tmux',
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).terminal.sessions });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).terminal.sessions }),
+  );
 }
 
 export function useSaveTerminalSnippet(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; command: string }) =>
-      serverApi<TerminalSnippet>(serverId, '/server/terminal/snippets', {
+  return useMobileScopedMutation<{ name: string; command: string }, TerminalSnippet>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi<TerminalSnippet>(ctx.serverId, ctx.peerId, '/server/terminal/snippets', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.name,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).terminal.snippets });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).terminal.snippets }),
+  );
 }
 
 export function useDeleteTerminalSnippet(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      serverApi(serverId, '/server/terminal/snippets/delete', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, id) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/terminal/snippets/delete', {
         method: 'POST',
         body: JSON.stringify({ id }),
+        targetResource: id,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).terminal.snippets });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).terminal.snippets }),
+  );
 }
 
 export function useClearTerminalHistory(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      serverApi(serverId, '/server/terminal/history', {
+  return useMobileScopedMutation<void, unknown>(
+    serverId,
+    (ctx) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/terminal/history', {
         method: 'DELETE',
+        targetResource: 'terminal-history',
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).terminal.history });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).terminal.history }),
+  );
 }
 
 function wrapWithBash(command: string): string {
@@ -95,40 +88,44 @@ function wrapWithBash(command: string): string {
 }
 
 export function useExecCommand(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (body: { command: string; cwd: string }) => {
-      // Read-only and routine commands run directly on the authenticated bash PTY
-      // without prompting "Confirm it's you". Only destructive/sudo commands use step-up exec.
+  return useMobileScopedMutation<{ command: string; cwd: string }, ExecResult>(
+    serverId,
+    async (ctx, body) => {
       if (!isDestructiveShellCommand(body.command)) {
         try {
-          return await runTicketedShellCommand(serverId, body.command, body.cwd);
+          return await runTicketedShellCommand(
+            ctx.serverId,
+            body.command,
+            body.cwd,
+            20_000,
+            ctx.peerId,
+          );
         } catch {
           // Fall through to audited HTTP exec if the PTY WebSocket is unavailable
         }
       }
 
-      return withStepUp(serverId, async () => {
-        const bashCommand = wrapWithBash(body.command);
-        try {
-          return await serverApi<ExecResult>(serverId, '/server/files/exec', {
-            method: 'POST',
-            body: JSON.stringify({ cwd: body.cwd, command: bashCommand }),
-          });
-        } catch {
-          const safeTarget = `'${(body.cwd || '/').replace(/'/g, "'\\''")}'`;
-          return serverApi<ExecResult>(serverId, '/server/files/exec', {
-            method: 'POST',
-            body: JSON.stringify({
-              cwd: '/home',
-              command: `cd ${safeTarget} && ${bashCommand}`,
-            }),
-          });
-        }
-      });
+      const bashCommand = wrapWithBash(body.command);
+      try {
+        return await peerAwareServerApi<ExecResult>(ctx.serverId, ctx.peerId, '/server/files/exec', {
+          method: 'POST',
+          body: JSON.stringify({ cwd: body.cwd, command: bashCommand }),
+          requiresStepUp: true,
+          targetResource: body.cwd,
+        });
+      } catch {
+        const safeTarget = `'${(body.cwd || '/').replace(/'/g, "'\\''")}'`;
+        return peerAwareServerApi<ExecResult>(ctx.serverId, ctx.peerId, '/server/files/exec', {
+          method: 'POST',
+          body: JSON.stringify({
+            cwd: '/home',
+            command: `cd ${safeTarget} && ${bashCommand}`,
+          }),
+          requiresStepUp: true,
+          targetResource: body.cwd,
+        });
+      }
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).terminal.history });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).terminal.history }),
+  );
 }

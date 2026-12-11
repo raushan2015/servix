@@ -1,10 +1,18 @@
 'use client';
 
 import type { HostTask } from '@servix/types';
-import { useMutation } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Install tmux from the server's package manager; returns the task to follow. */
 export function useInstallTmux() {
-  return useMutation({ mutationFn: () => api<HostTask>('/server/terminal/tmux/install', { method: 'POST', body: '{}' }) });
+  return useScopedMutation<void, HostTask>(
+    (serverId) =>
+      serverAwareApi<HostTask>(serverId, '/server/terminal/tmux/install', {
+        method: 'POST',
+        body: '{}',
+        targetResource: 'tmux',
+      }),
+    () => undefined,
+  );
 }

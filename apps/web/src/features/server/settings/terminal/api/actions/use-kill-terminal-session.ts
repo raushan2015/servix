@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { TERMINAL_SESSIONS } from '../queries';
 
-/** End a tmux session and everything running in it. */
+/** Close one tmux session on the server. */
 export function useKillTerminalSession() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) => api('/server/terminal/sessions/kill', { method: 'POST', body: JSON.stringify({ name }) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: TERMINAL_SESSIONS }),
-  });
+  return useScopedMutation<string, unknown>(
+    (serverId, name) =>
+      serverAwareApi(serverId, '/server/terminal/sessions/kill', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        targetResource: name,
+      }),
+    (qc, serverId) => qc.invalidateQueries({ queryKey: qk.scoped(serverId, TERMINAL_SESSIONS) }),
+  );
 }

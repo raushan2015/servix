@@ -2,7 +2,9 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { History, Play, Trash2 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
 import { t } from '@/lib/i18n';
 
 type Entry = { at: string; command: string; cwd: string };
@@ -10,16 +12,18 @@ type Entry = { at: string; command: string; cwd: string };
 /** Every command run through this page's shell, recorded on the host. */
 export function CommandHistoryTab({ onRun }: { onRun: (command: string) => void }) {
   const qc = useQueryClient();
+  const { activeId } = useActiveServer();
+  const key = qk.scoped(activeId, ['server', 'terminal', 'history']);
   const { data: history } = useQuery({
-    queryKey: ['server', 'terminal', 'history'],
-    queryFn: () => api<Entry[]>('/server/terminal/history'),
+    queryKey: key,
+    queryFn: () => serverAwareApi<Entry[]>(activeId, '/server/terminal/history'),
     refetchInterval: 15_000,
   });
 
   const clear = async () => {
     // The log lives on the host; clearing means clearing the agent's record.
-    await fetch('/api/v1/server/terminal/history', { method: 'DELETE' }).catch(() => undefined);
-    void qc.invalidateQueries({ queryKey: ['server', 'terminal', 'history'] });
+    await serverAwareApi(activeId, '/server/terminal/history', { method: 'DELETE' }).catch(() => undefined);
+    void qc.invalidateQueries({ queryKey: key });
   };
 
   return (
@@ -30,7 +34,7 @@ export function CommandHistoryTab({ onRun }: { onRun: (command: string) => void 
           <h3 className="text-sm font-medium text-white">{t('Command History')}</h3>
         </div>
         <button
-          onClick={() => void qc.invalidateQueries({ queryKey: ['server', 'terminal', 'history'] })}
+          onClick={() => void qc.invalidateQueries({ queryKey: key })}
           className="rounded border border-line bg-white/5 px-2 py-1 text-xs text-ink-2 hover:bg-white/10"
         >
           {t('Refresh')}

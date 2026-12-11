@@ -4,6 +4,7 @@ import type { HostSystem } from '@servix/types';
 import { Check, Copy, SquareTerminal } from 'lucide-react';
 import { useState } from 'react';
 import { Dialog } from '@/components/form/dialog';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { useMe } from '@/features/profile/api/queries';
 import { TerminalDialog as Shell } from '@/features/ai-agents/components/terminal-dialog';
 import { t } from '@/lib/i18n';
@@ -13,9 +14,12 @@ import { t } from '@/lib/i18n';
  * and ready-to-copy SSH commands.
  */
 export function TerminalDialog({ system, onClose }: { system: HostSystem; onClose: () => void }) {
+  const { activeServer, isRemote, hasScope } = useActiveServer();
   const [copied, setCopied] = useState<string | null>(null);
   const [shell, setShell] = useState(false);
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage =
+    (useMe().data?.permissions.includes('server:manage') ?? false) &&
+    (!isRemote || (activeServer.supportsRemoteAdmin && hasScope('terminal:access')));
   if (shell) return <Shell title={t('Server terminal')} subtitle={t('A root shell on {hostname}.', { hostname: system.hostname })} mode="shell" onClose={onClose} />;
   const hosts = [system.primaryIp, system.domain ? `${system.hostname}.${system.domain}` : null].filter((h): h is string => !!h);
   const commands = hosts.map((h) => `ssh root@${h}`);

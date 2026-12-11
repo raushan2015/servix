@@ -4,15 +4,18 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Terminal } from 'lucide-react';
 import type { EnvironmentSettings } from '@servix/types';
-import { api } from '@/lib/api';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
 import { t } from '@/lib/i18n';
 
 /** The host's real environment variables (owner-gated on the API). */
 export function EnvironmentTab() {
+  const { activeId } = useActiveServer();
   const [q, setQ] = useState('');
   const { data, error } = useQuery({
-    queryKey: ['server', 'system', 'environment'],
-    queryFn: () => api<EnvironmentSettings>('/server/system/environment'),
+    queryKey: qk.scoped(activeId, ['server', 'system', 'environment']),
+    queryFn: () => serverAwareApi<EnvironmentSettings>(activeId, '/server/system/environment'),
     retry: false,
   });
 

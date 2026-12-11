@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 
 export default function TerminalScreen() {
   return (
-    <RemoteScreenGate feature={t('Terminal')}>
+    <RemoteScreenGate feature={t('Terminal')} requiredScope="terminal:access">
       <TerminalView />
     </RemoteScreenGate>
   );

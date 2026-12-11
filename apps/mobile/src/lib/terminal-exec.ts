@@ -1,6 +1,6 @@
 import type { ExecResult, FileEntry } from '@servix/types';
 import { Platform } from 'react-native';
-import { buildTicketedSocketUrl } from './socket-ticket';
+import { buildPeerStreamSocketUrl, buildTicketedSocketUrl } from './socket-ticket';
 
 const ANSI_CSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g');
 const ANSI_OSC_RE = new RegExp(
@@ -240,9 +240,14 @@ export async function runTicketedShellCommand(
   command: string,
   cwd = '/root',
   timeoutMs = 20_000,
+  activePeerId: string | null = null,
 ): Promise<ExecResult> {
   const path = '/ai-agents/terminal?mode=shell&cols=160&rows=40';
-  const wsUrl = await buildTicketedSocketUrl(serverId, path);
+  const openUrl = () =>
+    activePeerId
+      ? buildPeerStreamSocketUrl(serverId, activePeerId, 'terminal', { mode: 'shell' }, { cols: '160', rows: '40' })
+      : buildTicketedSocketUrl(serverId, path);
+  const wsUrl = await openUrl();
 
   const isHttpsToInsecureWs =
     Platform.OS === 'web' &&
@@ -259,7 +264,7 @@ export async function runTicketedShellCommand(
   } catch (directErr) {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       // Request a fresh one-time ticket (tickets are single-use) and retry through the Node proxy
-      const freshWsUrl = await buildTicketedSocketUrl(serverId, path);
+      const freshWsUrl = await openUrl();
       return runViaWebProxy(freshWsUrl, command, cwd, timeoutMs);
     }
     throw directErr;
@@ -287,6 +292,7 @@ function guessKind(name: string, isDir: boolean): string {
 export async function listDirectoryViaShell(
   serverId: string,
   dirPath: string,
+  activePeerId: string | null = null,
 ): Promise<FileEntry[]> {
   const normalized = dirPath.replace(/\/+$/, '') || '/';
   const quoted = shellQuote(normalized);
@@ -299,7 +305,7 @@ export async function listDirectoryViaShell(
     `printf '%s\\t%s\\t%s\\t%s\\n' "$t" "$sz" "$mt" "$f"; ` +
     `done`;
 
-  const res = await runTicketedShellCommand(serverId, cmd, normalized, 12_000);
+  const res = await runTicketedShellCommand(serverId, cmd, normalized, 12_000, activePeerId);
   if (res.exitCode !== 0 && !res.output.trim()) {
     throw new Error(`Could not list ${normalized}`);
   }

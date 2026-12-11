@@ -6,7 +6,15 @@ import { t } from '@/lib/i18n';
 import { useActiveServer } from '../active-server-context';
 import { RemoteUnsupportedState } from './remote-banner';
 
-const ALLOWED_REMOTE_EXACT = new Set(['/server', '/server/docker', '/server/vms', '/server/settings/services', '/systems', '/profile']);
+const ALLOWED_REMOTE_EXACT = new Set([
+  '/server',
+  '/server/docker',
+  '/server/vms',
+  '/server/settings/services',
+  '/server/settings/terminal',
+  '/systems',
+  '/profile',
+]);
 
 function isRemoteSupportedPath(pathname: string): boolean {
   if (ALLOWED_REMOTE_EXACT.has(pathname)) return true;

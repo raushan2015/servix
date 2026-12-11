@@ -18,6 +18,7 @@ import {
   acceptConnectionRequestSchema,
   createConnectionRequestSchema,
   createPermissionRequestSchema,
+  createRemoteStreamTicketSchema,
   decidePermissionRequestSchema,
   dispatchRemoteOperationSchema,
   probePeerSchema,
@@ -27,6 +28,7 @@ import {
   type AcceptConnectionRequestInput,
   type CreateConnectionRequestInput,
   type CreatePermissionRequestInput,
+  type CreateRemoteStreamTicketInput,
   type DecidePermissionRequestInput,
   type DispatchRemoteOperationInput,
   type ProbePeerInput,
@@ -44,6 +46,7 @@ import { CancelRequestCommand } from './commands/cancel-request.command.js';
 import { CreateConnectionRequestCommand } from './commands/create-connection-request.command.js';
 import { CreatePairingCodeCommand } from './commands/create-pairing-code.command.js';
 import { CreatePermissionRequestCommand } from './commands/create-permission-request.command.js';
+import { CreateStreamTicketCommand } from './commands/create-stream-ticket.command.js';
 import { DecidePermissionRequestCommand } from './commands/decide-permission-request.command.js';
 import { DiscoverServersCommand } from './commands/discover-servers.command.js';
 import { DispatchRemoteOperationCommand } from './commands/dispatch-remote-operation.command.js';
@@ -116,6 +119,7 @@ export class ConnectController {
     private readonly dispatchOpCmd: DispatchRemoteOperationCommand,
     private readonly opStatusQ: QueryRemoteOperationStatusQuery,
     private readonly listOpsQ: ListOperationsQuery,
+    private readonly streamTicketCmd: CreateStreamTicketCommand,
   ) {}
 
   @ApiOperation({ summary: 'Get this Servix installation identity and Servix Connect settings' })
@@ -348,5 +352,16 @@ export class ConnectController {
   @RequirePermission('connect:read')
   listOperations(@Query(zod(eventsQuery)) q: { limit: number }) {
     return this.listOpsQ.run(q.limit);
+  }
+
+  @ApiOperation({ summary: 'Issue a one-time encrypted stream ticket for terminal, container shell, or VM console' })
+  @Post('peers/:id/stream-ticket')
+  @HttpCode(200)
+  @RequirePermission('server:manage')
+  issueStreamTicket(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(createRemoteStreamTicketSchema)) body: CreateRemoteStreamTicketInput,
+  ) {
+    return this.streamTicketCmd.execute(id, body);
   }
 }

@@ -15,6 +15,7 @@ import {
   peerPermissionsSyncFrameSchema,
   peerPollRequestSchema,
   peerRotateCredentialsSchema,
+  peerStreamIssueFrameSchema,
   type PeerCancelRequestInput,
   type PeerChallengeInput,
   type PeerHandshakeAcceptInput,
@@ -42,6 +43,7 @@ import { HandlePeerPermissionsSyncCommand } from './commands/handle-peer-permiss
 import { HandlePeerPollCommand } from './commands/handle-peer-poll.command.js';
 import { HandlePeerRevokeCommand } from './commands/handle-peer-revoke.command.js';
 import { HandlePeerRotateCommand } from './commands/handle-peer-rotate.command.js';
+import { HandlePeerStreamIssueCommand } from './commands/handle-peer-stream-issue.command.js';
 import { GetPeerInfoQuery } from './queries/get-peer-info.query.js';
 import { openPeerMessage, sealPeerMessage } from './shared/connect-crypto.js';
 import { ConnectIdentityService } from './shared/connect-identity.service.js';
@@ -107,6 +109,7 @@ export class ConnectPeerController {
     private readonly permsSyncCmd: HandlePeerPermissionsSyncCommand,
     private readonly operationCmd: HandlePeerOperationCommand,
     private readonly opStatusCmd: HandlePeerOperationStatusCommand,
+    private readonly streamIssueCmd: HandlePeerStreamIssueCommand,
     private readonly identityService: ConnectIdentityService,
   ) {}
 
@@ -299,6 +302,19 @@ export class ConnectPeerController {
   ): Promise<{ sealed: string }> {
     const input = unwrapPeerFrame(req, body, z.object({ operationUuid: z.string().uuid() }));
     const result = await this.opStatusCmd.execute(req.connectPeer!, input.operationUuid);
+    return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Issue a one-time stream session token for an authenticated peer' })
+  @UseGuards(PeerAuthGuard)
+  @Post('stream/issue')
+  @HttpCode(200)
+  async peerStreamIssue(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const input = unwrapPeerFrame(req, body, peerStreamIssueFrameSchema);
+    const result = await this.streamIssueCmd.execute(req.connectPeer!, input);
     return wrapPeerFrame(req, result);
   }
 }

@@ -486,6 +486,13 @@
     "$ref": "#/components/schemas/ConnectPeerView"
    }
   },
+  "ConnectController_issueStreamTicket": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ConnectRemoteStreamTicketView"
+   }
+  },
   "ConnectController_listEvents": {
    "body": true,
    "contentType": "application/json",
@@ -769,6 +776,21 @@
    }
   },
   "ConnectPeerController_peerOperationStatus": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ConnectPeerController_peerStreamIssue": {
    "body": true,
    "contentType": "application/json",
    "schema": {
@@ -13881,6 +13903,38 @@
     "existingTrustStatus",
     "existingRequestId",
     "existingRequestStatus"
+   ]
+  },
+  "ConnectRemoteStreamTicketView": {
+   "type": "object",
+   "properties": {
+    "ticket": {
+     "type": "string"
+    },
+    "sessionId": {
+     "type": "string"
+    },
+    "peerId": {
+     "type": "string"
+    },
+    "streamType": {
+     "type": "string",
+     "enum": [
+      "terminal",
+      "container_shell",
+      "vm_console"
+     ]
+    },
+    "expiresAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ticket",
+    "sessionId",
+    "peerId",
+    "streamType",
+    "expiresAt"
    ]
   },
   "ConnectRequestDirection": {

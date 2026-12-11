@@ -2,6 +2,8 @@
 
 import { useState, useRef } from 'react';
 import { SquareTerminal } from 'lucide-react';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { SettingsHeader } from '../components/settings-header';
 import { ConnectionsSidebar, type TerminalTarget } from './components/connections-sidebar';
 import { QuickCommands } from './components/quick-commands';
@@ -17,6 +19,29 @@ const TABS = [tk('Sessions'), tk('Snippets'), tk('Scheduled Commands'), tk('Comm
 type Tab = (typeof TABS)[number];
 
 export function TerminalView() {
+  const { activeId, activeServer, isRemote, hasScope } = useActiveServer();
+  return (
+    <TerminalViewContent
+      key={activeId}
+      activeId={activeId}
+      activeServerName={activeServer.name}
+      isRemote={isRemote}
+      canAccess={!isRemote || (activeServer.supportsRemoteAdmin && hasScope('terminal:access'))}
+    />
+  );
+}
+
+function TerminalViewContent({
+  activeId,
+  activeServerName,
+  isRemote,
+  canAccess,
+}: {
+  activeId: string;
+  activeServerName: string;
+  isRemote: boolean;
+  canAccess: boolean;
+}) {
   const [activeTab, setActiveTab] = useState<Tab>('Sessions');
   const terminalPanelRef = useRef<TerminalHandle | null>(null);
   const [connection, setConnection] = useState<TerminalTarget>('local');
@@ -30,17 +55,29 @@ export function TerminalView() {
 
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <SettingsHeader
         icon={SquareTerminal}
         crumb={t('Terminal')}
         title={t('Terminal')}
-        subtitle={t('Access and manage your server directly from the browser. Run commands, manage services, and troubleshoot issues.')}
+        subtitle={
+          isRemote
+            ? t('Interactive root terminal bound to {server}. Switch the top selector only when you want to close this session.', {
+                server: activeServerName,
+              })
+            : t('Access and manage your server directly from the browser. Run commands, manage services, and troubleshoot issues.')
+        }
         updatedAt={Date.now()}
         refreshing={false}
         onRefresh={() => {}}
       />
 
-      <div className="mt-[0.9rem] flex min-h-0 flex-1 flex-col gap-[0.7rem]">
+      {!canAccess ? (
+        <div className="mt-[1rem] rounded-lg border border-line bg-panel/40 p-6 text-sm text-ink-2">
+          {t('Terminal access (terminal:access) is not enabled for this connected server. Request permission from Servix Connect to open a remote shell.')}
+        </div>
+      ) : (
+        <div className="mt-[0.9rem] flex min-h-0 flex-1 flex-col gap-[0.7rem]">
         {/* Tabs */}
         <div role="tablist" className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-line pb-2">
           {TABS.map((tab) => (
@@ -63,7 +100,7 @@ export function TerminalView() {
         {activeTab === 'Sessions' && (
           <div className="flex min-h-0 flex-1 gap-4 items-stretch max-lg:flex-col">
             <ConnectionsSidebar activeId={connection} onSelect={setConnection} />
-            <TerminalPanel ref={terminalPanelRef} tmux={connection.startsWith('tmux:') ? connection.slice(5) : null} />
+            <TerminalPanel key={`${activeId}:${connection}`} ref={terminalPanelRef} tmux={connection.startsWith('tmux:') ? connection.slice(5) : null} />
             <QuickCommands onRunCommand={runInTerminal} />
           </div>
         )}
@@ -72,7 +109,8 @@ export function TerminalView() {
         {activeTab === 'Command History' && <CommandHistoryTab onRun={runInTerminal} />}
         {activeTab === 'File Manager' && <FileManagerTab onRun={runInTerminal} />}
         {activeTab === 'Environment' && <EnvironmentTab />}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

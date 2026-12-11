@@ -1,9 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Play, Plus, Search, TextCursorInput, Trash2 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { useFeedback } from '../../use-feedback';
 import { BUILTIN_SNIPPETS } from './builtin-snippets';
 import { t } from '@/lib/i18n';
@@ -18,8 +21,8 @@ const needsInput = (command: string) => /<[^>]+>/.test(command);
  * the host. Both run in the terminal.
  */
 export function SnippetsTab({ onRun }: { onRun: (command: string, edit?: boolean) => void }) {
+  const { activeId } = useActiveServer();
   const fb = useFeedback();
-  const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [command, setCommand] = useState('');
@@ -28,26 +31,25 @@ export function SnippetsTab({ onRun }: { onRun: (command: string, edit?: boolean
   const [copied, setCopied] = useState<string | null>(null);
 
   const { data: snippets } = useQuery({
-    queryKey: ['server', 'terminal', 'snippets'],
-    queryFn: () => api<Snippet[]>('/server/terminal/snippets'),
+    queryKey: qk.scoped(activeId, ['server', 'terminal', 'snippets']),
+    queryFn: () => serverAwareApi<Snippet[]>(activeId, '/server/terminal/snippets'),
   });
 
-  const add = useMutation({
-    mutationFn: (s: { name: string; command: string }) => api<Snippet>('/server/terminal/snippets', { method: 'POST', body: JSON.stringify(s) }),
-    onSuccess: () => {
+  const add = useScopedMutation<{ name: string; command: string }, Snippet>(
+    (serverId, s) => serverAwareApi<Snippet>(serverId, '/server/terminal/snippets', { method: 'POST', body: JSON.stringify(s) }),
+    async (qc, serverId) => {
       fb.setNotice(t('Snippet saved'));
       setAdding(false);
       setName('');
       setCommand('');
-      void qc.invalidateQueries({ queryKey: ['server', 'terminal', 'snippets'] });
+      await qc.invalidateQueries({ queryKey: qk.scoped(serverId, ['server', 'terminal', 'snippets']) });
     },
-    onError: (e: Error) => fb.setError(e.message || t('Could not save the snippet')),
-  });
+  );
 
-  const remove = useMutation({
-    mutationFn: (id: string) => api('/server/terminal/snippets/delete', { method: 'POST', body: JSON.stringify({ id }) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['server', 'terminal', 'snippets'] }),
-  });
+  const remove = useScopedMutation<string, unknown>(
+    (serverId, id) => serverAwareApi(serverId, '/server/terminal/snippets/delete', { method: 'POST', body: JSON.stringify({ id }) }),
+    (qc, serverId) => qc.invalidateQueries({ queryKey: qk.scoped(serverId, ['server', 'terminal', 'snippets']) }),
+  );
 
   const copy = (key: string, text: string) =>
     void navigator.clipboard?.writeText(text).then(() => {
@@ -136,7 +138,16 @@ export function SnippetsTab({ onRun }: { onRun: (command: string, edit?: boolean
             <textarea value={command} onChange={(e) => setCommand(e.target.value)} rows={3} placeholder={t('df -h')} className="rounded border border-line bg-panel-2 px-2 py-1 font-mono text-xs text-white" />
             <p className="text-[0.66rem] text-ink-3">{t('A part in <angle brackets> is filled in each time before it runs.')}</p>
             <div className="flex justify-end">
-              <button type="button" disabled={!name.trim() || !command.trim()} onClick={() => add.mutate({ name: name.trim(), command: command.trim() })} className="rounded bg-brand px-3 py-1 text-xs font-medium text-white disabled:opacity-50">
+              <button
+                type="button"
+                disabled={!name.trim() || !command.trim()}
+                onClick={() =>
+                  void add
+                    .mutateAsync({ name: name.trim(), command: command.trim() })
+                    .catch((e: Error) => fb.setError(e.message || t('Could not save the snippet')))
+                }
+                className="rounded bg-brand px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
+              >
                 {t('Save Snippet')}
               </button>
             </div>
