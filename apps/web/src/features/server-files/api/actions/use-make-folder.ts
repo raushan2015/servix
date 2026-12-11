@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateFiles } from '../invalidate';
 
 /** New Folder. */
 export function useMakeFolder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (path: string) => api<{ ok: true }>('/server/files/mkdir', { method: 'POST', body: JSON.stringify({ path }) }),
-    onSuccess: () => invalidateFiles(qc),
-  });
+  return useScopedMutation<string, { ok: true }>(
+    (serverId, path) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/files/mkdir', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+        targetResource: path,
+        remoteActionLabel: `Create folder ${path}`,
+      }),
+    (qc, serverId) => invalidateFiles(qc, serverId),
+  );
 }

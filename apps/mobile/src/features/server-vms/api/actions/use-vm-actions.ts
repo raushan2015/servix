@@ -1,8 +1,7 @@
 import type { VmOsFamily, VmTask } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
+import { useMobileScopedMutation } from '@/lib/use-scoped-mutation';
 
 export type VmActionType =
   | 'start'
@@ -14,33 +13,32 @@ export type VmActionType =
   | 'autostart-off';
 
 export function useVmAction(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; action: VmActionType }) =>
-      serverApi(serverId, '/server/vms/action', {
+  return useMobileScopedMutation<{ name: string; action: VmActionType }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/action', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.name,
+        remoteActionLabel: `${body.action} VM ${body.name}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useForceOffVm(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/vms/force-off', {
-          method: 'POST',
-          body: JSON.stringify({ name }),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, name) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/force-off', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+        requiresStepUp: true,
+        targetResource: name,
+        remoteActionLabel: `Force power off VM ${name}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export interface CreateVmPayload {
@@ -58,142 +56,137 @@ export interface CreateVmPayload {
 }
 
 export function useCreateVm(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateVmPayload) =>
-      withStepUp(serverId, () =>
-        serverApi<VmTask>(serverId, '/server/vms', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+  return useMobileScopedMutation<CreateVmPayload, VmTask>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi<VmTask>(ctx.serverId, ctx.peerId, '/server/vms', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.name,
+        remoteActionLabel: `Create VM ${body.name}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useDeleteVm(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; removeStorage?: boolean }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/vms/delete', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: body.name,
-            removeStorage: body.removeStorage ?? true,
-          }),
+  return useMobileScopedMutation<{ name: string; removeStorage?: boolean }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/delete', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: body.name,
+          removeStorage: body.removeStorage ?? true,
         }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+        requiresStepUp: true,
+        targetResource: body.name,
+        remoteActionLabel: `Delete VM ${body.name}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useCloneVm(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; newName: string }) =>
-      serverApi<VmTask>(serverId, '/server/vms/clone', {
+  return useMobileScopedMutation<{ name: string; newName: string }, VmTask>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi<VmTask>(ctx.serverId, ctx.peerId, '/server/vms/clone', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.name,
+        remoteActionLabel: `Clone VM ${body.name} to ${body.newName}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useCreateVmSnapshot(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; snapshot: string; description?: string }) =>
-      serverApi(serverId, '/server/vms/snapshots', {
+  return useMobileScopedMutation<{ name: string; snapshot: string; description?: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/snapshots', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.name,
+        remoteActionLabel: `Create snapshot ${body.snapshot} for VM ${body.name}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useRevertVmSnapshot(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; snapshot: string }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/vms/snapshots/revert', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+  return useMobileScopedMutation<{ name: string; snapshot: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/snapshots/revert', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: `${body.name}@${body.snapshot}`,
+        remoteActionLabel: `Revert VM ${body.name} to snapshot ${body.snapshot}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useDeleteVmSnapshot(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; snapshot: string }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/vms/snapshots/delete', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+  return useMobileScopedMutation<{ name: string; snapshot: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/snapshots/delete', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: `${body.name}@${body.snapshot}`,
+        remoteActionLabel: `Delete snapshot ${body.snapshot} of VM ${body.name}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useAddVmDisk(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; sizeGb: number; pool?: string }) =>
-      serverApi(serverId, '/server/vms/disks', {
+  return useMobileScopedMutation<{ name: string; sizeGb: number; pool?: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/disks', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.name,
+        remoteActionLabel: `Add disk to VM ${body.name}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useResizeVmDisk(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; target: string; sizeGb: number }) =>
-      serverApi(serverId, '/server/vms/disks/resize', {
+  return useMobileScopedMutation<{ name: string; target: string; sizeGb: number }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/disks/resize', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: `${body.name}:${body.target}`,
+        remoteActionLabel: `Resize disk ${body.target} on VM ${body.name}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }
 
 export function useAddVmNic(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: {
-      name: string;
-      kind: 'network' | 'bridge';
-      source: string;
-    }) =>
-      serverApi(serverId, '/server/vms/nics', {
+  return useMobileScopedMutation<
+    { name: string; kind: 'network' | 'bridge'; source: string },
+    unknown
+  >(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/vms/nics', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.name,
+        remoteActionLabel: `Add network card to VM ${body.name}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).vms.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).vms.all }),
+  );
 }

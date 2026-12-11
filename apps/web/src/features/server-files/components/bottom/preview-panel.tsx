@@ -2,6 +2,7 @@
 
 import type { FileContent, FileStat } from '@servix/types';
 import { useState } from 'react';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { downloadUrl } from '../../api/queries';
 import { MarkdownView } from '../markdown-view';
 import { t } from '@/lib/i18n';
@@ -21,6 +22,8 @@ function JsonPreview({ text }: { text: string }) {
 
 /** File / Image / Markdown / JSON preview of the selected (or edited) file — follows unsaved edits. */
 export function PreviewPanel({ stat, content }: { stat: FileStat | null; content: FileContent | { content: string; binary: boolean } | null }) {
+  const { activeId, isRemote, activeServer, hasScope } = useActiveServer();
+  const canDownload = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:download'));
   const preferred: Tab = !stat ? 'file' : /Image/.test(stat.kind) ? 'image' : stat.kind === 'Markdown' ? 'markdown' : stat.kind === 'JSON' ? 'json' : 'file';
   const [chosen, setChosen] = useState<Tab | null>(null);
   const tab = chosen ?? preferred;
@@ -46,8 +49,12 @@ export function PreviewPanel({ stat, content }: { stat: FileStat | null; content
           <p className="text-[0.76rem] text-ink-2">{t('Select a file to preview it.')}</p>
         ) : tab === 'image' ? (
           /Image/.test(stat.kind) ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={downloadUrl(stat.path, true)} alt={stat.name} className="max-h-full max-w-full" />
+            canDownload ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={downloadUrl(stat.path, true, activeId)} alt={stat.name} className="max-h-full max-w-full" />
+            ) : (
+              <p className="text-[0.76rem] text-ink-2">{t('Download permission required to preview images.')}</p>
+            )
           ) : (
             <p className="text-[0.76rem] text-ink-2">{t('Not an image.')}</p>
           )

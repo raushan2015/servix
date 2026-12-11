@@ -59,7 +59,9 @@ export class PeerAuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<PeerRequest>();
-    const rawBody = req.method === 'GET' || req.method === 'HEAD' ? '' : JSON.stringify(req.body ?? {});
+    const isRawStream = req.header('x-servix-raw-stream') === '1';
+    const rawBody =
+      req.method === 'GET' || req.method === 'HEAD' || isRawStream ? '' : JSON.stringify(req.body ?? {});
     const path = req.originalUrl.split('?')[0] ?? req.path;
     req.connectPeer = await this.verifyIncomingHeaders({
       method: req.method,

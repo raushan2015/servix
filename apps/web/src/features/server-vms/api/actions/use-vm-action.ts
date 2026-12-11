@@ -2,16 +2,20 @@
 
 import type { z } from 'zod';
 import type { vmActionSchema } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateVms } from '../invalidate';
 
 /** Start / shut down / reboot / pause / resume / autostart. */
 export function useVmAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof vmActionSchema>) =>
-      api<{ ok: true }>('/server/vms/action', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateVms(qc),
-  });
+  return useScopedMutation<z.input<typeof vmActionSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/vms/action', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `${input.action} VM ${input.name}`,
+      }),
+    (qc, serverId) => invalidateVms(qc, serverId),
+  );
 }

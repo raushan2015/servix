@@ -8,7 +8,9 @@ import { t } from '@/lib/i18n';
 
 /** A VM's console filling a browser tab of its own. */
 export function VmConsoleWindow() {
-  const name = useSearchParams().get('name') ?? '';
+  const params = useSearchParams();
+  const name = params.get('name') ?? '';
+  const serverId = params.get('serverId') || 'local';
   const consoleRef = useRef<VmLiveConsoleHandle>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -20,11 +22,11 @@ export function VmConsoleWindow() {
       <div className="flex items-center gap-[0.8rem] border-b border-line bg-[#020b18] px-[0.6rem] py-[0.35rem]">
         <h1 className="text-[0.85rem] font-medium text-white">{name}</h1>
         <div className="min-w-0 flex-1">
-          <VmConsoleToolbar name={name} consoleRef={consoleRef} frameRef={frameRef} popOut={false} />
+          <VmConsoleToolbar name={name} serverId={serverId} consoleRef={consoleRef} frameRef={frameRef} popOut={false} />
         </div>
       </div>
       <div ref={frameRef} className="flex min-h-0 flex-1 flex-col bg-black">
-        <VmLiveConsole ref={consoleRef} name={name} className="min-h-0 flex-1 rounded-none border-0" />
+        <VmLiveConsole ref={consoleRef} name={name} serverId={serverId} className="min-h-0 flex-1 rounded-none border-0" />
       </div>
     </div>
   );

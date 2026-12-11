@@ -620,6 +620,13 @@
     "$ref": "#/components/schemas/ConnectPeerView"
    }
   },
+  "ConnectController_uploadRemoteFile": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/FileEntry"
+   }
+  },
   "ConnectPeerController_cancel": {
    "body": true,
    "contentType": "application/json",
@@ -758,6 +765,13 @@
      "status",
      "expiresAt"
     ]
+   }
+  },
+  "ConnectPeerController_peerFileUpload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/FileEntry"
    }
   },
   "ConnectPeerController_peerOperation": {

@@ -2,19 +2,20 @@
 
 import type { z } from 'zod';
 import type { poolActionSchema } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateVms } from '../invalidate';
 
 /** Start / stop / refresh a storage pool. */
 export function useStoragePoolAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof poolActionSchema>) =>
-      api<{ ok: true }>('/server/vms/pools/action', {
+  return useScopedMutation<z.input<typeof poolActionSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/vms/pools/action', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `${input.action} storage pool ${input.name}`,
       }),
-    onSuccess: () => invalidateVms(qc),
-  });
+    (qc, serverId) => invalidateVms(qc, serverId),
+  );
 }

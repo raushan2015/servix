@@ -84601,6 +84601,419 @@
         "description": "Needs the permission `server:manage`. An API key needs full access."
       }
     },
+    "/api/v1/connect/peers/{id}/files/download": {
+      "get": {
+        "operationId": "ConnectController_downloadRemoteFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          },
+          {
+            "name": "path",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "inline",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "0",
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Streamed remote file content",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream a file download from a connected peer over encrypted peer transport",
+        "tags": [
+          "Servix Connect"
+        ],
+        "description": "Needs the permission `server:read`."
+      }
+    },
+    "/api/v1/connect/peers/{id}/files/upload": {
+      "put": {
+        "operationId": "ConnectController_uploadRemoteFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          },
+          {
+            "name": "dir",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "overwrite",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "0",
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream a file upload to a connected peer over encrypted peer transport",
+        "tags": [
+          "Servix Connect"
+        ],
+        "description": "Needs the permission `server:manage`. An API key needs full access."
+      }
+    },
+    "/api/v1/connect/peers/{id}/vms/{name}/screen": {
+      "get": {
+        "operationId": "ConnectController_streamRemoteVmScreen",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$",
+              "example": "ubuntu-24"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "VM PNG screenshot",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream a VM live screenshot PNG from a connected peer",
+        "tags": [
+          "Servix Connect"
+        ],
+        "description": "Needs the permission `server:manage`. An API key needs full access."
+      }
+    },
     "/api/v1/connect/peer/info": {
       "get": {
         "operationId": "ConnectPeerController_info",
@@ -86646,6 +87059,226 @@
           }
         },
         "summary": "Issue a one-time stream session token for an authenticated peer",
+        "tags": [
+          "Servix Connect"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/files/download": {
+      "post": {
+        "operationId": "ConnectPeerController_peerFileDownload",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 65536
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "AEAD chunked file stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream an encrypted file download to an authenticated peer",
+        "tags": [
+          "Servix Connect"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/files/upload": {
+      "put": {
+        "operationId": "ConnectPeerController_peerFileUpload",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileEntry"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Receive an encrypted streaming file upload from an authenticated peer",
+        "tags": [
+          "Servix Connect"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/vms/screen": {
+      "post": {
+        "operationId": "ConnectPeerController_peerVmScreen",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 65536
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "AEAD chunked PNG stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream an encrypted VM screenshot to an authenticated peer",
         "tags": [
           "Servix Connect"
         ],

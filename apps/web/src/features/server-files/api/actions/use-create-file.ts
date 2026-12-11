@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateFiles } from '../invalidate';
 
 /** New File (empty). */
 export function useCreateFile() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (path: string) => api<{ ok: true }>('/server/files/create', { method: 'POST', body: JSON.stringify({ path }) }),
-    onSuccess: () => invalidateFiles(qc),
-  });
+  return useScopedMutation<string, { ok: true }>(
+    (serverId, path) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/files/create', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+        targetResource: path,
+        remoteActionLabel: `Create file ${path}`,
+      }),
+    (qc, serverId) => invalidateFiles(qc, serverId),
+  );
 }

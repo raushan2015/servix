@@ -1,4 +1,6 @@
+import { PassThrough } from 'node:stream';
 import { deriveStreamSessionKey, openStreamFrame, sealStreamFrame } from '../../src/modules/connect/streaming/stream-cipher.js';
+import { createDecryptTransform, createEncryptTransform } from '../../src/modules/connect/streaming/stream-pipe.js';
 import { describe, expect, it } from 'vitest';
 
 describe('Servix Connect Phase 2 Encrypted Stream Cipher', () => {
@@ -35,5 +37,32 @@ describe('Servix Connect Phase 2 Encrypted Stream Cipher', () => {
     const tampered = Buffer.from(pkt0);
     tampered[tampered.length - 1] ^= 0xff;
     expect(() => openStreamFrame(key, 1, 0, tampered)).toThrow();
+  });
+
+  it('streams multi-chunk transfers cleanly through encrypt and decrypt transforms', async () => {
+    const key = deriveStreamSessionKey('peer-secret-stream', 'stream-id', 'nonce-1');
+    const enc = createEncryptTransform(key, 2);
+    const dec = createDecryptTransform(key, 2);
+    const src = new PassThrough();
+    const out: Buffer[] = [];
+
+    src.pipe(enc).pipe(dec);
+    dec.on('data', (c: Buffer) => out.push(c));
+
+    // > 140 KB across irregular writes to test 64KB chunking & TCP boundary splitting
+    const payload = Buffer.alloc(140 * 1024);
+    for (let i = 0; i < payload.length; i++) payload[i] = i & 0xff;
+
+    src.write(payload.subarray(0, 7777));
+    src.write(payload.subarray(7777, 90123));
+    src.end(payload.subarray(90123));
+
+    await new Promise<void>((resolve, reject) => {
+      dec.on('end', resolve);
+      dec.on('error', reject);
+      enc.on('error', reject);
+    });
+
+    expect(Buffer.concat(out).equals(payload)).toBe(true);
   });
 });

@@ -2,6 +2,7 @@
 
 import type RFB from '@novnc/novnc';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { openRemoteStreamUrl } from '@/lib/remote-stream';
 import { wsOrigin } from '@/lib/ws-origin';
 import { t } from '@/lib/i18n';
 
@@ -15,9 +16,20 @@ type State = { kind: 'connecting' } | { kind: 'open' } | { kind: 'closed'; reaso
 
 /**
  * The VM's screen with keyboard and mouse, in the page (noVNC over the API's
- * console WebSocket). The picture is scaled to the box; click it to type.
+ * console WebSocket, or encrypted Servix Connect stream when remote). The picture
+ * is scaled to the box; click it to type.
  */
-export function VmLiveConsole({ name, className, ref }: { name: string; className?: string; ref?: Ref<VmLiveConsoleHandle> }) {
+export function VmLiveConsole({
+  name,
+  serverId = 'local',
+  className,
+  ref,
+}: {
+  name: string;
+  serverId?: string;
+  className?: string;
+  ref?: Ref<VmLiveConsoleHandle>;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const rfb = useRef<RFB | null>(null);
   const [state, setState] = useState<State>({ kind: 'connecting' });
@@ -33,26 +45,40 @@ export function VmLiveConsole({ name, className, ref }: { name: string; classNam
   useEffect(() => {
     let disposed = false;
     void (async () => {
-      const { default: Rfb } = await import('@novnc/novnc');
-      if (disposed || !host.current) return;
-      // Opened here rather than by noVNC so the server's reason for closing ("Start it first") can be shown.
-      const ws = new WebSocket(`${wsOrigin()}/api/v1/server/vms/console?${new URLSearchParams({ name })}`);
-      ws.binaryType = 'arraybuffer';
-      let reason = '';
-      ws.addEventListener('close', (e) => {
-        reason = e.reason || (e.code === 1006 ? 'The console could not be reached. Sign in again as the server owner, or check that the VM is running.' : '');
-      });
-      const r = new Rfb(host.current, ws);
-      r.scaleViewport = true;
-      r.focusOnClick = true;
-      r.background = '#050b14';
-      r.addEventListener('connect', () => !disposed && (setState({ kind: 'open' }), r.focus()));
-      r.addEventListener('disconnect', () => !disposed && setState({ kind: 'closed', reason: reason || 'The console was disconnected.' }));
-      r.addEventListener('credentialsrequired', () => !disposed && setState({ kind: 'password' }));
-      r.addEventListener('securityfailure', () => {
-        reason = 'The VM display refused the password.';
-      });
-      rfb.current = r;
+      try {
+        const [{ default: Rfb }, url] = await Promise.all([
+          import('@novnc/novnc'),
+          serverId !== 'local'
+            ? openRemoteStreamUrl(serverId, 'vm_console', { name })
+            : Promise.resolve(`${wsOrigin()}/api/v1/server/vms/console?${new URLSearchParams({ name })}`),
+        ]);
+        if (disposed || !host.current) return;
+        // Opened here rather than by noVNC so the server's reason for closing ("Start it first") can be shown.
+        const ws = new WebSocket(url);
+        ws.binaryType = 'arraybuffer';
+        let reason = '';
+        ws.addEventListener('close', (e) => {
+          reason = e.reason || (e.code === 1006 ? 'The console could not be reached. Sign in again as the server owner, or check that the VM is running.' : '');
+        });
+        const r = new Rfb(host.current, ws);
+        r.scaleViewport = true;
+        r.focusOnClick = true;
+        r.background = '#050b14';
+        r.addEventListener('connect', () => !disposed && (setState({ kind: 'open' }), r.focus()));
+        r.addEventListener('disconnect', () => !disposed && setState({ kind: 'closed', reason: reason || 'The console was disconnected.' }));
+        r.addEventListener('credentialsrequired', () => !disposed && setState({ kind: 'password' }));
+        r.addEventListener('securityfailure', () => {
+          reason = 'The VM display refused the password.';
+        });
+        rfb.current = r;
+      } catch (e) {
+        if (!disposed) {
+          setState({
+            kind: 'closed',
+            reason: e instanceof Error ? e.message : t('Could not connect to the remote VM console.'),
+          });
+        }
+      }
     })();
     return () => {
       disposed = true;
@@ -63,7 +89,7 @@ export function VmLiveConsole({ name, className, ref }: { name: string; classNam
       }
       rfb.current = null;
     };
-  }, [name, attempt]);
+  }, [name, serverId, attempt]);
 
   return (
     <div className={`relative overflow-hidden rounded-[0.35rem] border border-line-strong bg-[#050b14] ${className ?? ''}`}>

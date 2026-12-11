@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   ContainerItem,
   DockerSummary,
+  FileEntry,
   HostActivityItem,
   HostHistory,
   HostOverview,
@@ -14,6 +15,7 @@ import type {
   VmItem,
   VmSummary,
 } from '@servix/types';
+import type { Request, Response } from 'express';
 import {
   acceptConnectionRequestSchema,
   createConnectionRequestSchema,
@@ -57,6 +59,7 @@ import { ResetIdentityCommand } from './commands/reset-identity.command.js';
 import { RevokePeerCommand } from './commands/revoke-peer.command.js';
 import { RotateIdentityCommand } from './commands/rotate-identity.command.js';
 import { RotatePeerCredentialsCommand } from './commands/rotate-peer-credentials.command.js';
+import { StreamRemoteFileUploadCommand } from './commands/stream-remote-file-upload.command.js';
 import { UpdateIdentityCommand } from './commands/update-identity.command.js';
 import { UpdatePeerCommand } from './commands/update-peer.command.js';
 import { GetIdentityQuery } from './queries/get-identity.query.js';
@@ -68,10 +71,22 @@ import { ListPermissionRequestsQuery } from './queries/list-permission-requests.
 import { ListRequestsQuery } from './queries/list-requests.query.js';
 import { QueryRemoteOperationStatusQuery } from './queries/query-remote-operation-status.query.js';
 import { RemoteCapabilityQuery } from './queries/remote-capability.query.js';
+import { StreamRemoteFileDownloadQuery } from './queries/stream-remote-file-download.query.js';
+import { StreamRemoteVmScreenQuery } from './queries/stream-remote-vm-screen.query.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
+const vmNameParam = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/).meta({ example: 'ubuntu-24' });
 const opIdParam = z.string().regex(/^[a-z0-9_.]{3,120}$/).meta({ example: 'get.server.docker.containers' });
 const eventsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+const remoteFileDownloadQuery = z.object({
+  path: z.string().min(1).max(4096),
+  inline: z.enum(['0', '1']).default('0'),
+});
+const remoteFileUploadQuery = z.object({
+  dir: z.string().min(1).max(4096),
+  name: z.string().min(1).max(255),
+  overwrite: z.enum(['0', '1']).default('0'),
+});
 
 export type RemoteCapabilityResponse =
   | HostOverview
@@ -120,6 +135,9 @@ export class ConnectController {
     private readonly opStatusQ: QueryRemoteOperationStatusQuery,
     private readonly listOpsQ: ListOperationsQuery,
     private readonly streamTicketCmd: CreateStreamTicketCommand,
+    private readonly streamFileDownloadQ: StreamRemoteFileDownloadQuery,
+    private readonly streamFileUploadCmd: StreamRemoteFileUploadCommand,
+    private readonly streamVmScreenQ: StreamRemoteVmScreenQuery,
   ) {}
 
   @ApiOperation({ summary: 'Get this Servix installation identity and Servix Connect settings' })
@@ -363,5 +381,40 @@ export class ConnectController {
     @Body(zod(createRemoteStreamTicketSchema)) body: CreateRemoteStreamTicketInput,
   ) {
     return this.streamTicketCmd.execute(id, body);
+  }
+
+  @ApiOperation({ summary: 'Stream a file download from a connected peer over encrypted peer transport' })
+  @ApiOkResponse({ description: 'Streamed remote file content', content: { '*/*': { schema: { type: 'string', format: 'binary' } } } })
+  @Get('peers/:id/files/download')
+  @RequirePermission('server:read')
+  downloadRemoteFile(
+    @Param('id', zod(uuidParam)) id: string,
+    @Query(zod(remoteFileDownloadQuery)) q: { path: string; inline: '0' | '1' },
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.streamFileDownloadQ.run(id, q.path, q.inline === '1', res);
+  }
+
+  @ApiOperation({ summary: 'Stream a file upload to a connected peer over encrypted peer transport' })
+  @Put('peers/:id/files/upload')
+  @RequirePermission('server:manage')
+  uploadRemoteFile(
+    @Param('id', zod(uuidParam)) id: string,
+    @Query(zod(remoteFileUploadQuery)) q: { dir: string; name: string; overwrite: '0' | '1' },
+    @Req() req: Request,
+  ): Promise<FileEntry> {
+    return this.streamFileUploadCmd.execute(id, q.dir, q.name, q.overwrite === '1', req);
+  }
+
+  @ApiOperation({ summary: 'Stream a VM live screenshot PNG from a connected peer' })
+  @ApiOkResponse({ description: 'VM PNG screenshot', content: { 'image/png': { schema: { type: 'string', format: 'binary' } } } })
+  @Get('peers/:id/vms/:name/screen')
+  @RequirePermission('server:manage')
+  streamRemoteVmScreen(
+    @Param('id', zod(uuidParam)) id: string,
+    @Param('name', zod(vmNameParam)) name: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.streamVmScreenQ.run(id, name, res);
   }
 }

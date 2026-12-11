@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 
 export default function FilesScreen() {
   return (
-    <RemoteScreenGate feature={t('Files')}>
+    <RemoteScreenGate feature={t('Files')} requiredScope="files:read" requiresRemoteAdmin>
       <FilesView />
     </RemoteScreenGate>
   );

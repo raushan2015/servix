@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateFiles } from '../invalidate';
 
 /** Move into another folder. */
 export function useMoveEntry() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { path: string; to: string }) => api<{ path: string }>('/server/files/move', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateFiles(qc),
-  });
+  return useScopedMutation<{ path: string; to: string }, { path: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ path: string }>(serverId, '/server/files/move', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: `${input.path} → ${input.to}`,
+        remoteActionLabel: `Move ${input.path} to ${input.to}`,
+      }),
+    (qc, serverId) => invalidateFiles(qc, serverId),
+  );
 }

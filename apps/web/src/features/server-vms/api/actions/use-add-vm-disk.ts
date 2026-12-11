@@ -1,20 +1,21 @@
 'use client';
 
 import type { addVmDiskSchema } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateVms } from '../invalidate';
 
 /** Create an empty disk and attach it to the VM. */
 export function useAddVmDisk() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof addVmDiskSchema>) =>
-      api<{ target: string; live: boolean }>('/server/vms/disks', {
+  return useScopedMutation<z.input<typeof addVmDiskSchema>, { target: string; live: boolean }>(
+    (serverId, input) =>
+      serverAwareApi<{ target: string; live: boolean }>(serverId, '/server/vms/disks', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `Add disk to VM ${input.name}`,
       }),
-    onSuccess: () => invalidateVms(qc),
-  });
+    (qc, serverId) => invalidateVms(qc, serverId),
+  );
 }

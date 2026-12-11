@@ -3,6 +3,7 @@
 import type { FileStat } from '@servix/types';
 import { Copy, Download, ExternalLink, FolderInput, PenLine, Share2, SquarePen, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { useFileText, useVersions, downloadUrl } from '../../api/queries';
 import { bytes, iconFor, modified } from '../../files-format';
 import { MarkdownView } from '../markdown-view';
@@ -13,6 +14,10 @@ export type DetailAction = 'open' | 'download' | 'edit' | 'rename' | 'move' | 'c
 
 /** Right panel: file identity, metadata, actions, and Preview / Details / Versions. */
 export function FileDetails({ stat, onAction, onClose }: { stat: FileStat; onAction: (a: DetailAction) => void; onClose: () => void }) {
+  const { activeId, isRemote, activeServer, hasScope } = useActiveServer();
+  const canDownload = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:download'));
+  const canWrite = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:write'));
+  const canDelete = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:delete'));
   const [tab, setTab] = useState<'preview' | 'details' | 'versions'>('preview');
   const isFile = stat.type === 'file';
   const text = useFileText(isFile && stat.size < 2 * 1024 * 1024 && !/Image|Archive|PDF/.test(stat.kind) ? stat.path : null);
@@ -58,19 +63,19 @@ export function FileDetails({ stat, onAction, onClose }: { stat: FileStat; onAct
         <button type="button" className={btn} disabled={!isFile || !stat.writable} onClick={() => onAction('edit')}>
           <SquarePen className="h-[0.8rem] w-[0.8rem]" /> {t('Edit')}
         </button>
-        <button type="button" className={btn} disabled={!stat.writable} onClick={() => onAction('rename')}>
+        <button type="button" className={btn} disabled={!stat.writable || !canWrite} onClick={() => onAction('rename')}>
           <PenLine className="h-[0.8rem] w-[0.8rem]" /> {t('Rename')}
         </button>
-        <button type="button" className={btn} disabled={!stat.writable} onClick={() => onAction('move')}>
+        <button type="button" className={btn} disabled={!stat.writable || !canWrite} onClick={() => onAction('move')}>
           <FolderInput className="h-[0.8rem] w-[0.8rem]" /> {t('Move')}
         </button>
-        <button type="button" className={btn} onClick={() => onAction('copy')}>
+        <button type="button" className={btn} disabled={!canWrite} onClick={() => onAction('copy')}>
           <Copy className="h-[0.8rem] w-[0.8rem]" /> {t('Copy')}
         </button>
-        <button type="button" disabled={!stat.writable} onClick={() => onAction('delete')} className="flex h-[2rem] items-center justify-center gap-[0.35rem] rounded-[0.35rem] border border-red/50 bg-red/15 text-[0.72rem] text-red hover:bg-red/25 disabled:opacity-40">
+        <button type="button" disabled={!stat.writable || !canDelete} onClick={() => onAction('delete')} className="flex h-[2rem] items-center justify-center gap-[0.35rem] rounded-[0.35rem] border border-red/50 bg-red/15 text-[0.72rem] text-red hover:bg-red/25 disabled:opacity-40">
           <Trash2 className="h-[0.8rem] w-[0.8rem]" /> {t('Delete')}
         </button>
-        <button type="button" className={`${btn} lg:col-span-2`} disabled={!isFile} onClick={() => onAction('share')}>
+        <button type="button" className={`${btn} lg:col-span-2`} disabled={!isFile || !canWrite} onClick={() => onAction('share')}>
           <Share2 className="h-[0.8rem] w-[0.8rem]" /> {t('Share')}
         </button>
       </div>
@@ -92,8 +97,12 @@ export function FileDetails({ stat, onAction, onClose }: { stat: FileStat; onAct
           (!isFile ? (
             <p className="text-[0.76rem] text-ink-2">{t('Folder — double-click to open it.')}</p>
           ) : /Image/.test(stat.kind) ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={downloadUrl(stat.path, true)} alt={stat.name} className="max-w-full rounded-[0.3rem]" />
+            canDownload ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={downloadUrl(stat.path, true, activeId)} alt={stat.name} className="max-w-full rounded-[0.3rem]" />
+            ) : (
+              <p className="text-[0.76rem] text-ink-2">{t('Download permission required to preview.')}</p>
+            )
           ) : text.data ? (
             text.data.binary ? (
               <p className="text-[0.76rem] text-ink-2">{t('Binary file ({v1}).', { v1: bytes(stat.size) })}</p>

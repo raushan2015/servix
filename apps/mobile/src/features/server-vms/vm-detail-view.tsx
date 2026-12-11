@@ -29,6 +29,7 @@ import { Sheet } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { TextField } from '@/components/text-field';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { bytes, dateTime } from '@/lib/format';
 import { t, tk } from '@/lib/i18n';
@@ -73,12 +74,16 @@ export function VmDetailView({
   vmName,
   onDeleted,
 }: VmDetailViewProps) {
-  const { serverId: ctxServerId } = useCurrentServer();
+  const { serverId: ctxServerId, isRemotePeer, activePeer, hasScope } = useCurrentServer();
   const serverId = propServerId ?? ctxServerId;
 
   const meQuery = useMe(serverId);
-  const canOperate = !meQuery.data || hasPermission(meQuery.data, 'server:operate');
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canOperate = isRemotePeer
+    ? Boolean(activePeer?.supportsRemoteAdmin) && hasScope('vms:manage')
+    : !meQuery.data || hasPermission(meQuery.data, 'server:operate');
+  const canManage = isRemotePeer
+    ? Boolean(activePeer?.supportsRemoteAdmin) && hasScope('vms:manage')
+    : !meQuery.data || hasPermission(meQuery.data, 'server:manage');
 
   const vmQuery = useVmDetail(serverId, vmName);
   const snapshotsQuery = useVmSnapshots(serverId, vmName);
@@ -192,6 +197,7 @@ export function VmDetailView({
           />
         }
       >
+        <RemotePeerBanner />
         {/* Hero Card */}
         <Card style={styles.card}>
           <View style={styles.heroTop}>

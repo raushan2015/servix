@@ -2,19 +2,20 @@
 
 import type { z } from 'zod';
 import type { vmNetworkActionSchema } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateVms } from '../invalidate';
 
 /** Start / stop / autostart a network. */
 export function useVmNetworkAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof vmNetworkActionSchema>) =>
-      api<{ ok: true }>('/server/vms/networks/action', {
+  return useScopedMutation<z.input<typeof vmNetworkActionSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/vms/networks/action', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: input.name,
+        remoteActionLabel: `${input.action} VM network ${input.name}`,
       }),
-    onSuccess: () => invalidateVms(qc),
-  });
+    (qc, serverId) => invalidateVms(qc, serverId),
+  );
 }

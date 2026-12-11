@@ -2,19 +2,21 @@
 
 import type { z } from 'zod';
 import type { storagePoolSchema } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateVms } from '../invalidate';
 
 /** Add a folder-backed storage pool. */
 export function useCreateStoragePool() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: z.input<typeof storagePoolSchema>) =>
-      withStepUp(() =>
-        api<{ ok: true }>('/server/vms/pools', { method: 'POST', body: JSON.stringify(input) }),
-      ),
-    onSuccess: () => invalidateVms(qc),
-  });
+  return useScopedMutation<z.input<typeof storagePoolSchema>, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/vms/pools', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.name,
+        remoteActionLabel: `Create storage pool ${input.name}`,
+      }),
+    (qc, serverId) => invalidateVms(qc, serverId),
+  );
 }

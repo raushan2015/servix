@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateFiles } from '../invalidate';
 
 /** Restore an earlier version. */
 export function useRestoreVersion() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { path: string; version: string }) => withStepUp(() => api<{ ok: true }>('/server/files/restore', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateFiles(qc),
-  });
+  return useScopedMutation<{ path: string; version: string }, { ok: true }>(
+    (serverId, input) =>
+      serverAwareApi<{ ok: true }>(serverId, '/server/files/restore', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.path,
+        remoteActionLabel: `Restore previous version of ${input.path}`,
+      }),
+    (qc, serverId) => invalidateFiles(qc, serverId),
+  );
 }

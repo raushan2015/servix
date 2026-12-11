@@ -922,5 +922,118 @@ describe('Servix Connect e2e', () => {
       req.end();
     });
     expect([401, 403]).toContain(unauthOriginWs);
+
+    // 12. Phase 2 Milestone 6: Remote VMs, VM Consoles, Encrypted File Transfers & Sensitive File Protection
+    // VM console ticket and VM screen require vms:console
+    const noVmConsoleTicket = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'vm_console',
+      params: { name: 'ubuntu-24' },
+    });
+    expect(noVmConsoleTicket.status).toBe(403);
+    expect(noVmConsoleTicket.body.code).toBe('PEER_SCOPE_DENIED');
+
+    const noVmScreen = await hostA.client.get(`/connect/peers/${peer2OnA.id}/vms/ubuntu-24/screen`);
+    expect(noVmScreen.status).toBe(403);
+    expect(noVmScreen.body.code).toBe('PEER_SCOPE_DENIED');
+
+    // File download & upload require files:download / files:upload
+    const noFileDl = await hostA.client.get(
+      `/connect/peers/${peer2OnA.id}/files/download?path=${encodeURIComponent('/srv/app/config.yml')}`,
+    );
+    expect(noFileDl.status).toBe(403);
+    expect(noFileDl.body.code).toBe('PEER_SCOPE_DENIED');
+
+    const noFileUp = await hostA.client.req(
+      'PUT',
+      `/api/v1/connect/peers/${peer2OnA.id}/files/upload?dir=${encodeURIComponent('/srv/app')}&name=note.txt`,
+      { raw: true },
+      { 'content-type': 'application/octet-stream' },
+    );
+    expect(noFileUp.status).toBe(403);
+    expect(noFileUp.body.code).toBe('PEER_SCOPE_DENIED');
+
+    // Grant VM & File scopes on Peer 2 and sync Host A
+    await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: [
+        'docker:read',
+        'docker:manage',
+        'docker:console',
+        'terminal:access',
+        'vms:summary',
+        'vms:read',
+        'vms:manage',
+        'vms:console',
+        'files:read',
+        'files:download',
+        'files:upload',
+        'files:write',
+        'files:delete',
+      ],
+    });
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    // Sensitive file download requires step-up proof (freshAdmin has not confirmed password)
+    const sensitiveNoStepUp = await freshAdmin.client.get(
+      `/connect/peers/${peer2OnA.id}/files/download?path=${encodeURIComponent('/srv/app/.env')}`,
+    );
+    expect(sensitiveNoStepUp.status).toBe(403);
+    expect(sensitiveNoStepUp.body.code).toBe('STEP_UP_REQUIRED');
+
+    // Invalid VM console name fails parameter validation
+    const badVmTicket = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'vm_console',
+      params: { name: '../bad/vm' },
+    });
+    expect(badVmTicket.status).toBe(400);
+
+    // Authorized administrator obtains single-use encrypted VM console stream ticket
+    const vmTicket = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'vm_console',
+      params: { name: 'ubuntu-24' },
+    });
+    expect(vmTicket.status, JSON.stringify(vmTicket.body)).toBe(200);
+    expect(vmTicket.body.ticket).toBeTruthy();
+    expect(vmTicket.body.streamType).toBe('vm_console');
+
+    // File write step-up requirement & destructive delete confirmation enforcement on dispatch
+    const writeNoStepUp = await freshAdmin.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.files.write`,
+      { body: { path: '/srv/app/note.txt', content: 'hi' }, operationUuid: randomUUID() },
+    );
+    expect(writeNoStepUp.status).toBe(403);
+    expect(writeNoStepUp.body.code).toBe('STEP_UP_REQUIRED');
+
+    const vmDeleteNoConfirm = await hostA.client.post(
+      `/connect/peers/${peer2OnA.id}/operations/post.server.vms.delete`,
+      { body: { name: 'ubuntu-24', removeStorage: false }, operationUuid: randomUUID() },
+    );
+    expect(vmDeleteNoConfirm.status).toBe(400);
+    expect(vmDeleteNoConfirm.body.code).toBe('CONFIRMATION_REQUIRED');
+
+    // Streaming file download / upload & VM screen authenticate + authorize delegation end-to-end on Peer 2
+    // (No host-agent socket is attached in API e2e, so reaching [502, 503] confirms full peer auth + delegation)
+    const fileDlReach = await hostA.client.get(
+      `/connect/peers/${peer2OnA.id}/files/download?path=${encodeURIComponent('/srv/app/readme.txt')}`,
+    );
+    expect([502, 503]).toContain(fileDlReach.status);
+    expect(fileDlReach.body.code).not.toBe('PEER_SCOPE_DENIED');
+
+    const vmScreenReach = await hostA.client.get(`/connect/peers/${peer2OnA.id}/vms/ubuntu-24/screen`);
+    expect([502, 503]).toContain(vmScreenReach.status);
+    expect(vmScreenReach.body.code).not.toBe('PEER_SCOPE_DENIED');
+
+    // Unauthenticated direct peer file/VM stream calls fail closed
+    const directPeerDl = await fetch(`http://127.0.0.1:${peer2Port}/api/v1/connect/peer/files/download`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sealed: 'unauthenticated-test-frame' }),
+    });
+    expect([401, 403]).toContain(directPeerDl.status);
+
+    const directPeerUp = await fetch(`http://127.0.0.1:${peer2Port}/api/v1/connect/peer/files/upload`, {
+      method: 'PUT',
+      body: 'unauthorized',
+    });
+    expect([401, 403]).toContain(directPeerUp.status);
   }, 60_000);
 });

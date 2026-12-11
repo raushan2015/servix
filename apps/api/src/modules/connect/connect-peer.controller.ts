@@ -1,5 +1,7 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { FileEntry } from '@servix/types';
+import type { Response } from 'express';
 import {
   peerCancelRequestSchema,
   peerCapabilityRequestSchema,
@@ -30,6 +32,8 @@ import { zod } from '../../core/http/zod-validation.pipe.js';
 import { HandlePeerCancelCommand } from './commands/handle-peer-cancel.command.js';
 import { HandlePeerCapabilityCommand } from './commands/handle-peer-capability.command.js';
 import { HandlePeerChallengeCommand } from './commands/handle-peer-challenge.command.js';
+import { HandlePeerFileDownloadCommand, peerFileDownloadFrameSchema } from './commands/handle-peer-file-download.command.js';
+import { HandlePeerFileUploadCommand } from './commands/handle-peer-file-upload.command.js';
 import { HandlePeerHandshakeAcceptCommand } from './commands/handle-peer-handshake-accept.command.js';
 import { HandlePeerHandshakeConfirmCommand } from './commands/handle-peer-handshake-confirm.command.js';
 import { HandlePeerOperationStatusCommand } from './commands/handle-peer-operation-status.command.js';
@@ -44,6 +48,7 @@ import { HandlePeerPollCommand } from './commands/handle-peer-poll.command.js';
 import { HandlePeerRevokeCommand } from './commands/handle-peer-revoke.command.js';
 import { HandlePeerRotateCommand } from './commands/handle-peer-rotate.command.js';
 import { HandlePeerStreamIssueCommand } from './commands/handle-peer-stream-issue.command.js';
+import { HandlePeerVmScreenCommand, peerVmScreenFrameSchema } from './commands/handle-peer-vm-screen.command.js';
 import { GetPeerInfoQuery } from './queries/get-peer-info.query.js';
 import { openPeerMessage, sealPeerMessage } from './shared/connect-crypto.js';
 import { ConnectIdentityService } from './shared/connect-identity.service.js';
@@ -110,6 +115,9 @@ export class ConnectPeerController {
     private readonly operationCmd: HandlePeerOperationCommand,
     private readonly opStatusCmd: HandlePeerOperationStatusCommand,
     private readonly streamIssueCmd: HandlePeerStreamIssueCommand,
+    private readonly peerFileDownloadCmd: HandlePeerFileDownloadCommand,
+    private readonly peerFileUploadCmd: HandlePeerFileUploadCommand,
+    private readonly peerVmScreenCmd: HandlePeerVmScreenCommand,
     private readonly identityService: ConnectIdentityService,
   ) {}
 
@@ -316,5 +324,41 @@ export class ConnectPeerController {
     const input = unwrapPeerFrame(req, body, peerStreamIssueFrameSchema);
     const result = await this.streamIssueCmd.execute(req.connectPeer!, input);
     return wrapPeerFrame(req, result);
+  }
+
+  @ApiOperation({ summary: 'Stream an encrypted file download to an authenticated peer' })
+  @ApiOkResponse({ description: 'AEAD chunked file stream', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } })
+  @UseGuards(PeerAuthGuard)
+  @Post('files/download')
+  @HttpCode(200)
+  async peerFileDownload(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+    @Res() res: Response,
+  ): Promise<void> {
+    const input = unwrapPeerFrame(req, body, peerFileDownloadFrameSchema);
+    await this.peerFileDownloadCmd.execute(req.connectPeer!, input, res);
+  }
+
+  @ApiOperation({ summary: 'Receive an encrypted streaming file upload from an authenticated peer' })
+  @UseGuards(PeerAuthGuard)
+  @Put('files/upload')
+  @HttpCode(200)
+  async peerFileUpload(@Req() req: PeerRequest): Promise<FileEntry> {
+    return this.peerFileUploadCmd.execute(req.connectPeer!, req);
+  }
+
+  @ApiOperation({ summary: 'Stream an encrypted VM screenshot to an authenticated peer' })
+  @ApiOkResponse({ description: 'AEAD chunked PNG stream', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } })
+  @UseGuards(PeerAuthGuard)
+  @Post('vms/screen')
+  @HttpCode(200)
+  async peerVmScreen(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+    @Res() res: Response,
+  ): Promise<void> {
+    const input = unwrapPeerFrame(req, body, peerVmScreenFrameSchema);
+    await this.peerVmScreenCmd.execute(req.connectPeer!, input, res);
   }
 }

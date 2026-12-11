@@ -56,12 +56,14 @@ import { Sheet } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
 import { TextField } from '@/components/text-field';
 import { hasAreaAccess, hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useServerOverview } from '@/features/server/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { appFetch } from '@/lib/app-fetch';
 import { bytes, dateTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { qk, qs } from '@/lib/query-keys';
+import { scopedServerId } from '@/lib/server-aware-api';
 import { getServerToken } from '@/lib/servers';
 import { colors, radii, spacing } from '@/lib/theme';
 import {
@@ -132,10 +134,16 @@ function parentPath(p: string): string {
 
 export function FilesView() {
   const qc = useQueryClient();
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeerId, activePeer, isRemotePeer, hasScope } = useCurrentServer();
+  const scopeId = scopedServerId(serverId, activePeerId);
   const meQuery = useMe(serverId);
   const allowed = !meQuery.data || hasAreaAccess(meQuery.data, 'files');
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const localManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canDownload = !isRemotePeer || (Boolean(activePeer?.supportsRemoteAdmin) && hasScope('files:download'));
+  const canUpload = !isRemotePeer ? localManage : Boolean(activePeer?.supportsRemoteAdmin) && hasScope('files:upload');
+  const canManage = !isRemotePeer ? localManage : Boolean(activePeer?.supportsRemoteAdmin) && hasScope('files:write');
+  const canDelete = !isRemotePeer ? localManage : Boolean(activePeer?.supportsRemoteAdmin) && hasScope('files:delete');
+  const canExec = !isRemotePeer ? localManage : Boolean(activePeer?.supportsRemoteAdmin) && hasScope('terminal:access');
 
   const rootsQuery = useFileRoots(serverId);
   const [currentPath, setCurrentPath] = useState<string>('/');
@@ -167,6 +175,21 @@ export function FilesView() {
   const [propertiesPath, setPropertiesPath] = useState<string | null>(null);
   const [editorPath, setEditorPath] = useState<string | null>(null);
   const [editedContent, setEditedContent] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCurrentPath('/');
+    setHistoryStack(['/']);
+    setHistoryCursor(0);
+    setSelectedPaths([]);
+    setSelectionMode(false);
+    setClipboard(null);
+    setActiveEntry(null);
+    setContextMenuOpen(false);
+    setPropertiesPath(null);
+    setEditorPath(null);
+    setEditedContent(null);
+    setSearchQuery('');
+  }, [scopeId]);
 
   const [newSheetOpen, setNewSheetOpen] = useState(false);
   const [newItemKind, setNewItemKind] = useState<'folder' | 'file' | 'upload'>('folder');
@@ -332,7 +355,7 @@ export function FilesView() {
       setClipboard(null);
       setSelectedPaths([]);
       setSelectionMode(false);
-      await qc.invalidateQueries({ queryKey: qk(serverId).files.all });
+      await qc.invalidateQueries({ queryKey: qk(scopeId).files.all });
       await listQuery.refetch();
       showFeedback(
         'ok',
@@ -349,12 +372,18 @@ export function FilesView() {
   };
 
   const handleDownloadFile = async (entry: FileEntry) => {
+    if (!canDownload) {
+      showFeedback('error', t('File read/download permission is required on this server.'));
+      return;
+    }
     if (downloadingPath) return;
     setDownloadingPath(entry.path);
     try {
       const token = await getServerToken(serverId);
       const base = server.address.replace(/\/+$/, '');
-      const url = `${base}/api/v1/server/files/download${qs({ path: entry.path, inline: '0' })}`;
+      const url = activePeerId
+        ? `${base}/api/v1/connect/peers/${encodeURIComponent(activePeerId)}/files/download${qs({ path: entry.path, inline: '0' })}`
+        : `${base}/api/v1/server/files/download${qs({ path: entry.path, inline: '0' })}`;
       const fetchDownload = () =>
         appFetch(url, {
           method: 'GET',
@@ -587,7 +616,7 @@ export function FilesView() {
         <AppHeader
           activeNav="files"
           title={t('File Manager')}
-          subtitle={server.name}
+          subtitle={activePeer?.displayName ?? server.name}
           badge={
             <View style={styles.folderHeaderBadge}>
               <Folder size={16} color={colors.amber} />
@@ -603,20 +632,25 @@ export function FilesView() {
               >
                 <Search size={18} color={colors.white} />
               </Pressable>
-              {canManage ? (
+              {canManage || canUpload ? (
                 <>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('Active share links')}
-                    onPress={() => setSharesSheetOpen(true)}
-                    style={styles.headerIconBtn}
-                  >
-                    <Share2 size={17} color={colors.white} />
-                  </Pressable>
+                  {canManage ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('Active share links')}
+                      onPress={() => setSharesSheetOpen(true)}
+                      style={styles.headerIconBtn}
+                    >
+                      <Share2 size={17} color={colors.white} />
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('New file or folder')}
-                    onPress={() => setNewSheetOpen(true)}
+                    onPress={() => {
+                      setNewItemKind(canManage ? 'folder' : 'upload');
+                      setNewSheetOpen(true);
+                    }}
                     style={styles.headerIconBtn}
                   >
                     <Plus size={20} color={colors.white} />
@@ -627,6 +661,10 @@ export function FilesView() {
           }
         />
       )}
+
+      <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>
+        <RemotePeerBanner />
+      </View>
 
       {/* Storage Roots & Favorites Pill Rail */}
       <View style={styles.rootsRail}>
@@ -1083,7 +1121,7 @@ export function FilesView() {
       >
         {activeEntry ? (
           <View style={styles.menuCard}>
-            {activeEntry.type !== 'dir' ? (
+            {activeEntry.type !== 'dir' && canDownload ? (
               <ListRow
                 title={t('Open / Edit')}
                 leading={<Edit3 size={17} color={colors.brand2} />}
@@ -1095,26 +1133,26 @@ export function FilesView() {
                 }}
               />
             ) : null}
-            <ListRow
-              title={t('Copy')}
-              leading={<Copy size={17} color={colors.ink} />}
-              borderBottom
-              onPress={() => {
-                setClipboard({ mode: 'copy', paths: [activeEntry.path] });
-                setContextMenuOpen(false);
-              }}
-            />
-            <ListRow
-              title={t('Move')}
-              leading={<MoveRight size={17} color={colors.ink} />}
-              borderBottom
-              onPress={() => {
-                setClipboard({ mode: 'move', paths: [activeEntry.path] });
-                setContextMenuOpen(false);
-              }}
-            />
             {canManage ? (
               <>
+                <ListRow
+                  title={t('Copy')}
+                  leading={<Copy size={17} color={colors.ink} />}
+                  borderBottom
+                  onPress={() => {
+                    setClipboard({ mode: 'copy', paths: [activeEntry.path] });
+                    setContextMenuOpen(false);
+                  }}
+                />
+                <ListRow
+                  title={t('Move')}
+                  leading={<MoveRight size={17} color={colors.ink} />}
+                  borderBottom
+                  onPress={() => {
+                    setClipboard({ mode: 'move', paths: [activeEntry.path] });
+                    setContextMenuOpen(false);
+                  }}
+                />
                 <ListRow
                   title={t('Rename')}
                   leading={<Edit3 size={17} color={colors.ink} />}
@@ -1124,15 +1162,21 @@ export function FilesView() {
                     setRenameOpen(true);
                   }}
                 />
-                <ListRow
-                  title={t('Delete')}
-                  leading={<Trash2 size={17} color={colors.red} />}
-                  borderBottom
-                  onPress={() => {
-                    setContextMenuOpen(false);
-                    setConfirmDeleteOpen(true);
-                  }}
-                />
+              </>
+            ) : null}
+            {canDelete ? (
+              <ListRow
+                title={t('Delete')}
+                leading={<Trash2 size={17} color={colors.red} />}
+                borderBottom
+                onPress={() => {
+                  setContextMenuOpen(false);
+                  setConfirmDeleteOpen(true);
+                }}
+              />
+            ) : null}
+            {canExec ? (
+              <>
                 <ListRow
                   title={t('Compress (ZIP/TAR)')}
                   leading={<FileArchive size={17} color={colors.amber} />}
@@ -1177,7 +1221,7 @@ export function FilesView() {
                 />
               </>
             ) : null}
-            {activeEntry.type !== 'dir' ? (
+            {activeEntry.type !== 'dir' && canDownload ? (
               <ListRow
                 title={t('Download')}
                 subtitle={t('Save directly to this device (authenticated)')}
@@ -1236,30 +1280,36 @@ export function FilesView() {
       >
         <View style={styles.modalStack}>
           <View style={styles.kindRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setNewItemKind('folder')}
-              style={[styles.kindBtn, newItemKind === 'folder' && styles.kindBtnActive]}
-            >
-              <FolderPlus size={15} color={colors.white} />
-              <Text style={styles.kindBtnText}>{t('New Folder')}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setNewItemKind('file')}
-              style={[styles.kindBtn, newItemKind === 'file' && styles.kindBtnActive]}
-            >
-              <FileText size={15} color={colors.white} />
-              <Text style={styles.kindBtnText}>{t('New File')}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setNewItemKind('upload')}
-              style={[styles.kindBtn, newItemKind === 'upload' && styles.kindBtnActive]}
-            >
-              <Upload size={15} color={colors.white} />
-              <Text style={styles.kindBtnText}>{t('Upload')}</Text>
-            </Pressable>
+            {canManage ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setNewItemKind('folder')}
+                  style={[styles.kindBtn, newItemKind === 'folder' && styles.kindBtnActive]}
+                >
+                  <FolderPlus size={15} color={colors.white} />
+                  <Text style={styles.kindBtnText}>{t('New Folder')}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setNewItemKind('file')}
+                  style={[styles.kindBtn, newItemKind === 'file' && styles.kindBtnActive]}
+                >
+                  <FileText size={15} color={colors.white} />
+                  <Text style={styles.kindBtnText}>{t('New File')}</Text>
+                </Pressable>
+              </>
+            ) : null}
+            {canUpload ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setNewItemKind('upload')}
+                style={[styles.kindBtn, newItemKind === 'upload' && styles.kindBtnActive]}
+              >
+                <Upload size={15} color={colors.white} />
+                <Text style={styles.kindBtnText}>{t('Upload')}</Text>
+              </Pressable>
+            ) : null}
           </View>
           {newItemKind === 'upload' ? (
             <View style={styles.modalStack}>

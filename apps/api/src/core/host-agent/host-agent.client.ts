@@ -74,8 +74,22 @@ export class HostAgentClient {
 
   /** Stream the browser's upload body straight to the agent (no buffering in the API). */
   upload<T>(path: string, from: Request, timeoutMs = 30 * 60_000): Promise<T> {
+    const rawLen = from.headers['content-length'];
+    return this.streamPut<T>(path, from, typeof rawLen === 'string' ? rawLen : undefined, timeoutMs);
+  }
+
+  /** Stream an arbitrary Node Readable body straight to the host agent over Unix socket. */
+  streamPut<T>(
+    path: string,
+    from: NodeJS.ReadableStream,
+    contentLength?: string,
+    timeoutMs = 30 * 60_000,
+  ): Promise<T> {
     return new Promise((resolve, reject) => {
-      const req = this.open('PUT', path, timeoutMs, { 'content-type': 'application/octet-stream', ...(from.headers['content-length'] ? { 'content-length': from.headers['content-length'] } : {}) });
+      const req = this.open('PUT', path, timeoutMs, {
+        'content-type': 'application/octet-stream',
+        ...(contentLength ? { 'content-length': contentLength } : {}),
+      });
       req.on('response', (res) => {
         if ((res.statusCode ?? 500) >= 300) return void HostAgentClient.fail(res).catch(reject);
         let text = '';
@@ -87,20 +101,35 @@ export class HostAgentClient {
     });
   }
 
-  /** Stream a file from the agent to the browser, keeping its type and disposition. */
-  download(path: string, to: Response): Promise<void> {
+  /** Open a streaming GET to the host agent and return the validated IncomingMessage stream. */
+  streamGet(path: string, timeoutMs = 10 * 60_000): Promise<IncomingMessage> {
     return new Promise((resolve, reject) => {
-      const req = this.open('GET', path, 10 * 60_000);
+      let req: ReturnType<HostAgentClient['open']>;
+      try {
+        req = this.open('GET', path, timeoutMs);
+      } catch (e) {
+        return reject(e);
+      }
       req.on('response', (res) => {
         if ((res.statusCode ?? 500) >= 300) return void HostAgentClient.fail(res).catch(reject);
-        for (const h of ['content-type', 'content-length', 'content-disposition', 'x-content-type-options', 'content-security-policy'])
-          if (res.headers[h]) to.setHeader(h, res.headers[h] as string);
-        to.setHeader('cache-control', 'private, no-store');
-        res.pipe(to);
-        res.on('end', () => resolve());
+        resolve(res);
       });
       req.on('error', () => reject(problem(503, 'HOST_AGENT_UNAVAILABLE', 'The server agent is not responding')));
       req.end();
+    });
+  }
+
+  /** Stream a file from the agent to the browser, keeping its type and disposition. */
+  async download(path: string, to: Response): Promise<void> {
+    const res = await this.streamGet(path);
+    for (const h of ['content-type', 'content-length', 'content-disposition', 'x-content-type-options', 'content-security-policy']) {
+      if (res.headers[h]) to.setHeader(h, res.headers[h] as string);
+    }
+    to.setHeader('cache-control', 'private, no-store');
+    await new Promise<void>((resolve, reject) => {
+      res.on('error', reject);
+      res.on('end', () => resolve());
+      res.pipe(to);
     });
   }
 }

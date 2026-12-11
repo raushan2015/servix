@@ -11,7 +11,7 @@ export default function VmDetailScreen() {
   const { name } = useLocalSearchParams<{ name: string }>();
 
   return (
-    <RemoteScreenGate feature={t('VM Details')}>
+    <RemoteScreenGate feature={t('VM Details')} requiredScope="vms:read" requiresRemoteAdmin>
       <VmDetailView
         vmName={name ?? ''}
         onDeleted={() => {

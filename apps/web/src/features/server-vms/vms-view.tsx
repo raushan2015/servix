@@ -96,10 +96,14 @@ const stamp = () =>
 /** My-server-virtual-machine.png — ?vm= selects, ?tab= / ?action= come from the sidebar Quick Actions. */
 export function VmsView() {
   const { activeId, isRemote } = useActiveServer();
-  return <VmsViewContent key={activeId} isRemote={isRemote} />;
+  return <VmsViewContent key={activeId} activeId={activeId} isRemote={isRemote} />;
 }
 
-function VmsViewContent({ isRemote }: { isRemote: boolean }) {
+function VmsViewContent({ activeId, isRemote }: { activeId: string; isRemote: boolean }) {
+  const { hasScope } = useActiveServer();
+  const canReadVm = !isRemote || hasScope('vms:read');
+  const canManageVm = !isRemote || hasScope('vms:manage');
+  const canConsoleVm = !isRemote || hasScope('vms:console');
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -186,8 +190,8 @@ function VmsViewContent({ isRemote }: { isRemote: boolean }) {
   const run = (p: Promise<unknown>) =>
     p.catch((e: unknown) => e instanceof Error && e.message !== 'Cancelled' && setError(e.message));
   const needLibvirt = (fn: () => void) => () =>
-    isRemote
-      ? undefined
+    !canManageVm
+      ? setError(tr('VM administration permission is required on this server.'))
       : on
         ? fn()
         : setError(tr('libvirt is not running on this server — see the setup steps in the list.'));
@@ -245,24 +249,35 @@ function VmsViewContent({ isRemote }: { isRemote: boolean }) {
     });
 
   function vmAct(vm: VmItem, a: 'start' | 'shutdown' | 'reboot' | 'suspend' | 'resume') {
-    if (isRemote) return;
+    if (!canManageVm) {
+      setError(tr('VM administration permission is required on this server.'));
+      return;
+    }
     void run(action.mutateAsync({ name: vm.name, action: a }));
   }
   /** The VM's screen in a browser tab of its own, filling it (one tab per VM: pressing again returns to it). */
   const openConsole = (name: string) => {
-    if (isRemote) return;
-    window.open(`/vm-console?name=${encodeURIComponent(name)}`, `vm-console-${name}`);
+    if (!canConsoleVm) {
+      setError(tr('Live VM console access requires the VM Consoles permission.'));
+      return;
+    }
+    const qs = new URLSearchParams({ name });
+    if (isRemote) qs.set('serverId', activeId);
+    window.open(`/vm-console?${qs.toString()}`, `vm-console-${activeId}-${name}`);
   };
   function onPrimary(vm: VmItem, a: VmPrimary) {
-    if (isRemote) return;
     if (a === 'console') openConsole(vm.name);
     else vmAct(vm, a);
   }
   function onRowAction(vm: VmItem, a: VmRowAction) {
-    if (isRemote) return;
-    if (a === 'console') openConsole(vm.name);
-    else if (a === 'logs' || a === 'settings') select(vm.name, a);
-    else if (a === 'reboot' || a === 'suspend' || a === 'resume') vmAct(vm, a);
+    if (a === 'console') return openConsole(vm.name);
+    if (a === 'logs') return canReadVm && select(vm.name, a);
+    if (a === 'settings') return select(vm.name, a);
+    if (!canManageVm) {
+      setError(tr('VM administration permission is required on this server.'));
+      return;
+    }
+    if (a === 'reboot' || a === 'suspend' || a === 'resume') vmAct(vm, a);
     else if (a === 'force-off') confirmForceOff(vm.name);
     else if (a === 'edit') setDialog({ kind: 'edit', vm: vm.name });
     else if (a === 'snapshot') setDialog({ kind: 'snapshot', vm: vm.name });
@@ -286,7 +301,10 @@ function VmsViewContent({ isRemote }: { isRemote: boolean }) {
   }
   /** One action on every chosen VM it applies to, one after the other; the first failure stops it and is shown. */
   function onBulk(chosen: VmItem[], a: VmBulkAction): Promise<unknown> {
-    if (isRemote) return Promise.resolve();
+    if (!canManageVm) {
+      setError(tr('VM administration permission is required on this server.'));
+      return Promise.resolve();
+    }
     const on = (v: VmItem) => v.state === 'running';
     const held = (v: VmItem) => v.state === 'paused' || v.state === 'suspended';
     if (a === 'force-off') {
@@ -324,7 +342,6 @@ function VmsViewContent({ isRemote }: { isRemote: boolean }) {
     else vmAct(vm, a);
   }
   function onCreate(k: CreateKind) {
-    if (isRemote) return;
     if (k === 'vm')
       needLibvirt(() => setDialog({ kind: 'create', start: { source: 'template' } }))();
     else if (k === 'import')

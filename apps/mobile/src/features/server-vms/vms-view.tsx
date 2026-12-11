@@ -91,13 +91,18 @@ export interface VmsViewProps {
 
 export function VmsView({ serverId: propServerId, onOpenVm }: VmsViewProps = {}) {
   const router = useRouter();
-  const { server, serverId: ctxServerId, activePeer, isRemotePeer } = useCurrentServer();
+  const { server, serverId: ctxServerId, activePeer, isRemotePeer, hasScope } = useCurrentServer();
   const serverId = propServerId ?? ctxServerId;
 
   const meQuery = useMe(serverId);
   const allowed = !meQuery.data || hasAreaAccess(meQuery.data, 'vms');
-  const canOperate = !isRemotePeer && (!meQuery.data || hasPermission(meQuery.data, 'server:operate'));
-  const canManage = !isRemotePeer && (!meQuery.data || hasPermission(meQuery.data, 'server:manage'));
+  const canReadVm = !isRemotePeer || (Boolean(activePeer?.supportsRemoteAdmin) && hasScope('vms:read'));
+  const canOperate = isRemotePeer
+    ? Boolean(activePeer?.supportsRemoteAdmin) && hasScope('vms:manage')
+    : !meQuery.data || hasPermission(meQuery.data, 'server:operate');
+  const canManage = isRemotePeer
+    ? Boolean(activePeer?.supportsRemoteAdmin) && hasScope('vms:manage')
+    : !meQuery.data || hasPermission(meQuery.data, 'server:manage');
 
   const summaryQuery = useVmSummary(serverId);
   const vmsQuery = useVms(serverId);
@@ -147,7 +152,7 @@ export function VmsView({ serverId: propServerId, onOpenVm }: VmsViewProps = {})
   }, [vmsQuery.data, filter, search]);
 
   const handleOpenVm = (vm: VmItem) => {
-    if (isRemotePeer) return;
+    if (!canReadVm) return;
     if (onOpenVm) {
       onOpenVm(vm.name);
       return;

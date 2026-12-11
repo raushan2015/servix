@@ -1,14 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateFiles } from '../invalidate';
 
 /** Rename a file or folder. */
 export function useRenameEntry() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { path: string; name: string }) => api<{ path: string }>('/server/files/rename', { method: 'POST', body: JSON.stringify(input) }),
-    onSuccess: () => invalidateFiles(qc),
-  });
+  return useScopedMutation<{ path: string; name: string }, { path: string }>(
+    (serverId, input) =>
+      serverAwareApi<{ path: string }>(serverId, '/server/files/rename', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        targetResource: input.path,
+        remoteActionLabel: `Rename ${input.path} to ${input.name}`,
+      }),
+    (qc, serverId) => invalidateFiles(qc, serverId),
+  );
 }

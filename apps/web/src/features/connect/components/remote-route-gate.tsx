@@ -10,6 +10,7 @@ const ALLOWED_REMOTE_EXACT = new Set([
   '/server',
   '/server/docker',
   '/server/vms',
+  '/server/files',
   '/server/settings/services',
   '/server/settings/terminal',
   '/systems',

@@ -14,6 +14,8 @@ import { DispatchRemoteOperationCommand } from './commands/dispatch-remote-opera
 import { HandlePeerCancelCommand } from './commands/handle-peer-cancel.command.js';
 import { HandlePeerCapabilityCommand } from './commands/handle-peer-capability.command.js';
 import { HandlePeerChallengeCommand } from './commands/handle-peer-challenge.command.js';
+import { HandlePeerFileDownloadCommand } from './commands/handle-peer-file-download.command.js';
+import { HandlePeerFileUploadCommand } from './commands/handle-peer-file-upload.command.js';
 import { HandlePeerHandshakeAcceptCommand } from './commands/handle-peer-handshake-accept.command.js';
 import { HandlePeerHandshakeConfirmCommand } from './commands/handle-peer-handshake-confirm.command.js';
 import { HandlePeerOperationStatusCommand } from './commands/handle-peer-operation-status.command.js';
@@ -28,6 +30,7 @@ import { HandlePeerPollCommand } from './commands/handle-peer-poll.command.js';
 import { HandlePeerRevokeCommand } from './commands/handle-peer-revoke.command.js';
 import { HandlePeerRotateCommand } from './commands/handle-peer-rotate.command.js';
 import { HandlePeerStreamIssueCommand } from './commands/handle-peer-stream-issue.command.js';
+import { HandlePeerVmScreenCommand } from './commands/handle-peer-vm-screen.command.js';
 import { ProbePeerCommand } from './commands/probe-peer.command.js';
 import { ReconnectPeerCommand } from './commands/reconnect-peer.command.js';
 import { RejectRequestCommand } from './commands/reject-request.command.js';
@@ -35,6 +38,7 @@ import { ResetIdentityCommand } from './commands/reset-identity.command.js';
 import { RevokePeerCommand } from './commands/revoke-peer.command.js';
 import { RotateIdentityCommand } from './commands/rotate-identity.command.js';
 import { RotatePeerCredentialsCommand } from './commands/rotate-peer-credentials.command.js';
+import { StreamRemoteFileUploadCommand } from './commands/stream-remote-file-upload.command.js';
 import { UpdateIdentityCommand } from './commands/update-identity.command.js';
 import { UpdatePeerCommand } from './commands/update-peer.command.js';
 import { ConnectPeerController } from './connect-peer.controller.js';
@@ -51,6 +55,8 @@ import { ListPermissionRequestsQuery } from './queries/list-permission-requests.
 import { ListRequestsQuery } from './queries/list-requests.query.js';
 import { QueryRemoteOperationStatusQuery } from './queries/query-remote-operation-status.query.js';
 import { RemoteCapabilityQuery } from './queries/remote-capability.query.js';
+import { StreamRemoteFileDownloadQuery } from './queries/stream-remote-file-download.query.js';
+import { StreamRemoteVmScreenQuery } from './queries/stream-remote-vm-screen.query.js';
 import { RemoteOperationDispatcherService } from './operations/remote-operation-dispatcher.service.js';
 import { ConnectCapabilitiesService } from './shared/connect-capabilities.js';
 import { ConnectEventRecorder } from './shared/connect-event-recorder.js';
@@ -61,6 +67,7 @@ import { PeerClientService } from './shared/peer-client.service.js';
 import { PermissionRequestSyncService } from './shared/permission-request-sync.js';
 import { RemoteDelegationService } from './shared/remote-delegation.service.js';
 import { ConnectStreamGateway } from './streaming/connect-stream.gateway.js';
+import { PeerHttpStreamService } from './streaming/peer-http-stream.service.js';
 import { PeerStreamRegistryService } from './streaming/peer-stream-registry.service.js';
 
 @Module({
@@ -73,6 +80,7 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     PeerClientService,
     PeerAuthGuard,
     PeerStreamRegistryService,
+    PeerHttpStreamService,
     ConnectStreamGateway,
     PermissionRequestSyncService,
     RemoteDelegationService,
@@ -91,6 +99,8 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     ListEventsQuery,
     QueryRemoteOperationStatusQuery,
     RemoteCapabilityQuery,
+    StreamRemoteFileDownloadQuery,
+    StreamRemoteVmScreenQuery,
     UpdateIdentityCommand,
     RotateIdentityCommand,
     ResetIdentityCommand,
@@ -110,6 +120,7 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     DecidePermissionRequestCommand,
     DispatchRemoteOperationCommand,
     CreateStreamTicketCommand,
+    StreamRemoteFileUploadCommand,
     HandlePeerChallengeCommand,
     HandlePeerPairCommand,
     HandlePeerPollCommand,
@@ -127,6 +138,9 @@ import { PeerStreamRegistryService } from './streaming/peer-stream-registry.serv
     HandlePeerOperationCommand,
     HandlePeerOperationStatusCommand,
     HandlePeerStreamIssueCommand,
+    HandlePeerFileDownloadCommand,
+    HandlePeerFileUploadCommand,
+    HandlePeerVmScreenCommand,
   ],
 })
 export class ConnectModule {}

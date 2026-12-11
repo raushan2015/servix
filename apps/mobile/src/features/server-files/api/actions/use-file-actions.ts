@@ -1,205 +1,217 @@
 import type { ExecResult, FileShareLink } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { serverApi } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
-import { withStepUp } from '@/lib/step-up';
+import { peerAwareServerApi } from '@/lib/server-aware-api';
+import { useMobileScopedMutation } from '@/lib/use-scoped-mutation';
 
 export function useMakeFolder(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (path: string) =>
-      serverApi(serverId, '/server/files/mkdir', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, path) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/mkdir', {
         method: 'POST',
         body: JSON.stringify({ path }),
+        targetResource: path,
+        remoteActionLabel: `Create folder ${path}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all }),
+  );
 }
 
 export function useCreateFile(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (path: string) =>
-      serverApi(serverId, '/server/files/create', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, path) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/create', {
         method: 'POST',
         body: JSON.stringify({ path }),
+        targetResource: path,
+        remoteActionLabel: `Create file ${path}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all }),
+  );
 }
 
 export function useWriteFile(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { path: string; content: string }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/files/write', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
-    onSuccess: (_, vars) => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.all });
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.read(vars.path) });
-    },
-  });
+  return useMobileScopedMutation<{ path: string; content: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/write', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.path,
+        remoteActionLabel: `Save file ${body.path}`,
+      }),
+    (qc, ctx, _data, vars) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all }),
+        qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.read(vars.path) }),
+      ]),
+  );
 }
 
 export function useRenameEntry(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { path: string; name: string }) =>
-      serverApi(serverId, '/server/files/rename', {
+  return useMobileScopedMutation<{ path: string; name: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/rename', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: body.path,
+        remoteActionLabel: `Rename ${body.path} to ${body.name}`,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.all });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all }),
+  );
 }
 
 export function useMoveEntry(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { path: string; to: string }) =>
-      serverApi(serverId, '/server/files/move', {
+  return useMobileScopedMutation<{ path: string; to: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/move', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: `${body.path} → ${body.to}`,
+        remoteActionLabel: `Move ${body.path} to ${body.to}`,
       }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: qk(serverId).files.all });
-      await qc.refetchQueries({ queryKey: qk(serverId).files.all, type: 'active' });
+    async (qc, ctx) => {
+      await qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all });
+      await qc.refetchQueries({ queryKey: qk(ctx.scopeId).files.all, type: 'active' });
     },
-  });
+  );
 }
 
 export function useCopyEntry(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { path: string; to: string }) =>
-      serverApi(serverId, '/server/files/copy', {
+  return useMobileScopedMutation<{ path: string; to: string }, unknown>(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/copy', {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: `${body.path} → ${body.to}`,
+        remoteActionLabel: `Copy ${body.path} to ${body.to}`,
       }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: qk(serverId).files.all });
-      await qc.refetchQueries({ queryKey: qk(serverId).files.all, type: 'active' });
+    async (qc, ctx) => {
+      await qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all });
+      await qc.refetchQueries({ queryKey: qk(ctx.scopeId).files.all, type: 'active' });
     },
-  });
+  );
 }
 
 export function useDeleteEntry(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (path: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/files/delete', {
-          method: 'POST',
-          body: JSON.stringify({ path }),
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.all });
-    },
-  });
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, path) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/delete', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+        requiresStepUp: true,
+        targetResource: path,
+        remoteActionLabel: `Delete ${path}`,
+      }),
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all }),
+  );
 }
 
 export function useShareFile(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { path: string; hours?: number | null }) =>
-      withStepUp(serverId, () =>
-        serverApi<{ id: string; url: string; expiresAt: string | null }>(
-          serverId,
-          '/server/files/share',
-          {
-            method: 'POST',
-            body: JSON.stringify({ path: body.path, hours: body.hours ?? 24 }),
-          },
-        ),
+  return useMobileScopedMutation<
+    { path: string; hours?: number | null },
+    { id: string; url: string; expiresAt: string | null }
+  >(
+    serverId,
+    (ctx, body) =>
+      peerAwareServerApi<{ id: string; url: string; expiresAt: string | null }>(
+        ctx.serverId,
+        ctx.peerId,
+        '/server/files/share',
+        {
+          method: 'POST',
+          body: JSON.stringify({ path: body.path, hours: body.hours ?? 24 }),
+          requiresStepUp: true,
+          targetResource: body.path,
+          remoteActionLabel: `Create share link for ${body.path}`,
+        },
       ),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: qk(serverId).files.shares });
-    },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.shares }),
+  );
 }
 
 export function useRevokeFileShare(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      serverApi(serverId, '/server/files/shares/revoke', {
+  return useMobileScopedMutation<string, unknown>(
+    serverId,
+    (ctx, id) =>
+      peerAwareServerApi(ctx.serverId, ctx.peerId, '/server/files/shares/revoke', {
         method: 'POST',
         body: JSON.stringify({ id }),
+        targetResource: id,
+        remoteActionLabel: `Revoke share link ${id}`,
       }),
-    onSuccess: async (_res, revokedId) => {
-      qc.setQueryData<FileShareLink[]>(qk(serverId).files.shares, (prev) =>
+    async (qc, ctx, _res, revokedId) => {
+      qc.setQueryData<FileShareLink[]>(qk(ctx.scopeId).files.shares, (prev) =>
         Array.isArray(prev) ? prev.filter((item) => item.id !== revokedId) : prev,
       );
-      await qc.invalidateQueries({ queryKey: qk(serverId).files.shares });
+      await qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.shares });
     },
-  });
+  );
 }
 
 export function useUploadFile(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: {
+  return useMobileScopedMutation<
+    {
       dir: string;
       name: string;
       data: Blob | ArrayBuffer | Uint8Array | string;
       overwrite?: boolean;
-    }) =>
-      withStepUp(serverId, () => {
-        const params = new URLSearchParams({
-          dir: body.dir,
-          name: body.name,
-          overwrite: body.overwrite ? '1' : '0',
-        });
-        return serverApi<{ path?: string; size?: number }>(
-          serverId,
-          `/server/files/upload?${params.toString()}`,
-          {
-            method: 'PUT',
-            headers: { 'content-type': 'application/octet-stream' },
-            body: body.data as BodyInit,
-          },
-        );
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.all });
     },
-  });
+    { path?: string; size?: number }
+  >(
+    serverId,
+    (ctx, body) => {
+      const params = new URLSearchParams({
+        dir: body.dir,
+        name: body.name,
+        overwrite: body.overwrite ? '1' : '0',
+      });
+      const uploadPath = ctx.peerId
+        ? `/connect/peers/${encodeURIComponent(ctx.peerId)}/files/upload?${params.toString()}`
+        : `/server/files/upload?${params.toString()}`;
+      return serverApi<{ path?: string; size?: number }>(ctx.serverId, uploadPath, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: body.data as BodyInit,
+      });
+    },
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all }),
+  );
 }
 
 export function useExecFileCommand(serverId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { command: string; cwd: string }) =>
-      withStepUp(serverId, async () => {
-        try {
-          return await serverApi<ExecResult>(serverId, '/server/files/exec', {
-            method: 'POST',
-            body: JSON.stringify(body),
-          });
-        } catch {
-          const safeTarget = `'${(body.cwd || '/').replace(/'/g, "'\\''")}'`;
-          return serverApi<ExecResult>(serverId, '/server/files/exec', {
-            method: 'POST',
-            body: JSON.stringify({
-              cwd: '/home',
-              command: `cd ${safeTarget} && ${body.command}`,
-            }),
-          });
-        }
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk(serverId).files.all });
+  return useMobileScopedMutation<{ command: string; cwd: string }, ExecResult>(
+    serverId,
+    async (ctx, body) => {
+      try {
+        return await peerAwareServerApi<ExecResult>(ctx.serverId, ctx.peerId, '/server/files/exec', {
+          method: 'POST',
+          body: JSON.stringify(body),
+          requiresStepUp: true,
+          targetResource: body.cwd,
+          remoteActionLabel: `Run command in ${body.cwd}`,
+        });
+      } catch {
+        const safeTarget = `'${(body.cwd || '/').replace(/'/g, "'\\''")}'`;
+        return peerAwareServerApi<ExecResult>(ctx.serverId, ctx.peerId, '/server/files/exec', {
+          method: 'POST',
+          body: JSON.stringify({
+            cwd: '/home',
+            command: `cd ${safeTarget} && ${body.command}`,
+          }),
+          requiresStepUp: true,
+          targetResource: body.cwd,
+          remoteActionLabel: `Run command in ${body.cwd}`,
+        });
+      }
     },
-  });
+    (qc, ctx) => qc.invalidateQueries({ queryKey: qk(ctx.scopeId).files.all }),
+  );
 }

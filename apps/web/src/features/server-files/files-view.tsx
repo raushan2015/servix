@@ -5,10 +5,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useServers } from '@/features/server/api/queries';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
 import { withStepUp } from '@/lib/step-up';
+import { invalidateFiles } from './api/invalidate';
 import { useCopyEntry } from './api/actions/use-copy-entry';
 import { useCreateFile } from './api/actions/use-create-file';
 import { useDeleteEntry } from './api/actions/use-delete-entry';
@@ -40,6 +43,18 @@ type Dialog =
 
 /** My-server-Files.png — ?path= is the open folder, ?file= the selected entry. */
 export function FilesView() {
+  const { activeId, isRemote } = useActiveServer();
+  return <FilesViewContent key={activeId} activeId={activeId} isRemote={isRemote} />;
+}
+
+function FilesViewContent({ activeId, isRemote }: { activeId: string; isRemote: boolean }) {
+  const { activeServer, hasScope } = useActiveServer();
+  const canDownload = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:download'));
+  const canUpload = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:upload'));
+  const canWrite = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:write'));
+  const canDelete = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:delete'));
+  const canExec = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('terminal:access'));
+
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -97,9 +112,15 @@ export function FilesView() {
   };
 
   async function openFile(path: string) {
+    if (!canDownload) {
+      setError(tr('File read/download permission is required on this server.'));
+      return;
+    }
     if (!tabs.some((t) => t.path === path)) {
       try {
-        const file = await withStepUp(() => api<FileContent>(`/server/files/read?path=${encodeURIComponent(path)}`));
+        const file = await withStepUp(() =>
+          serverAwareApi<FileContent>(activeId, `/server/files/read?path=${encodeURIComponent(path)}`),
+        );
         setTabs((t) => [...t, { path, file, text: file.content }]);
       } catch (e) {
         if (e instanceof Error && e.message !== 'Cancelled') setError(e.message);
@@ -130,12 +151,26 @@ export function FilesView() {
 
   function onTool(a: ToolAction) {
     const sel = selected;
-    if (a === 'upload') upload.current?.click();
-    else if (a === 'folder' || a === 'file') setDialog({ kind: a });
-    else if (a === 'download' && sel) window.location.href = downloadUrl(sel);
-    else if (a === 'terminal') setTerminal(true);
-    else if (a === 'versions' && sel) nav({ file: sel });
-    else if (sel && (a === 'rename' || a === 'move' || a === 'copy' || a === 'delete' || a === 'share')) setDialog({ kind: a, path: sel });
+    if (a === 'upload') {
+      if (!canUpload) return setError(tr('File upload permission is required on this server.'));
+      upload.current?.click();
+    } else if (a === 'folder' || a === 'file') {
+      if (!canWrite) return setError(tr('File write permission is required on this server.'));
+      setDialog({ kind: a });
+    } else if (a === 'download' && sel) {
+      if (!canDownload) return setError(tr('File read/download permission is required on this server.'));
+      window.location.href = downloadUrl(sel, false, activeId);
+    } else if (a === 'terminal') {
+      setTerminal(true);
+    } else if (a === 'versions' && sel) {
+      nav({ file: sel });
+    } else if (sel && a === 'delete') {
+      if (!canDelete) return setError(tr('File delete permission is required on this server.'));
+      setDialog({ kind: a, path: sel });
+    } else if (sel && (a === 'rename' || a === 'move' || a === 'copy' || a === 'share')) {
+      if (!canWrite) return setError(tr('File write permission is required on this server.'));
+      setDialog({ kind: a, path: sel });
+    }
   }
   function onDetail(a: DetailAction) {
     if (!stat.data) return;
@@ -143,19 +178,27 @@ export function FilesView() {
     if (a === 'open' || a === 'edit') {
       if (stat.data.type === 'dir') openFolder(p);
       else void openFile(p);
+    } else if (a === 'download') {
+      if (!canDownload) return setError(tr('File read/download permission is required on this server.'));
+      window.location.href = downloadUrl(p, false, activeId);
+    } else if (a === 'delete') {
+      if (!canDelete) return setError(tr('File delete permission is required on this server.'));
+      setDialog({ kind: a, path: p });
+    } else {
+      if (!canWrite) return setError(tr('File write permission is required on this server.'));
+      setDialog({ kind: a, path: p });
     }
-    else if (a === 'download') window.location.href = downloadUrl(p);
-    else setDialog({ kind: a, path: p });
   }
   const done = (p: Promise<unknown>) => p.catch((e: unknown) => e instanceof Error && e.message !== 'Cancelled' && setError(e.message));
 
   const entries = q.trim().length >= 2 ? (search.data ?? []) : (folder.data ?? []);
   const activeTab = tabs.find((t) => t.path === active);
   const previewContent = activeTab && activeTab.path === selected ? { content: activeTab.text, binary: activeTab.file.binary } : null;
-  const hostName = servers.data?.[0]?.name ?? 'server';
+  const hostName = isRemote ? activeServer.name : (servers.data?.[0]?.name ?? 'server');
 
   return (
     <section className="lg:col-span-2 lg:col-start-2 lg:row-start-1 flex min-h-0 flex-col pt-[0.3rem]">
+      <RemoteReadOnlyBanner />
       <FilesHeader path={cwd} storage={storage.data} />
       <div className="mt-[0.6rem]">
         <PathBar
@@ -174,7 +217,7 @@ export function FilesView() {
             setBack([...back, cwd]);
             openFolder(next, false);
           }}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'files'] })}
+          onRefresh={() => void invalidateFiles(qc, activeId)}
           onOpen={(p) => openFolder(p)}
         />
       </div>
@@ -213,7 +256,7 @@ export function FilesView() {
               onSaved={(p, file) => setTabs((ts) => ts.map((t) => (t.path === p ? { path: p, file, text: file.content } : t)))}
               onReload={(p) => {
                 setTabs((ts) => ts.filter((t) => t.path !== p));
-                void qc.invalidateQueries({ queryKey: qk.files.text(p) });
+                void qc.invalidateQueries({ queryKey: qk.scoped(activeId, qk.files.text(p)) });
                 setTimeout(() => void openFile(p), 0);
               }}
               onNew={() => setDialog({ kind: 'file' })}
@@ -225,7 +268,17 @@ export function FilesView() {
             )}
           </div>
           <div className="grid lg:h-[13rem] shrink-0 grid-cols-1 lg:grid-cols-[minmax(0,1.03fr)_minmax(0,1fr)_23.5rem] gap-[0.6rem]">
-            {terminal ? <TerminalPanel cwd={cwd} host={hostName} onClose={() => setTerminal(false)} /> : <button type="button" onClick={() => setTerminal(true)} className="rounded-card border border-dashed border-line text-[0.8rem] text-ink-2 hover:text-white">{tr('Open terminal here')}</button>}
+            {terminal ? (
+              canExec ? (
+                <TerminalPanel cwd={cwd} host={hostName} onClose={() => setTerminal(false)} />
+              ) : (
+                <div className="flex items-center justify-center rounded-card border border-dashed border-line p-[1rem] text-center text-[0.78rem] text-ink-2">
+                  {tr('Inline shell commands require Terminal Access permission on this server.')}
+                </div>
+              )
+            ) : (
+              <button type="button" onClick={() => setTerminal(true)} className="rounded-card border border-dashed border-line text-[0.8rem] text-ink-2 hover:text-white">{tr('Open terminal here')}</button>
+            )}
             <PreviewPanel stat={stat.data ?? null} content={previewContent} />
             <StorageCard storage={storage.data} />
           </div>

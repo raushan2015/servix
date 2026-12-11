@@ -1,16 +1,21 @@
 'use client';
 
 import type { ExecResult } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { withStepUp } from '@/lib/step-up';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateFiles } from '../invalidate';
 
 /** Run one shell command on the server, in a folder (Terminal). */
 export function useHostExec() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: { command: string; cwd: string }) => withStepUp(() => api<ExecResult>('/server/files/exec', { method: 'POST', body: JSON.stringify(input) })),
-    onSuccess: () => invalidateFiles(qc),
-  });
+  return useScopedMutation<{ command: string; cwd: string }, ExecResult>(
+    (serverId, input) =>
+      serverAwareApi<ExecResult>(serverId, '/server/files/exec', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        requiresStepUp: true,
+        targetResource: input.cwd,
+        remoteActionLabel: `Run command in ${input.cwd}`,
+      }),
+    (qc, serverId) => invalidateFiles(qc, serverId),
+  );
 }
