@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpCircle, CheckCircle2, Gauge, PackageCheck, RefreshCw, SquareTerminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { PageHeader } from '@/components/page/page-header';
 import { qk } from '@/lib/query-keys';
 import { timeAgo } from '@/lib/format';
@@ -46,6 +47,13 @@ type Terminal = { mode: 'login' | 'tool'; tool: AiAgentTool } | { mode: 'shell' 
  * Orca, the app the agents are run from, is among them as a service: running or not instead of signed in.
  */
 export function AiAgentsView() {
+  const { activeId } = useActiveServer();
+  return <AiAgentsWorkspace key={activeId} />;
+}
+
+function AiAgentsWorkspace() {
+  const { activeId, isRemote, activeServer, hasScope } = useActiveServer();
+  const canOpenShellTerminal = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('terminal:access'));
   const { data, isLoading, error } = useAiAgents();
   const hermesCfg = useHermesConfig();
   const check = useCheckAiAgents();
@@ -65,9 +73,9 @@ export function AiAgentsView() {
   const finished = !!task.data && task.data.state !== 'running';
   // What an install or a sign-in changed is asked again from the server.
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: qk.aiAgents });
-    void qc.invalidateQueries({ queryKey: qk.aiAgentHermes });
-    void qc.invalidateQueries({ queryKey: qk.chatModels });
+    void qc.invalidateQueries({ queryKey: qk.scoped(activeId, qk.aiAgents) });
+    void qc.invalidateQueries({ queryKey: qk.scoped(activeId, qk.aiAgentHermes) });
+    void qc.invalidateQueries({ queryKey: qk.scoped(activeId, qk.chatModels) });
   };
   useEffect(() => {
     if (finished) refresh();
@@ -92,9 +100,11 @@ export function AiAgentsView() {
           subtitle={t('The AI agents of the internet, installed on this server and kept up to date. Sign one in with the plan you already have and it also answers in AI Chat.')}
           actions={
             <>
-              <button type="button" onClick={() => setTerminal({ mode: 'shell' })} className="flex h-[2.2rem] items-center gap-[0.45rem] rounded-[0.45rem] border border-cyan-400/35 bg-cyan-500/10 px-[0.9rem] text-[0.8rem] font-medium text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-500/20">
-                <SquareTerminal className="h-[0.95rem] w-[0.95rem] text-cyan-300" /> {t('Terminal')}
-              </button>
+              {canOpenShellTerminal && (
+                <button type="button" onClick={() => setTerminal({ mode: 'shell' })} className="flex h-[2.2rem] items-center gap-[0.45rem] rounded-[0.45rem] border border-cyan-400/35 bg-cyan-500/10 px-[0.9rem] text-[0.8rem] font-medium text-cyan-100 transition hover:border-cyan-300/60 hover:bg-cyan-500/20">
+                  <SquareTerminal className="h-[0.95rem] w-[0.95rem] text-cyan-300" /> {t('Terminal')}
+                </button>
+              )}
               <button type="button" disabled={check.isPending} onClick={() => check.mutate()} className="flex h-[2.2rem] items-center gap-[0.45rem] rounded-[0.45rem] border border-violet-400/35 bg-violet-500/10 px-[0.9rem] text-[0.8rem] font-medium text-violet-100 transition hover:border-violet-300/60 hover:bg-violet-500/20 disabled:opacity-60">
                 <RefreshCw className={`h-[0.95rem] w-[0.95rem] text-violet-300 ${check.isPending ? 'animate-spin' : ''}`} /> {t('Check for updates')}
               </button>

@@ -3,6 +3,7 @@
 import type { ChatAttachment } from '@servix/types';
 import { Download, Expand, File as FileIcon, FileArchive, FileCode, FileSpreadsheet, FileText, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { t } from '@/lib/i18n';
 
 const PREVIEWABLE_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp']);
@@ -46,6 +47,7 @@ function OriginBadge({ origin }: { origin: ChatAttachment['origin'] }) {
 
 /** Displays uploaded user attachments or assistant modified/generated deliverables with inline image preview and 1-click download. */
 export function ChatAttachments({ chatId, attachments, sender }: { chatId: string; attachments: ChatAttachment[]; sender: 'user' | 'assistant' }) {
+  const { isRemote } = useActiveServer();
   const [lightbox, setLightbox] = useState<ChatAttachment | null>(null);
 
   useEffect(() => {
@@ -74,18 +76,20 @@ export function ChatAttachments({ chatId, attachments, sender }: { chatId: strin
         <div className={`grid gap-[0.55rem] ${images.length === 1 ? 'max-w-[20rem] grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
           {images.map((att) => (
             <div key={att.id} className="overflow-hidden rounded-[0.5rem] border border-line bg-[#04101f]">
-              <button
-                type="button"
-                onClick={() => setLightbox(att)}
-                aria-label={t('Preview {name}', { name: att.name })}
-                className="group relative block w-full overflow-hidden bg-[#020a14]"
-              >
-                {/* Authenticated image fetched via same-origin API cookie proxy */}
-                <img src={urlFor(att.id, true)} alt={att.name} loading="lazy" className="max-h-[14rem] w-full object-contain" />
-                <span className="absolute right-[0.4rem] bottom-[0.4rem] flex h-[1.7rem] w-[1.7rem] items-center justify-center rounded-[0.35rem] bg-[#041020]/80 text-ink opacity-0 transition-opacity group-hover:opacity-100">
-                  <Expand className="h-[0.85rem] w-[0.85rem]" />
-                </span>
-              </button>
+              {!isRemote && (
+                <button
+                  type="button"
+                  onClick={() => setLightbox(att)}
+                  aria-label={t('Preview {name}', { name: att.name })}
+                  className="group relative block w-full overflow-hidden bg-[#020a14]"
+                >
+                  {/* Authenticated image fetched via same-origin API cookie proxy */}
+                  <img src={urlFor(att.id, true)} alt={att.name} loading="lazy" className="max-h-[14rem] w-full object-contain" />
+                  <span className="absolute right-[0.4rem] bottom-[0.4rem] flex h-[1.7rem] w-[1.7rem] items-center justify-center rounded-[0.35rem] bg-[#041020]/80 text-ink opacity-0 transition-opacity group-hover:opacity-100">
+                    <Expand className="h-[0.85rem] w-[0.85rem]" />
+                  </span>
+                </button>
+              )}
               <div className="flex items-center gap-[0.45rem] border-t border-line px-[0.6rem] py-[0.4rem] text-[0.74rem]">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-[0.35rem]">
@@ -96,14 +100,18 @@ export function ChatAttachments({ chatId, attachments, sender }: { chatId: strin
                   </div>
                   <span className="text-[0.68rem] text-muted">{formatAttachmentSize(att.size)}</span>
                 </div>
-                <a
-                  href={urlFor(att.id, false)}
-                  download={att.name}
-                  className="inline-flex h-[1.8rem] shrink-0 items-center gap-[0.3rem] rounded-[0.35rem] border border-line-strong bg-[#0a1a30] px-[0.55rem] text-[0.72rem] font-medium text-ink hover:border-brand/60 hover:text-white"
-                >
-                  <Download className="h-[0.78rem] w-[0.78rem]" />
-                  <span>{t('Download')}</span>
-                </a>
+                {isRemote ? (
+                  <span className="shrink-0 text-[0.68rem] text-muted">{t('Remote download unavailable')}</span>
+                ) : (
+                  <a
+                    href={urlFor(att.id, false)}
+                    download={att.name}
+                    className="inline-flex h-[1.8rem] shrink-0 items-center gap-[0.3rem] rounded-[0.35rem] border border-line-strong bg-[#0a1a30] px-[0.55rem] text-[0.72rem] font-medium text-ink hover:border-brand/60 hover:text-white"
+                  >
+                    <Download className="h-[0.78rem] w-[0.78rem]" />
+                    <span>{t('Download')}</span>
+                  </a>
+                )}
               </div>
             </div>
           ))}
@@ -128,14 +136,18 @@ export function ChatAttachments({ chatId, attachments, sender }: { chatId: strin
                   </div>
                   <span className="block text-[0.68rem] text-muted">{formatAttachmentSize(att.size)}</span>
                 </div>
-                <a
-                  href={urlFor(att.id, false)}
-                  download={att.name}
-                  className="inline-flex h-[1.85rem] shrink-0 items-center gap-[0.3rem] rounded-[0.35rem] border border-line-strong bg-[#0a1a30] px-[0.6rem] text-[0.72rem] font-medium text-ink hover:border-brand/60 hover:text-white"
-                >
-                  <Download className="h-[0.8rem] w-[0.8rem]" />
-                  <span>{t('Download')}</span>
-                </a>
+                {isRemote ? (
+                  <span className="shrink-0 text-[0.68rem] text-muted">{t('Remote download unavailable')}</span>
+                ) : (
+                  <a
+                    href={urlFor(att.id, false)}
+                    download={att.name}
+                    className="inline-flex h-[1.85rem] shrink-0 items-center gap-[0.3rem] rounded-[0.35rem] border border-line-strong bg-[#0a1a30] px-[0.6rem] text-[0.72rem] font-medium text-ink hover:border-brand/60 hover:text-white"
+                  >
+                    <Download className="h-[0.8rem] w-[0.8rem]" />
+                    <span>{t('Download')}</span>
+                  </a>
+                )}
               </div>
             );
           })}

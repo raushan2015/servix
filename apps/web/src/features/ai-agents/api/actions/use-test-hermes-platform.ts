@@ -1,16 +1,19 @@
 'use client';
 
 import type { HermesMessagingActionResult } from '@servix/types';
-import { useMutation } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Test a configured Hermes messaging platform's live connectivity and authorization posture. */
 export function useTestHermesPlatform() {
-  return useMutation({
-    mutationFn: (platform: string) =>
-      api<HermesMessagingActionResult>(`/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}/test`, {
+  return useScopedMutation<string, HermesMessagingActionResult>(
+    (serverId, platform) =>
+      serverAwareApi<HermesMessagingActionResult>(serverId, `/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}/test`, {
         method: 'POST',
         body: '{}',
+        targetResource: platform,
+        remoteActionLabel: `Test Hermes ${platform} platform`,
       }),
-  });
+    () => undefined,
+  );
 }

@@ -33,6 +33,8 @@ const SETTINGS_SLUG_RULES: Record<string, RemoteRouteRule> = {
   monitoring: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Monitoring & Alerts') },
   diagnostics: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Diagnostics') },
   'configuration-files': { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Configuration Files') },
+  'scheduled-jobs': { scope: 'automation:read', requiresRemoteAdmin: true, label: () => t('Scheduled Jobs') },
+  jobs: { scope: 'automation:read', requiresRemoteAdmin: true, label: () => t('Scheduled Jobs') },
   ups: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('UPS') },
   advanced: { scope: 'system:config', requiresRemoteAdmin: true, label: () => t('Advanced') },
 };
@@ -47,6 +49,10 @@ const EXACT_ROUTE_RULES: Record<string, RemoteRouteRule> = {
   '/server/settings': { requiresRemoteAdmin: false, label: () => t('Server Settings') },
   '/systems': { scope: 'systems:read', requiresRemoteAdmin: false, label: () => t('Systems') },
   '/profile': { requiresRemoteAdmin: false, label: () => t('Profile') },
+  '/settings/automation': { scope: 'automation:read', requiresRemoteAdmin: true, label: () => t('Automation') },
+  '/chat': { scope: 'ai:chat', requiresRemoteAdmin: true, label: () => t('AI Chat') },
+  '/ai-agents': { scope: 'ai:agents', requiresRemoteAdmin: true, label: () => t('AI Agents') },
+  '/skills': { scope: 'ai:agents', requiresRemoteAdmin: true, label: () => t('Skills') },
 };
 
 export function settingsSlugRule(slug: string): RemoteRouteRule | undefined {
@@ -54,11 +60,14 @@ export function settingsSlugRule(slug: string): RemoteRouteRule | undefined {
 }
 
 function matchRouteRule(pathname: string): RemoteRouteRule | null {
+  const exact = EXACT_ROUTE_RULES[pathname];
+  if (exact) return exact;
+  if (pathname.startsWith('/chat/')) return EXACT_ROUTE_RULES['/chat']!;
+  if (pathname.startsWith('/ai-agents/')) return EXACT_ROUTE_RULES['/ai-agents']!;
+  if (pathname.startsWith('/skills/')) return EXACT_ROUTE_RULES['/skills']!;
   if (pathname === '/settings' || pathname.startsWith('/settings/')) {
     return { requiresRemoteAdmin: false, label: () => t('Panel Settings') };
   }
-  const exact = EXACT_ROUTE_RULES[pathname];
-  if (exact) return exact;
   if (pathname.startsWith('/server/settings/')) {
     const slug = pathname.slice('/server/settings/'.length).split('/')[0] ?? '';
     return SETTINGS_SLUG_RULES[slug] ?? null;

@@ -4,6 +4,7 @@ import type { ChatCommandPolicy, ChatModelProvider, ChatModelRef } from '@servix
 import { CHAT_MAX_ATTACHMENT_BYTES, CHAT_MAX_ATTACHMENTS } from '@servix/validation';
 import { Bot, ChevronDown, Paperclip, Send, ShieldAlert, ShieldCheck, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { POLICIES } from '../chat-policy';
 import { formatAttachmentSize } from './chat-attachments';
 import { ChatPopover, menuItem } from './chat-popover';
@@ -51,6 +52,7 @@ export function ChatComposer({
   onModel: (m: { tool: string; model: string } | null) => void;
   onPolicy: (p: ChatCommandPolicy) => void;
 }) {
+  const { isRemote } = useActiveServer();
   const [text, setText] = useState('');
   const [queued, setQueued] = useState<QueuedPreviewFile[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -70,6 +72,10 @@ export function ChatComposer({
 
   const addFiles = (incoming: File[]) => {
     if (!incoming.length) return;
+    if (isRemote) {
+      setNote(tr('Uploading local files to AI Chat is only available on the local server.'));
+      return;
+    }
     setNote(null);
     const tooLarge = incoming.find((f) => f.size > CHAT_MAX_ATTACHMENT_BYTES);
     if (tooLarge) {
@@ -220,7 +226,8 @@ export function ChatComposer({
         <button
           type="button"
           onClick={() => fileInput.current?.click()}
-          disabled={sending || answering}
+          disabled={sending || answering || isRemote}
+          title={isRemote ? tr('Uploading local files to AI Chat is only available on the local server.') : undefined}
           aria-label={tr('Attach images or files')}
           className={`${tool} gap-[0.4rem] px-[0.7rem] text-[0.8rem] disabled:opacity-60`}
         >

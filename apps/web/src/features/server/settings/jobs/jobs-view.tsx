@@ -8,6 +8,8 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { useMe } from '@/features/profile/api/queries';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { invalidateJobs } from './api/invalidate';
 import { FeedbackBar } from '@/features/server/settings/components/feedback-bar';
 import { SettingsHeader } from '@/features/server/settings/components/settings-header';
 import { SettingsShell } from '@/features/server/settings/components/settings-shell';
@@ -53,7 +55,10 @@ const SORTERS: Record<JobSort, (a: ScheduledJob, b: ScheduledJob) => number> = {
 /** My Server › Settings › Scheduled Jobs. */
 export function JobsView() {
   const qc = useQueryClient();
-  const canManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const { activeId, hasScope, isRemote, activeServer } = useActiveServer();
+  const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
+  const canManage = localManage && (!isRemote || (activeServer.supportsRemoteAdmin && hasScope('automation:manage')));
+  const canRun = localManage && (!isRemote || (activeServer.supportsRemoteAdmin && (hasScope('automation:run') || hasScope('automation:manage'))));
   const overview = useJobsOverview();
   const fb = useFeedback();
   const save = useSaveJob();
@@ -117,7 +122,7 @@ export function JobsView() {
           subtitle={t('Create and manage scheduled tasks (cron jobs) to automate system maintenance, backups, updates, and custom scripts.')}
           updatedAt={overview.dataUpdatedAt || undefined}
           refreshing={overview.isFetching}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['server', 'jobs'] })}
+          onRefresh={() => void invalidateJobs(qc, activeId)}
         />
       }
     >
@@ -159,6 +164,7 @@ export function JobsView() {
           checked={checked}
           loading={overview.isLoading}
           canManage={canManage}
+          canRun={canRun}
           onFilter={(f) => {
             setFilter(f);
             setPage(1);

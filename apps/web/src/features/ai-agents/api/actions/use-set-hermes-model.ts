@@ -2,23 +2,27 @@
 
 import type { HermesConfigOverview } from '@servix/types';
 import type { SetHermesModelInput } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Switch the active provider and default model of the managed Hermes runtime. */
 export function useSetHermesModel() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: SetHermesModelInput) =>
-      api<HermesConfigOverview>('/ai-agents/hermes/model', { method: 'PATCH', body: JSON.stringify(input) }),
-    onSuccess: (next) => {
-      qc.setQueryData(qk.aiAgentHermes, next);
-      void Promise.all([
-        qc.invalidateQueries({ queryKey: qk.aiAgentHermes }),
-        qc.invalidateQueries({ queryKey: qk.aiAgents }),
-        qc.invalidateQueries({ queryKey: qk.chatModels }),
+  return useScopedMutation<SetHermesModelInput, HermesConfigOverview>(
+    (serverId, input) =>
+      serverAwareApi<HermesConfigOverview>(serverId, '/ai-agents/hermes/model', {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+        targetResource: input.defaultModel,
+        remoteActionLabel: 'Set Hermes default model',
+      }),
+    (qc, serverId, next) => {
+      qc.setQueryData(qk.scoped(serverId, qk.aiAgentHermes), next);
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgentHermes) }),
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgents) }),
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.chatModels) }),
       ]);
     },
-  });
+  );
 }

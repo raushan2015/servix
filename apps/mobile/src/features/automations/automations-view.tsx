@@ -38,6 +38,7 @@ import { StatusPill } from '@/components/status-pill';
 import { Switch } from '@/components/switch';
 import { TextField } from '@/components/text-field';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { copyToClipboard } from '@/lib/clipboard';
 import { dateTime } from '@/lib/format';
@@ -104,20 +105,29 @@ const EMPTY_EDITOR: EditorState = {
 };
 
 export function AutomationsView() {
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeerId, activePeer, isRemotePeer, hasScope } = useCurrentServer();
   const meQuery = useMe(serverId);
+  const canRemoteRun =
+    !isRemotePeer ||
+    (Boolean(activePeer?.supportsRemoteAdmin) &&
+      (hasScope('automation:run') || hasScope('automation:manage')));
+  const canRemoteManage =
+    !isRemotePeer || (Boolean(activePeer?.supportsRemoteAdmin) && hasScope('automation:manage'));
   const canRun =
-    !meQuery.data ||
-    hasPermission(meQuery.data, 'automation:run') ||
-    hasPermission(meQuery.data, 'server:manage');
+    (!meQuery.data ||
+      hasPermission(meQuery.data, 'automation:run') ||
+      hasPermission(meQuery.data, 'server:manage')) &&
+    canRemoteRun;
   const canEdit =
-    !meQuery.data ||
-    hasPermission(meQuery.data, 'automation:edit') ||
-    hasPermission(meQuery.data, 'server:manage');
+    (!meQuery.data ||
+      hasPermission(meQuery.data, 'automation:edit') ||
+      hasPermission(meQuery.data, 'server:manage')) &&
+    canRemoteManage;
   const canPublish =
-    !meQuery.data ||
-    hasPermission(meQuery.data, 'automation:publish') ||
-    hasPermission(meQuery.data, 'server:manage');
+    (!meQuery.data ||
+      hasPermission(meQuery.data, 'automation:publish') ||
+      hasPermission(meQuery.data, 'server:manage')) &&
+    canRemoteManage;
 
   const overviewQuery = useAutomationsOverview(serverId);
   const runsQuery = useAutomationRuns(serverId);
@@ -181,7 +191,7 @@ export function AutomationsView() {
     setLoadingEditId(item.id);
     setFeedback(null);
     try {
-      const detail = await fetchAutomationDetail(serverId, item.id);
+      const detail = await fetchAutomationDetail(serverId, item.id, activePeerId);
       const src = detail.draft?.source ?? detail.publishedSource ?? DEFAULT_SCRIPT;
       const trig = detail.draft?.trigger ?? detail.trigger;
       setEditor({
@@ -370,16 +380,20 @@ export function AutomationsView() {
           </View>
         }
         rightSlot={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('Open web Script Editor')}
-            onPress={() => void openWebAutomations()}
-            style={styles.headerIconBtn}
-          >
-            <ExternalLink size={16} color={colors.ink2} />
-          </Pressable>
+          isRemotePeer ? undefined : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Open web Script Editor')}
+              onPress={() => void openWebAutomations()}
+              style={styles.headerIconBtn}
+            >
+              <ExternalLink size={16} color={colors.ink2} />
+            </Pressable>
+          )
         }
       />
+
+      <RemotePeerBanner />
 
       <ScrollView
         contentContainerStyle={styles.content}

@@ -1,17 +1,21 @@
 'use client';
 
 import type { AiAgentsOverview } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Take an AI agent off this server. Its settings and its sign-in stay. */
 export function useRemoveAiAgent() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (tool: string) => api<void>(`/ai-agents/${tool}`, { method: 'DELETE' }),
-    onSuccess: (_data, tool) => {
-      qc.setQueryData<AiAgentsOverview>(qk.aiAgents, (prev) =>
+  return useScopedMutation<string, void>(
+    (serverId, tool) =>
+      serverAwareApi<void>(serverId, `/ai-agents/${tool}`, {
+        method: 'DELETE',
+        targetResource: tool,
+        remoteActionLabel: `Remove AI agent ${tool}`,
+      }),
+    (qc, serverId, _data, tool) => {
+      qc.setQueryData<AiAgentsOverview>(qk.scoped(serverId, qk.aiAgents), (prev) =>
         prev
           ? {
               ...prev,
@@ -23,11 +27,10 @@ export function useRemoveAiAgent() {
             }
           : prev,
       );
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgents) }),
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.chatModels) }),
+      ]);
     },
-    onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: qk.aiAgents }),
-        qc.invalidateQueries({ queryKey: qk.chatModels }),
-      ]),
-  });
+  );
 }

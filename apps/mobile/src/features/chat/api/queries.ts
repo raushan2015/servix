@@ -4,39 +4,46 @@ import type {
   ChatListItem,
   ChatModelProvider,
 } from '@servix/types';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
+import { useQuery } from '@tanstack/react-query';
 import { qk, qs } from '@/lib/query-keys';
+import { useMobileServerApi } from '@/lib/use-server-api';
 
-export const useChats = (serverId: string, q?: string) =>
-  useQuery({
-    queryKey: qk(serverId).chats(q),
-    queryFn: () => serverApi<ChatListItem[]>(serverId, `/chats${qs({ q })}`),
+export const useChats = (serverId: string, q?: string) => {
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).chats(q),
+    queryFn: () => api<ChatListItem[]>(`/chats${qs({ q })}`),
     enabled: Boolean(serverId),
-    placeholderData: keepPreviousData,
     refetchInterval: 20_000,
   });
+};
 
-export const useChat = (serverId: string, id: string | null) =>
-  useQuery({
-    queryKey: qk(serverId).chat(id ?? ''),
-    queryFn: () => serverApi<ChatDetail>(serverId, `/chats/${id}`),
+export const useChat = (serverId: string, id: string | null) => {
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).chat(id ?? ''),
+    queryFn: () => api<ChatDetail>(`/chats/${id}`),
     enabled: Boolean(serverId && id),
     refetchInterval: (q) =>
       q.state.data?.messages.some((m) => m.status === 'pending') ? 1_000 : 15_000,
   });
+};
 
-export const useChatModels = (serverId: string) =>
-  useQuery({
-    queryKey: qk(serverId).chatModels,
-    queryFn: () => serverApi<ChatModelProvider[]>(serverId, '/chats/models'),
+export const useChatModels = (serverId: string) => {
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).chatModels,
+    queryFn: () => api<ChatModelProvider[]>('/chats/models'),
     enabled: Boolean(serverId),
     staleTime: 60_000,
   });
+};
 
-export const useChatPolicy = (serverId: string) =>
-  useQuery({
-    queryKey: qk(serverId).chatPolicy,
-    queryFn: () => serverApi<{ policy: ChatCommandPolicy }>(serverId, '/chats/policy'),
+export const useChatPolicy = (serverId: string) => {
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).chatPolicy,
+    queryFn: () => api<{ policy: ChatCommandPolicy }>('/chats/policy'),
     enabled: Boolean(serverId),
   });
+};

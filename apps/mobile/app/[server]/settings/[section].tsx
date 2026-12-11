@@ -13,6 +13,8 @@ const MOBILE_SECTION_SCOPES: Record<string, { scope: ConnectScope; requiresRemot
   security: { scope: 'security:manage', requiresRemoteAdmin: true },
   'remote-access': { scope: 'security:manage', requiresRemoteAdmin: true },
   certificates: { scope: 'security:manage', requiresRemoteAdmin: true },
+  jobs: { scope: 'automation:read', requiresRemoteAdmin: true },
+  'scheduled-jobs': { scope: 'automation:read', requiresRemoteAdmin: true },
   'packages-updates': { scope: 'packages:manage', requiresRemoteAdmin: true },
   packages: { scope: 'packages:manage', requiresRemoteAdmin: true },
   'boot-kernel': { scope: 'packages:manage', requiresRemoteAdmin: true },

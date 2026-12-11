@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 
 export default function AiAgentsScreen() {
   return (
-    <RemoteScreenGate feature={t('AI Agents')}>
+    <RemoteScreenGate feature={t('AI Agents')} requiredScope="ai:agents">
       <AiAgentsView />
     </RemoteScreenGate>
   );

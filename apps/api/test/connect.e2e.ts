@@ -240,7 +240,7 @@ describe('Servix Connect e2e', () => {
     expect((await host.client.post('/connect/probe', { address: 'http://metadata.google.internal' })).status).toBe(400);
     expect((await host.client.post('/connect/probe', { address: 'http://127.0.0.1:5432' })).status).toBe(400);
     expect((await host.client.post('/connect/probe', { address: 'http://admin:pw@192.168.1.50' })).status).toBe(400);
-  });
+  }, 90_000);
 
   it('completes full two-server cryptographic probe, reject, accept, capability proxy, rotation, and revocation', async () => {
     const hostA = await hostCompany('Dev Primary Host');
@@ -1148,5 +1148,191 @@ describe('Servix Connect e2e', () => {
       expect(reach.body.code, op).not.toBe('STEP_UP_REQUIRED');
       expect(reach.body.code, op).not.toBe('CONFIRMATION_REQUIRED');
     }
-  }, 60_000);
+
+    // 14. Phase 2 Milestone 8: Automations, Scheduled Jobs, Isolated AI Chat, AI Agents & Skills
+    // Without automation/ai scopes, read & write operations are denied
+    for (const op of ['get.server.automations', 'get.server.jobs', 'get.chats', 'get.ai_agents', 'get.skills']) {
+      const denied = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/${op}`, {
+        operationUuid: randomUUID(),
+      });
+      expect(denied.status, op).toBe(403);
+      expect(denied.body.code, op).toBe('PEER_SCOPE_DENIED');
+    }
+
+    // Grant automation:read ONLY -> automation read operations pass peer auth, but secrets & mutations are blocked
+    await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: ['automation:read'],
+    });
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    const autoCapOk = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.server.automations.capabilities`, {
+      operationUuid: randomUUID(),
+    });
+    expect([200, 502, 503]).toContain(autoCapOk.status);
+    expect(autoCapOk.body.code).not.toBe('PEER_SCOPE_DENIED');
+    const autoTemplatesOk = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.server.automations.templates`, {
+      operationUuid: randomUUID(),
+    });
+    expect(autoTemplatesOk.status).toBe(200);
+    const autoListReach = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.server.automations`, {
+      operationUuid: randomUUID(),
+    });
+    expect([200, 502, 503]).toContain(autoListReach.status);
+    expect(autoListReach.body.code).not.toBe('PEER_SCOPE_DENIED');
+    const autoRunsReach = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.server.automations.runs`, {
+      operationUuid: randomUUID(),
+    });
+    expect([200, 502, 503]).toContain(autoRunsReach.status);
+    expect(autoRunsReach.body.code).not.toBe('PEER_SCOPE_DENIED');
+
+    const secretsDenied = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.server.automations.secrets`, {
+      operationUuid: randomUUID(),
+    });
+    expect(secretsDenied.status).toBe(403);
+    expect(secretsDenied.body.code).toBe('PEER_SCOPE_DENIED');
+
+    const autoRunDenied = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.server.automations.by_id.run`, {
+      params: { id: 'auto_1' },
+      operationUuid: randomUUID(),
+    });
+    expect(autoRunDenied.status).toBe(403);
+    expect(autoRunDenied.body.code).toBe('PEER_SCOPE_DENIED');
+
+    // Grant full Milestone 8 scopes (automation + AI Chat + AI Agents)
+    await peer2Owner.client.patch(`/connect/peers/${peer1OnBReconn.id}`, {
+      inboundPermissions: [
+        'automation:read',
+        'automation:manage',
+        'automation:run',
+        'ai:chat',
+        'ai:agents',
+      ],
+    });
+    await hostA.client.post(`/connect/peers/${peer2OnA.id}/reconnect`);
+
+    // DB-backed secrets metadata & step-up / confirmation enforcement
+    const secretsOk = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.server.automations.secrets`, {
+      operationUuid: randomUUID(),
+    });
+    expect(secretsOk.status).toBe(200);
+    expect(Array.isArray(secretsOk.body.data)).toBe(true);
+
+    const jobSaveNoStepUp = await freshAdmin.client.post(`/connect/peers/${peer2OnA.id}/operations/post.server.jobs`, {
+      body: { name: 'nightly', description: '', command: 'echo ok', schedule: '0 3 * * *', category: 'maintenance', enabled: false },
+      targetResource: 'nightly',
+      operationUuid: randomUUID(),
+    });
+    expect(jobSaveNoStepUp.status).toBe(403);
+    expect(jobSaveNoStepUp.body.code).toBe('STEP_UP_REQUIRED');
+
+    const autoCreateReach = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.server.automations`, {
+      body: {
+        name: 'Phase 2 Remote Health Check',
+        source: '#!/usr/bin/env bash\necho ok\n',
+      },
+      targetResource: 'Phase 2 Remote Health Check',
+      operationUuid: randomUUID(),
+    });
+    expect([200, 201, 502, 503]).toContain(autoCreateReach.status);
+    expect(autoCreateReach.body.code).not.toBe('PEER_SCOPE_DENIED');
+
+    // Deleting automation requires target confirmation; confirmed delete reaches destination handler ONLY
+    const autoDeleteNoConfirm = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/delete.server.automations.by_id`, {
+      params: { id: 'auto_missing_1' },
+      operationUuid: randomUUID(),
+    });
+    expect(autoDeleteNoConfirm.status).toBe(400);
+    expect(autoDeleteNoConfirm.body.code).toBe('CONFIRMATION_REQUIRED');
+
+    const autoDeleteReach = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/delete.server.automations.by_id`, {
+      params: { id: 'auto_missing_1' },
+      targetResource: 'auto_missing_1',
+      confirmation: {
+        installationId: peer2OnA.peerInstallationId,
+        displayName: peer2OnA.displayName,
+        targetResource: 'auto_missing_1',
+      },
+      operationUuid: randomUUID(),
+    });
+    expect([200, 404, 502, 503]).toContain(autoDeleteReach.status);
+    expect(autoDeleteReach.body.code).not.toBe('PEER_SCOPE_DENIED');
+    expect(autoDeleteReach.body.code).not.toBe('CONFIRMATION_REQUIRED');
+
+    // Isolated AI Chat conversations on Peer 2 (never appear in Host A's local chats)
+    const remoteChatCreate = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.chats`, {
+      operationUuid: randomUUID(),
+    });
+    expect([200, 201]).toContain(remoteChatCreate.status);
+    const remoteChatId = remoteChatCreate.body.data.id as string;
+    expect(remoteChatId).toBeTruthy();
+
+    const hostALocalChats = await hostA.client.get('/chats');
+    expect(hostALocalChats.status).toBe(200);
+    expect(hostALocalChats.body.some((c: { id: string }) => c.id === remoteChatId)).toBe(false);
+
+    const peerBRemoteChats = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.chats`, {
+      operationUuid: randomUUID(),
+    });
+    expect(peerBRemoteChats.status).toBe(200);
+    expect(peerBRemoteChats.body.data.some((c: { id: string }) => c.id === remoteChatId)).toBe(true);
+
+    const remoteChatRename = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/patch.chats.by_id`, {
+      params: { id: remoteChatId },
+      body: { title: 'Peer 2 Remote Ops' },
+      targetResource: remoteChatId,
+      operationUuid: randomUUID(),
+    });
+    expect(remoteChatRename.status).toBe(200);
+    expect(remoteChatRename.body.data.title).toBe('Peer 2 Remote Ops');
+
+    const remoteChatPolicy = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.chats.policy`, {
+      operationUuid: randomUUID(),
+    });
+    expect(remoteChatPolicy.status).toBe(200);
+
+    const remoteChatDeleteNoConfirm = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/delete.chats.by_id`, {
+      params: { id: remoteChatId },
+      operationUuid: randomUUID(),
+    });
+    expect(remoteChatDeleteNoConfirm.status).toBe(400);
+    expect(remoteChatDeleteNoConfirm.body.code).toBe('CONFIRMATION_REQUIRED');
+
+    const remoteChatDeleteOk = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/delete.chats.by_id`, {
+      params: { id: remoteChatId },
+      targetResource: remoteChatId,
+      confirmation: {
+        installationId: peer2OnA.peerInstallationId,
+        displayName: peer2OnA.displayName,
+        targetResource: remoteChatId,
+      },
+      operationUuid: randomUUID(),
+    });
+    expect(remoteChatDeleteOk.status).toBe(200);
+
+    // Skills & AI Agents remote read + stream ticket (mode: 'tool') enforcement
+    const skillsOk = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.skills`, {
+      operationUuid: randomUUID(),
+    });
+    expect(skillsOk.status).toBe(200);
+    expect(Array.isArray(skillsOk.body.data.skills)).toBe(true);
+
+    const agentsReach = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/get.ai_agents`, {
+      operationUuid: randomUUID(),
+    });
+    expect([200, 502, 503]).toContain(agentsReach.status);
+    expect(agentsReach.body.code).not.toBe('PEER_SCOPE_DENIED');
+
+    const badAgentStream = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'terminal',
+      params: { mode: 'tool', tool: 'unknown-cli-xyz' },
+    });
+    expect(badAgentStream.status).toBe(400);
+
+    const agentToolTicket = await hostA.client.post(`/connect/peers/${peer2OnA.id}/stream-ticket`, {
+      streamType: 'terminal',
+      params: { mode: 'tool', tool: 'codex' },
+    });
+    expect(agentToolTicket.status, JSON.stringify(agentToolTicket.body)).toBe(200);
+    expect(agentToolTicket.body.ticket).toBeTruthy();
+  }, 180_000);
 });

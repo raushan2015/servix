@@ -1,13 +1,18 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** Take a conversation out of the list. */
 export function useArchiveChat() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (chatId: string) => api<void>(`/chats/${chatId}`, { method: 'DELETE' }),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['chats', 'list'] }),
-  });
+  return useScopedMutation<string, void>(
+    (serverId, chatId) =>
+      serverAwareApi<void>(serverId, `/chats/${chatId}`, {
+        method: 'DELETE',
+        targetResource: chatId,
+        remoteActionLabel: `Delete AI chat ${chatId}`,
+      }),
+    (qc, serverId) => invalidateServerQueries(qc, serverId, [['chats', 'list']]),
+  );
 }

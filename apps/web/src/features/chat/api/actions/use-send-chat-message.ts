@@ -1,9 +1,12 @@
 'use client';
 
 import type { ChatAttachment, ChatDetail, ChatMessageItem } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError } from '@/lib/api';
+import { ApiError } from '@/lib/api';
+import { t } from '@/lib/i18n';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 export type SendChatInput = string | { content: string; files?: File[] };
 
@@ -25,25 +28,32 @@ async function uploadChatAttachment(chatId: string, file: File): Promise<ChatAtt
 
 /** My message (with optional uploaded images/files); the pending answer comes back with it and is filled in by polling. */
 export function useSendChatMessage(chatId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: SendChatInput) => {
+  return useScopedMutation<SendChatInput, ChatMessageItem[]>(
+    async (serverId, input) => {
       const content = typeof input === 'string' ? input : input.content;
       const files = typeof input === 'string' ? [] : (input.files ?? []);
+      if (files.length > 0 && serverId !== 'local') {
+        throw new Error(t('Uploading local files to AI Chat is only available on the local server.'));
+      }
       const attachmentIds: string[] = [];
       for (const file of files) {
         const uploaded = await uploadChatAttachment(chatId, file);
         attachmentIds.push(uploaded.id);
       }
-      return api<ChatMessageItem[]>(`/chats/${chatId}/messages`, {
+      return serverAwareApi<ChatMessageItem[]>(serverId, `/chats/${chatId}/messages`, {
         method: 'POST',
         body: JSON.stringify({ content, ...(attachmentIds.length ? { attachmentIds } : {}) }),
+        targetResource: chatId,
+        remoteActionLabel: 'Send AI chat message',
       });
     },
-    onSuccess: (added) => {
-      qc.setQueryData<ChatDetail>(qk.chat(chatId), (c) => (c ? { ...c, messages: [...c.messages, ...added] } : c));
-      void qc.invalidateQueries({ queryKey: qk.chat(chatId) });
-      void qc.invalidateQueries({ queryKey: ['chats', 'list'] });
+    (qc, serverId, added) => {
+      const chatKey = qk.scoped(serverId, qk.chat(chatId));
+      qc.setQueryData<ChatDetail>(chatKey, (c) => (c ? { ...c, messages: [...c.messages, ...added] } : c));
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: chatKey }),
+        invalidateServerQueries(qc, serverId, [['chats', 'list']]),
+      ]);
     },
-  });
+  );
 }

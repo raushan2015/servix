@@ -1,14 +1,17 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Cancel an active WhatsApp Web QR pairing session. */
 export function useCancelHermesWhatsApp() {
-  return useMutation({
-    mutationFn: (pairingId: string) =>
-      api<{ ok: boolean }>(`/ai-agents/hermes/messaging/whatsapp/onboarding/${encodeURIComponent(pairingId)}`, {
+  return useScopedMutation<string, { ok: boolean }>(
+    (serverId, pairingId) =>
+      serverAwareApi<{ ok: boolean }>(serverId, `/ai-agents/hermes/messaging/whatsapp/onboarding/${encodeURIComponent(pairingId)}`, {
         method: 'DELETE',
+        targetResource: pairingId,
+        remoteActionLabel: 'Cancel Hermes WhatsApp onboarding',
       }),
-  });
+    () => undefined,
+  );
 }

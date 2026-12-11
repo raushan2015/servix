@@ -1,21 +1,22 @@
 'use client';
 
 import type { AutomationSummary } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function useRestoreVersion() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, versionId }: { id: string; versionId: string }) =>
+  return useScopedMutation<{ id: string; versionId: string }, AutomationSummary>(
+    (serverId, { id, versionId }) =>
       withStepUp(() =>
-        api<AutomationSummary>(`/server/automations/${encodeURIComponent(id)}/restore`, {
+        serverAwareApi<AutomationSummary>(serverId, `/server/automations/${encodeURIComponent(id)}/restore`, {
           method: 'POST',
           body: JSON.stringify({ versionId }),
+          targetResource: id,
+          remoteActionLabel: `Restore automation ${id}`,
         }),
       ),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

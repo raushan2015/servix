@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/empty-state';
 import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
 import {
@@ -21,9 +22,9 @@ import {
   sectionStyles,
   SettingsSectionShell,
 } from '@/features/server-settings/shared';
-import { serverApi } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { colors, radii, spacing } from '@/lib/theme';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import { agentTheme } from './agent-themes';
 import { AgentCard } from './components/agent-card';
 import { AgentLimits } from './components/agent-limits';
@@ -37,9 +38,13 @@ export function AiAgentsView() {
   const router = useRouter();
   const qc = useQueryClient();
   const { server, serverId } = useCurrentServer();
+  const { scopeId, api, can } = useMobileServerApi(serverId);
   const meQuery = useMe(serverId);
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canManage =
+    (!meQuery.data || hasPermission(meQuery.data, 'server:manage')) && can('ai:agents');
+  const canOpenTerminal = can('terminal:access');
 
+  const [prevScope, setPrevScope] = useState(scopeId);
   const [filter, setFilter] = useState<FilterTab>('all');
   const [selectedTool, setSelectedTool] = useState<AiAgentTool | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<AiAgentTool | null>(null);
@@ -57,44 +62,56 @@ export function AiAgentsView() {
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
+  if (prevScope !== scopeId) {
+    setPrevScope(scopeId);
+    setSelectedTool(null);
+    setConfirmRemove(null);
+    setConfirmInstall(null);
+    setActiveTaskId(null);
+    setConfiguringHermes(false);
+    setMessagingHermes(false);
+    setHermesError(null);
+    setFeedback(null);
+  }
+
   const agentsQuery = useQuery({
-    queryKey: ['server', serverId, 'ai-agents'],
-    queryFn: () => serverApi<AiAgentsOverview>(serverId, '/ai-agents'),
+    queryKey: ['server', scopeId, 'ai-agents'],
+    queryFn: () => api<AiAgentsOverview>('/ai-agents'),
     enabled: Boolean(serverId && canManage),
   });
 
   const hermesQuery = useQuery({
-    queryKey: ['server', serverId, 'ai-agents', 'hermes'],
-    queryFn: () => serverApi<HermesConfigOverview>(serverId, '/ai-agents/hermes'),
+    queryKey: ['server', scopeId, 'ai-agents', 'hermes'],
+    queryFn: () => api<HermesConfigOverview>('/ai-agents/hermes'),
     enabled: Boolean(serverId && canManage),
   });
 
   const taskQuery = useQuery({
-    queryKey: ['server', serverId, 'ai-agents', 'task', activeTaskId],
-    queryFn: () => serverApi<RuntimeTask>(serverId, `/ai-agents/tasks/${activeTaskId}`),
+    queryKey: ['server', scopeId, 'ai-agents', 'task', activeTaskId],
+    queryFn: () => api<RuntimeTask>(`/ai-agents/tasks/${activeTaskId}`),
     enabled: Boolean(serverId && activeTaskId),
     refetchInterval: (q) => (q.state.data?.state === 'running' ? 2000 : false),
   });
 
   useEffect(() => {
     if (taskQuery.data?.state === 'done' || taskQuery.data?.state === 'failed') {
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents'] });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents', 'hermes'] });
+      void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents'] });
+      void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents', 'hermes'] });
     }
-  }, [taskQuery.data?.id, taskQuery.data?.state, qc, serverId]);
+  }, [taskQuery.data?.id, taskQuery.data?.state, qc, scopeId]);
 
   const effectiveNow = Math.max(now, agentsQuery.dataUpdatedAt || 0);
 
   const invalidateHermes = () => {
-    void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents'] });
-    void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents', 'hermes'] });
+    void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents'] });
+    void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents', 'hermes'] });
   };
 
   const refreshFresh = useMutation({
-    mutationFn: () => serverApi<AiAgentsOverview>(serverId, '/ai-agents?fresh=true'),
+    mutationFn: () => api<AiAgentsOverview>('/ai-agents?fresh=true'),
     onSuccess: (freshData) => {
-      qc.setQueryData(['server', serverId, 'ai-agents'], freshData);
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents', 'hermes'] });
+      qc.setQueryData(['server', scopeId, 'ai-agents'], freshData);
+      void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents', 'hermes'] });
       setNow(Date.now());
       setFeedback({ tone: 'ok', text: t('Checked latest versions for all AI agents.') });
     },
@@ -107,9 +124,11 @@ export function AiAgentsView() {
 
   const installMutation = useMutation({
     mutationFn: (payload: { tools: string[]; update: boolean }) =>
-      serverApi<RuntimeTask>(serverId, '/ai-agents/install', {
+      api<RuntimeTask>('/ai-agents/install', {
         method: 'POST',
         body: JSON.stringify(payload),
+        targetResource: payload.tools.join(', '),
+        remoteActionLabel: payload.update ? 'Update AI agents' : 'Install AI agents',
       }),
     onSuccess: (task) => {
       setConfirmInstall(null);
@@ -128,14 +147,16 @@ export function AiAgentsView() {
 
   const signOutMutation = useMutation({
     mutationFn: (toolKey: string) =>
-      serverApi(serverId, `/ai-agents/${encodeURIComponent(toolKey)}/sign-out`, {
+      api(`/ai-agents/${encodeURIComponent(toolKey)}/sign-out`, {
         method: 'POST',
         body: '{}',
+        targetResource: toolKey,
+        remoteActionLabel: `Sign out AI agent ${toolKey}`,
       }),
     onSuccess: () => {
       setSelectedTool(null);
       setFeedback({ tone: 'ok', text: t('Signed out of AI agent account.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents'] });
+      void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents'] });
     },
     onError: (err) =>
       setFeedback({
@@ -146,14 +167,16 @@ export function AiAgentsView() {
 
   const removeMutation = useMutation({
     mutationFn: (toolKey: string) =>
-      serverApi(serverId, `/ai-agents/${encodeURIComponent(toolKey)}`, {
+      api(`/ai-agents/${encodeURIComponent(toolKey)}`, {
         method: 'DELETE',
+        targetResource: toolKey,
+        remoteActionLabel: `Remove AI agent ${toolKey}`,
       }),
     onSuccess: () => {
       setConfirmRemove(null);
       setSelectedTool(null);
       setFeedback({ tone: 'ok', text: t('AI agent removed from server.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents'] });
+      void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents'] });
     },
     onError: (err) => {
       setConfirmRemove(null);
@@ -166,13 +189,15 @@ export function AiAgentsView() {
 
   const configureHermesMutation = useMutation({
     mutationFn: (payload: ConfigureHermesProviderInput) =>
-      serverApi<HermesConfigOverview>(serverId, '/ai-agents/hermes/providers', {
+      api<HermesConfigOverview>('/ai-agents/hermes/providers', {
         method: 'POST',
         body: JSON.stringify(payload),
+        targetResource: payload.provider,
+        remoteActionLabel: `Configure Hermes provider ${payload.provider}`,
       }),
     onSuccess: (next) => {
       setHermesError(null);
-      qc.setQueryData(['server', serverId, 'ai-agents', 'hermes'], next);
+      qc.setQueryData(['server', scopeId, 'ai-agents', 'hermes'], next);
       invalidateHermes();
       setFeedback({ tone: 'ok', text: t('Hermes provider saved.') });
     },
@@ -181,13 +206,15 @@ export function AiAgentsView() {
 
   const setHermesModelMutation = useMutation({
     mutationFn: (payload: SetHermesModelInput) =>
-      serverApi<HermesConfigOverview>(serverId, '/ai-agents/hermes/model', {
+      api<HermesConfigOverview>('/ai-agents/hermes/model', {
         method: 'PATCH',
         body: JSON.stringify(payload),
+        targetResource: payload.defaultModel,
+        remoteActionLabel: 'Set Hermes default model',
       }),
     onSuccess: (next) => {
       setHermesError(null);
-      qc.setQueryData(['server', serverId, 'ai-agents', 'hermes'], next);
+      qc.setQueryData(['server', scopeId, 'ai-agents', 'hermes'], next);
       invalidateHermes();
       setFeedback({ tone: 'ok', text: t('Hermes default model updated.') });
     },
@@ -196,12 +223,14 @@ export function AiAgentsView() {
 
   const removeHermesProviderMutation = useMutation({
     mutationFn: (provider: string) =>
-      serverApi<HermesConfigOverview>(serverId, `/ai-agents/hermes/providers/${encodeURIComponent(provider)}`, {
+      api<HermesConfigOverview>(`/ai-agents/hermes/providers/${encodeURIComponent(provider)}`, {
         method: 'DELETE',
+        targetResource: provider,
+        remoteActionLabel: `Remove Hermes provider ${provider}`,
       }),
     onSuccess: (next) => {
       setHermesError(null);
-      qc.setQueryData(['server', serverId, 'ai-agents', 'hermes'], next);
+      qc.setQueryData(['server', scopeId, 'ai-agents', 'hermes'], next);
       invalidateHermes();
     },
     onError: (err) => setHermesError(err instanceof Error ? err.message : t('Could not remove Hermes provider.')),
@@ -209,13 +238,15 @@ export function AiAgentsView() {
 
   const resetHermesSessionsMutation = useMutation({
     mutationFn: (payload: ResetHermesSessionsInput) =>
-      serverApi<{ cleared: number }>(serverId, '/ai-agents/hermes/sessions/reset', {
+      api<{ cleared: number }>('/ai-agents/hermes/sessions/reset', {
         method: 'POST',
         body: JSON.stringify(payload),
+        targetResource: payload.scope ?? 'mine',
+        remoteActionLabel: 'Reset Hermes sessions',
       }),
     onSuccess: (res) => {
       setHermesError(null);
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'ai-agents', 'hermes'] });
+      void qc.invalidateQueries({ queryKey: ['server', scopeId, 'ai-agents', 'hermes'] });
       setFeedback({ tone: 'ok', text: t('Cleared {count} Hermes chat sessions.', { count: res.cleared }) });
     },
     onError: (err) => setHermesError(err instanceof Error ? err.message : t('Could not reset Hermes sessions.')),
@@ -254,6 +285,7 @@ export function AiAgentsView() {
   return (
     <View style={styles.screen}>
       <AppHeader activeNav="ai-agents" title={t('AI Agents')} subtitle={server.name} />
+      <RemotePeerBanner />
 
       <SettingsSectionShell
         loading={agentsQuery.isPending && !data}
@@ -331,14 +363,16 @@ export function AiAgentsView() {
                     }
                   />
                 ) : null}
-                <Button
-                  label={t('Terminal')}
-                  size="sm"
-                  variant="secondary"
-                  icon={<Terminal size={13} color="#67e8f9" />}
-                  style={styles.terminalBtn}
-                  onPress={() => router.push(`/${serverId}/terminal` as never)}
-                />
+                {canOpenTerminal ? (
+                  <Button
+                    label={t('Terminal')}
+                    size="sm"
+                    variant="secondary"
+                    icon={<Terminal size={13} color="#67e8f9" />}
+                    style={styles.terminalBtn}
+                    onPress={() => router.push(`/${serverId}/terminal` as never)}
+                  />
+                ) : null}
               </View>
             </Card>
 
@@ -498,7 +532,7 @@ export function AiAgentsView() {
                   });
                 }}
               />
-              {activeTool.installed ? (
+              {activeTool.installed && canOpenTerminal ? (
                 <Button
                   label={t('Terminal')}
                   size="sm"
@@ -519,7 +553,7 @@ export function AiAgentsView() {
                   onPress={() => signOutMutation.mutate(activeTool.key)}
                 />
               ) : null}
-              {activeTool.installed ? (
+              {activeTool.installed && canOpenTerminal ? (
                 <Button
                   label={t('Remove')}
                   size="sm"

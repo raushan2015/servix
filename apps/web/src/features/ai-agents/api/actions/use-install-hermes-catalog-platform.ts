@@ -1,22 +1,23 @@
 'use client';
 
 import type { HermesMessagingActionResult } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Install a community catalog messaging adapter into Hermes Agent. */
 export function useInstallHermesCatalogPlatform() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) =>
-      api<HermesMessagingActionResult>(`/ai-agents/hermes/messaging/catalog/${encodeURIComponent(name)}/install`, {
+  return useScopedMutation<string, HermesMessagingActionResult>(
+    (serverId, name) =>
+      serverAwareApi<HermesMessagingActionResult>(serverId, `/ai-agents/hermes/messaging/catalog/${encodeURIComponent(name)}/install`, {
         method: 'POST',
         body: '{}',
+        targetResource: name,
+        remoteActionLabel: `Install Hermes catalog adapter ${name}`,
       }),
-    onSuccess: (res) => {
-      if (res.overview) qc.setQueryData(qk.aiAgentHermesMessaging, res.overview);
-      void qc.invalidateQueries({ queryKey: qk.aiAgentHermesMessaging });
+    (qc, serverId, res) => {
+      if (res.overview) qc.setQueryData(qk.scoped(serverId, qk.aiAgentHermesMessaging), res.overview);
+      return qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgentHermesMessaging) });
     },
-  });
+  );
 }

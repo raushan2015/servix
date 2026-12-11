@@ -1,23 +1,26 @@
 'use client';
 
 import type { HermesConfigOverview, HermesProviderId } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Remove stored credentials or endpoint config for a Hermes provider. */
 export function useRemoveHermesProvider() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (provider: HermesProviderId | string) =>
-      api<HermesConfigOverview>(`/ai-agents/hermes/providers/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
-    onSuccess: (next) => {
-      qc.setQueryData(qk.aiAgentHermes, next);
-      void Promise.all([
-        qc.invalidateQueries({ queryKey: qk.aiAgentHermes }),
-        qc.invalidateQueries({ queryKey: qk.aiAgents }),
-        qc.invalidateQueries({ queryKey: qk.chatModels }),
+  return useScopedMutation<HermesProviderId | string, HermesConfigOverview>(
+    (serverId, provider) =>
+      serverAwareApi<HermesConfigOverview>(serverId, `/ai-agents/hermes/providers/${encodeURIComponent(provider)}`, {
+        method: 'DELETE',
+        targetResource: String(provider),
+        remoteActionLabel: `Remove Hermes provider ${provider}`,
+      }),
+    (qc, serverId, next) => {
+      qc.setQueryData(qk.scoped(serverId, qk.aiAgentHermes), next);
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgentHermes) }),
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgents) }),
+        qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.chatModels) }),
       ]);
     },
-  });
+  );
 }

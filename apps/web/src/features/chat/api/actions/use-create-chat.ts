@@ -1,18 +1,23 @@
 'use client';
 
 import type { ChatDetail } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** A new, empty conversation. */
 export function useCreateChat() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<ChatDetail>('/chats', { method: 'POST' }),
-    onSuccess: (chat) => {
-      qc.setQueryData(qk.chat(chat.id), chat);
-      void qc.invalidateQueries({ queryKey: ['chats', 'list'] });
+  return useScopedMutation<void, ChatDetail>(
+    (serverId) =>
+      serverAwareApi<ChatDetail>(serverId, '/chats', {
+        method: 'POST',
+        targetResource: 'chats',
+        remoteActionLabel: 'Start AI chat conversation',
+      }),
+    (qc, serverId, chat) => {
+      qc.setQueryData(qk.scoped(serverId, qk.chat(chat.id)), chat);
+      return invalidateServerQueries(qc, serverId, [['chats', 'list']]);
     },
-  });
+  );
 }

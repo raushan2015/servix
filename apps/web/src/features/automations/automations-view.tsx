@@ -22,6 +22,8 @@ import {
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
+import { useActiveServer } from '@/features/connect/active-server-context';
+import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
 import { Btn } from '@/features/server/settings/components/btn';
 import { FeedbackBar } from '@/features/server/settings/components/feedback-bar';
@@ -70,14 +72,23 @@ import { WorkspaceHeader, type WorkspaceSubTab } from './components/workspace-he
 type TopTab = 'scripts' | 'history' | 'templates' | 'system-jobs';
 
 export function AutomationsView() {
+  const { activeId } = useActiveServer();
+  return <AutomationsWorkspace key={activeId} />;
+}
+
+function AutomationsWorkspace() {
+  const { isRemote, activeServer, hasScope } = useActiveServer();
   const me = useMe().data;
   const perms = me?.permissions ?? [];
-  const canReadLogs = perms.includes('automation:read_logs');
-  const canEdit = perms.includes('automation:edit');
-  const canRun = perms.includes('automation:run');
-  const canPublish = perms.includes('automation:publish');
-  const canPrivileged = perms.includes('automation:privileged');
-  const canManageSecrets = perms.includes('automation:secrets');
+  const canRemoteRead = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('automation:read'));
+  const canRemoteManage = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('automation:manage'));
+  const canRemoteRun = !isRemote || (activeServer.supportsRemoteAdmin && (hasScope('automation:run') || hasScope('automation:manage')));
+  const canReadLogs = perms.includes('automation:read_logs') && canRemoteRead;
+  const canEdit = perms.includes('automation:edit') && canRemoteManage;
+  const canRun = perms.includes('automation:run') && canRemoteRun;
+  const canPublish = perms.includes('automation:publish') && canRemoteManage;
+  const canPrivileged = perms.includes('automation:privileged') && canRemoteManage;
+  const canManageSecrets = perms.includes('automation:secrets') && canRemoteManage;
 
   const fb = useFeedback();
   const [topTab, setTopTab] = useState<TopTab>('scripts');
@@ -402,6 +413,8 @@ export function AutomationsView() {
           )}
         </div>
       </header>
+
+      {isRemote && !canEdit && !canRun && <RemoteReadOnlyBanner />}
 
       {/* Slim KPI Strip + Cron Warning */}
       <AutomationKpiStrip overview={listQuery.data} />

@@ -42,6 +42,7 @@ export function JobListCard(props: {
   checked: Set<string>;
   loading: boolean;
   canManage: boolean;
+  canRun?: boolean;
   onFilter: (f: JobFilter) => void;
   onSort: (s: JobSort) => void;
   onPage: (p: number) => void;
@@ -127,7 +128,7 @@ export function JobListCard(props: {
           {props.loading && <p className="p-[0.7rem] text-[0.78rem] text-ink-2">{t('Reading crontabs…')}</p>}
           {!props.loading && !rows.length && <p className="p-[0.7rem] text-[0.78rem] text-ink-2">{t('No scheduled jobs match. Add Job creates one.')}</p>}
           {rows.map((j, i) => (
-            <JobRow key={j.id} n={props.offset + i + 1} j={j} now={props.now} selected={props.selected === j.id} checked={checked.has(j.id)} canManage={props.canManage} onSelect={() => props.onSelect(j.id)} onCheck={(v) => props.onCheck([j.id], v)} onAction={(a) => props.onAction(j, a)} />
+            <JobRow key={j.id} n={props.offset + i + 1} j={j} now={props.now} selected={props.selected === j.id} checked={checked.has(j.id)} canManage={props.canManage} canRun={props.canRun} onSelect={() => props.onSelect(j.id)} onCheck={(v) => props.onCheck([j.id], v)} onAction={(a) => props.onAction(j, a)} />
           ))}
         </div>
         <footer className="flex h-[2.5rem] shrink-0 items-center gap-[0.8rem]">

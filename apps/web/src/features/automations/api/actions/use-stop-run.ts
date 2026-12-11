@@ -1,21 +1,22 @@
 'use client';
 
 import type { AutomationStopResult } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function useStopRun() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (runId: string) =>
+  return useScopedMutation<string, AutomationStopResult>(
+    (serverId, runId) =>
       withStepUp(() =>
-        api<AutomationStopResult>(`/server/automations/runs/${encodeURIComponent(runId)}/stop`, {
+        serverAwareApi<AutomationStopResult>(serverId, `/server/automations/runs/${encodeURIComponent(runId)}/stop`, {
           method: 'POST',
           body: JSON.stringify({}),
+          targetResource: runId,
+          remoteActionLabel: `Stop automation run ${runId}`,
         }),
       ),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

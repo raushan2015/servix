@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 
 export default function AutomationsScreen() {
   return (
-    <RemoteScreenGate feature={t('Automation')}>
+    <RemoteScreenGate feature={t('Automation')} requiredScope="automation:read">
       <AutomationsView />
     </RemoteScreenGate>
   );

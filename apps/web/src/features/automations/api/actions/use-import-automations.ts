@@ -1,21 +1,25 @@
 'use client';
 
 import type { AutomationImportResult, AutomationLanguage } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function useImportAutomations() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { format: 'auto' | 'json' | 'cron' | 'script'; filename?: string; text: string; language?: AutomationLanguage }) =>
+  return useScopedMutation<
+    { format: 'auto' | 'json' | 'cron' | 'script'; filename?: string; text: string; language?: AutomationLanguage },
+    AutomationImportResult
+  >(
+    (serverId, body) =>
       withStepUp(() =>
-        api<AutomationImportResult>('/server/automations/import', {
+        serverAwareApi<AutomationImportResult>(serverId, '/server/automations/import', {
           method: 'POST',
           body: JSON.stringify(body),
+          targetResource: body.filename ?? body.format,
+          remoteActionLabel: 'Import automations',
         }),
       ),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

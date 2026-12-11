@@ -3,6 +3,7 @@
 import { BookOpenCheck, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PageHeader } from '@/components/page/page-header';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { useMe } from '@/features/profile/api/queries';
 import { useSkillLibrary } from './api/queries';
 import { SkillCard } from './components/skill-card';
@@ -16,9 +17,18 @@ type Show = 'all' | 'used' | 'core' | 'optional';
 
 /** AI › Skills: the library of skills, and which of them are on the server for every AI agent there. */
 export function SkillsView() {
+  const { activeId } = useActiveServer();
+  return <SkillsWorkspace key={activeId} />;
+}
+
+function SkillsWorkspace() {
+  const { isRemote, activeServer, hasScope } = useActiveServer();
   const { data: library } = useSkillLibrary();
   const me = useMe();
   const perms = me.data?.permissions ?? [];
+  const canManage =
+    perms.includes('server:manage') &&
+    (!isRemote || (activeServer.supportsRemoteAdmin && hasScope('ai:agents')));
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
   const [show, setShow] = useState<Show>('all');
@@ -51,8 +61,8 @@ export function SkillsView() {
           <span className="flex items-center gap-[0.45rem] rounded-[0.5rem] border border-line bg-panel px-[0.8rem] py-[0.5rem] text-[0.8rem] text-ink">
             <BookOpenCheck className="h-[1rem] w-[1rem] text-brand-2" /> <strong className="text-white">{total}</strong> {t('skills ·')} <strong className="text-white">{used}</strong> {t('on this server')}
           </span>
-          {library && <SkillScriptsToggle allow={library.settings.allowScripts} canManage={perms.includes('server:manage')} />}
-          {library && perms.includes('server:manage') && <SkillUpdates />}
+          {library && <SkillScriptsToggle allow={library.settings.allowScripts} canManage={canManage} />}
+          {library && canManage && <SkillUpdates />}
           <p className="text-[0.7rem] text-muted">{t('Imported from Hermes Agent by Nous Research and Archify by tt-a1i (MIT / Apache-2.0), pinned versions — see Source in each skill.')}</p>
         </div>
         <div className="mt-[0.7rem] flex flex-wrap items-center gap-[0.5rem]">
@@ -87,7 +97,7 @@ export function SkillsView() {
       </section>
       <div className="lg:col-start-3 lg:row-start-1 flex min-h-0 w-[24rem] max-lg:max-w-full flex-col pt-[0.4rem]">
         {library && selected ? (
-          <SkillDetail skillKey={selected} library={library} canEdit={perms.includes('server:manage')} onClose={() => setSelected(null)} />
+          <SkillDetail skillKey={selected} library={library} canEdit={canManage} onClose={() => setSelected(null)} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-line p-[1.2rem] text-center text-[0.8rem] text-ink-2">
             <p>{t('Select a skill to read it and put it on the server.')}</p>

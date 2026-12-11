@@ -1,21 +1,29 @@
 'use client';
 
 import type { AutomationSummary, AutomationVersion } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function usePublishAutomation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, note, enableSchedule }: { id: string; note?: string; enableSchedule?: boolean }) =>
+  return useScopedMutation<
+    { id: string; note?: string; enableSchedule?: boolean },
+    { summary: AutomationSummary; version: AutomationVersion }
+  >(
+    (serverId, { id, note, enableSchedule }) =>
       withStepUp(() =>
-        api<{ summary: AutomationSummary; version: AutomationVersion }>(
+        serverAwareApi<{ summary: AutomationSummary; version: AutomationVersion }>(
+          serverId,
           `/server/automations/${encodeURIComponent(id)}/publish`,
-          { method: 'POST', body: JSON.stringify({ note: note ?? '', enableSchedule }) },
+          {
+            method: 'POST',
+            body: JSON.stringify({ note: note ?? '', enableSchedule }),
+            targetResource: id,
+            remoteActionLabel: `Publish automation ${id}`,
+          },
         ),
       ),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

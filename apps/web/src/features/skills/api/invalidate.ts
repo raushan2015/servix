@@ -1,9 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { invalidateServerQueries } from '@/lib/use-server-api';
 
 /** Everything that shows which skills are in use (library, details, agents). */
-export function invalidateSkills(qc: QueryClient) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: ['skills'] }),
-    qc.invalidateQueries({ queryKey: ['agents'] }),
-  ]);
+export function invalidateSkills(qc: QueryClient, serverId = 'local') {
+  return invalidateServerQueries(qc, serverId, [['skills'], ['agents']]);
 }

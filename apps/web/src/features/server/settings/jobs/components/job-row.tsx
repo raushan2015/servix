@@ -10,7 +10,7 @@ export type JobAction = 'run' | 'toggle' | 'edit' | 'duplicate' | 'delete';
 
 const iconBtn = 'flex h-[1.6rem] w-[2.45rem] items-center justify-center rounded-[0.3rem] border disabled:cursor-not-allowed disabled:opacity-35';
 
-export function JobRow({ n, j, now, selected, checked, canManage, onSelect, onCheck, onAction }: { n: number; j: ScheduledJob; now: number; selected: boolean; checked: boolean; canManage: boolean; onSelect: () => void; onCheck: (v: boolean) => void; onAction: (a: JobAction) => void }) {
+export function JobRow({ n, j, now, selected, checked, canManage, canRun = canManage, onSelect, onCheck, onAction }: { n: number; j: ScheduledJob; now: number; selected: boolean; checked: boolean; canManage: boolean; canRun?: boolean; onSelect: () => void; onCheck: (v: boolean) => void; onAction: (a: JobAction) => void }) {
   const editable = canManage && j.managed;
   return (
     <div
@@ -43,7 +43,7 @@ export function JobRow({ n, j, now, selected, checked, canManage, onSelect, onCh
         <span className={`rounded-[0.25rem] border px-[0.35rem] text-[0.7rem] ${j.enabled ? 'border-green/40 bg-green/10 text-green' : 'border-red/50 bg-red/15 text-[#ff8a9a]'}`}>{j.enabled ? t('Enabled') : t('Disabled')}</span>
       </span>
       <span className="flex justify-end gap-[0.35rem] pr-[0.4rem]">
-        <button type="button" aria-label={t('Run {name} now', { name: j.name })} title={t('Run now')} disabled={!canManage || (!j.managed && j.user !== 'root')} onClick={() => onAction('run')} className={`${iconBtn} border-green/30 bg-green/10 text-green hover:bg-green/20`}>
+        <button type="button" aria-label={t('Run {name} now', { name: j.name })} title={t('Run now')} disabled={!canRun || (!j.managed && j.user !== 'root')} onClick={() => onAction('run')} className={`${iconBtn} border-green/30 bg-green/10 text-green hover:bg-green/20`}>
           <Play className="h-[0.85rem] w-[0.85rem]" fill="currentColor" />
         </button>
         <button

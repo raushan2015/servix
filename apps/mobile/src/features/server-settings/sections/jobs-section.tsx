@@ -1,5 +1,5 @@
 import type { JobCategory, JobsOverview, ScheduledJob } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Button } from '@/components/button';
@@ -8,10 +8,9 @@ import { ConfirmSheet } from '@/components/confirm-sheet';
 import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { TextField } from '@/components/text-field';
-import { serverApi } from '@/lib/api';
 import { t, tk } from '@/lib/i18n';
-import { withStepUp } from '@/lib/step-up';
 import { colors, radii, spacing } from '@/lib/theme';
+import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   type FeedbackBannerState,
   sectionStyles,
@@ -68,7 +67,8 @@ export function JobsSection({
   serverId: string;
   canManage: boolean;
 }) {
-  const qc = useQueryClient();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
+  const canRun = canManage || can('automation:run');
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState<JobFormState>(EMPTY_FORM);
@@ -76,21 +76,22 @@ export function JobsSection({
   const [pendingDelete, setPendingDelete] = useState<ScheduledJob | null>(null);
 
   const jobsQuery = useQuery({
-    queryKey: ['server', serverId, 'settings', 'jobs'],
-    queryFn: () => serverApi<JobsOverview>(serverId, '/server/jobs'),
+    queryKey: ['server', scopeId, 'settings', 'jobs'],
+    queryFn: () => api<JobsOverview>('/server/jobs'),
   });
 
   const runJob = useMutation({
     mutationFn: (id: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/jobs/run', {
-          method: 'POST',
-          body: JSON.stringify({ id }),
-        }),
-      ),
+      api('/server/jobs/run', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+        requiresStepUp: true,
+        targetResource: id,
+        remoteActionLabel: 'Run scheduled job',
+      }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Scheduled job started.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'jobs'] });
+      void invalidate(['server', scopeId, 'settings', 'jobs']);
     },
     onError: (err) =>
       setFeedback({
@@ -101,18 +102,19 @@ export function JobsSection({
 
   const toggleJob = useMutation({
     mutationFn: (body: { id: string; enabled: boolean }) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/jobs/enable', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        }),
-      ),
+      api('/server/jobs/enable', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        requiresStepUp: true,
+        targetResource: body.id,
+        remoteActionLabel: body.enabled ? 'Enable scheduled job' : 'Disable scheduled job',
+      }),
     onSuccess: (_res, vars) => {
       setFeedback({
         tone: 'ok',
         text: vars.enabled ? t('Scheduled job enabled.') : t('Scheduled job disabled.'),
       });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'jobs'] });
+      void invalidate(['server', scopeId, 'settings', 'jobs']);
     },
     onError: (err) =>
       setFeedback({
@@ -123,20 +125,21 @@ export function JobsSection({
 
   const saveJob = useMutation({
     mutationFn: (payload: JobFormState) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/jobs', {
-          method: 'POST',
-          body: JSON.stringify({
-            ...(payload.id ? { id: payload.id } : {}),
-            name: payload.name.trim(),
-            description: payload.description.trim(),
-            schedule: payload.schedule.trim(),
-            command: payload.command.trim(),
-            category: payload.category,
-            enabled: payload.enabled,
-          }),
+      api('/server/jobs', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(payload.id ? { id: payload.id } : {}),
+          name: payload.name.trim(),
+          description: payload.description.trim(),
+          schedule: payload.schedule.trim(),
+          command: payload.command.trim(),
+          category: payload.category,
+          enabled: payload.enabled,
         }),
-      ),
+        requiresStepUp: true,
+        targetResource: payload.name.trim() || 'scheduled-job',
+        remoteActionLabel: payload.id ? `Update scheduled job ${payload.name.trim()}` : `Create scheduled job ${payload.name.trim()}`,
+      }),
     onSuccess: (_res, vars) => {
       setEditorOpen(false);
       setForm(EMPTY_FORM);
@@ -145,7 +148,7 @@ export function JobsSection({
         tone: 'ok',
         text: vars.id ? t('Scheduled job updated.') : t('Scheduled job created.'),
       });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'jobs'] });
+      void invalidate(['server', scopeId, 'settings', 'jobs']);
     },
     onError: (err) => {
       setFormError(err instanceof Error ? err.message : t('Could not save job.'));
@@ -154,16 +157,17 @@ export function JobsSection({
 
   const deleteJob = useMutation({
     mutationFn: (id: string) =>
-      withStepUp(serverId, () =>
-        serverApi(serverId, '/server/jobs/delete', {
-          method: 'POST',
-          body: JSON.stringify({ id }),
-        }),
-      ),
+      api('/server/jobs/delete', {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+        requiresStepUp: true,
+        targetResource: id,
+        remoteActionLabel: `Delete scheduled job ${id}`,
+      }),
     onSuccess: () => {
       setPendingDelete(null);
       setFeedback({ tone: 'ok', text: t('Scheduled job deleted.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'settings', 'jobs'] });
+      void invalidate(['server', scopeId, 'settings', 'jobs']);
     },
     onError: (err) => {
       setPendingDelete(null);
@@ -285,9 +289,9 @@ export function JobsSection({
                     </Text>
                   ) : null}
 
-                  {canManage ? (
+                  {canManage || canRun ? (
                     <View style={styles.jobActions}>
-                      {job.managed || job.user === 'root' ? (
+                      {canRun && (job.managed || job.user === 'root') ? (
                         <Button
                           label={t('Run')}
                           size="sm"
@@ -296,7 +300,7 @@ export function JobsSection({
                           onPress={() => runJob.mutate(job.id)}
                         />
                       ) : null}
-                      {job.managed ? (
+                      {canManage && job.managed ? (
                         <>
                           <Button
                             label={job.enabled ? t('Disable') : t('Enable')}
@@ -320,14 +324,14 @@ export function JobsSection({
                             onPress={() => setPendingDelete(job)}
                           />
                         </>
-                      ) : (
+                      ) : canManage ? (
                         <Button
                           label={t('Duplicate')}
                           size="sm"
                           variant="ghost"
                           onPress={() => openDuplicate(job)}
                         />
-                      )}
+                      ) : null}
                     </View>
                   ) : null}
                 </View>

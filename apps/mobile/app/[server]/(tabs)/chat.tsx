@@ -8,7 +8,7 @@ import { colors } from '@/lib/theme';
 
 export default function ChatTabScreen() {
   return (
-    <RemoteScreenGate feature={t('AI Chat')} showBack={false}>
+    <RemoteScreenGate feature={t('AI Chat')} showBack={false} requiredScope="ai:chat">
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <ChatView />
       </SafeAreaView>

@@ -1,23 +1,24 @@
 'use client';
 
 import type { AutomationRunStarted } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function useRunAutomation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, versionId }: { id: string; versionId?: string }) => {
+  return useScopedMutation<{ id: string; versionId?: string }, AutomationRunStarted>(
+    (serverId, { id, versionId }) => {
       const idempotencyKey = `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
       return withStepUp(() =>
-        api<AutomationRunStarted>(`/server/automations/${encodeURIComponent(id)}/run`, {
+        serverAwareApi<AutomationRunStarted>(serverId, `/server/automations/${encodeURIComponent(id)}/run`, {
           method: 'POST',
           body: JSON.stringify({ idempotencyKey, versionId }),
+          targetResource: id,
+          remoteActionLabel: `Run automation ${id}`,
         }),
       );
     },
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

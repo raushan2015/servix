@@ -2,21 +2,22 @@
 
 import type { AutomationSummary } from '@servix/types';
 import type { AutomationDraftInput } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function useSaveDraft() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Partial<AutomationDraftInput> }) =>
+  return useScopedMutation<{ id: string; patch: Partial<AutomationDraftInput> }, AutomationSummary>(
+    (serverId, { id, patch }) =>
       withStepUp(() =>
-        api<AutomationSummary>(`/server/automations/${encodeURIComponent(id)}`, {
+        serverAwareApi<AutomationSummary>(serverId, `/server/automations/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           body: JSON.stringify(patch),
+          targetResource: id,
+          remoteActionLabel: `Save automation draft ${id}`,
         }),
       ),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

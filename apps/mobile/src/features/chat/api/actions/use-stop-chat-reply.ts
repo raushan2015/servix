@@ -1,14 +1,16 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
+import { useMutation } from '@tanstack/react-query';
 import { qk } from '@/lib/query-keys';
+import { useMobileServerApi } from '@/lib/use-server-api';
 
 export function useStopChatReply(serverId: string, chatId: string) {
-  const qc = useQueryClient();
+  const { scopeId, api, invalidate } = useMobileServerApi(serverId);
   return useMutation({
     mutationFn: (messageId: string) =>
-      serverApi<void>(serverId, `/chats/${chatId}/messages/${messageId}/stop`, {
+      api<void>(`/chats/${chatId}/messages/${messageId}/stop`, {
         method: 'POST',
+        targetResource: chatId,
+        remoteActionLabel: 'Stop AI chat reply',
       }),
-    onSettled: () => void qc.invalidateQueries({ queryKey: qk(serverId).chat(chatId) }),
+    onSettled: () => void invalidate(qk(scopeId).chat(chatId)),
   });
 }

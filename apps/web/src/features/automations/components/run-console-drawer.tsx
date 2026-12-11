@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Btn } from '@/features/server/settings/components/btn';
 import { Badge } from '@/features/server/settings/components/status-dot';
 import { dateTime, downloadText, duration } from '@/features/server/settings/settings-format';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { t } from '@/lib/i18n';
 import { fetchAutomationLogChunk } from '../api/queries';
 import { RUN_STATUS_TONE, runStatusLabel } from '../automations-format';
@@ -51,6 +52,7 @@ export function RunConsoleDrawer({
   onRefresh: () => void;
   onStopRun: (runId: string) => void;
 }) {
+  const { activeId: serverId } = useActiveServer();
   const [paneTab, setPaneTab] = useState<'logs' | 'details'>('logs');
   const [logSearch, setLogSearch] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
@@ -87,7 +89,7 @@ export function RunConsoleDrawer({
 
     const poll = async () => {
       try {
-        const chunk = await fetchAutomationLogChunk(activeRunId, activeAutoId, offsetRef.current, 65_536);
+        const chunk = await fetchAutomationLogChunk(activeRunId, activeAutoId, offsetRef.current, 65_536, serverId);
         if (cancelled) return;
         const startOfRun = offsetRef.current === 0;
         offsetRef.current = chunk.nextOffset;
@@ -118,7 +120,7 @@ export function RunConsoleDrawer({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [activeRunId, activeAutoId, canReadLogs]);
+  }, [activeRunId, activeAutoId, canReadLogs, serverId]);
 
   // Auto-scroll to bottom when live output appends
   useEffect(() => {

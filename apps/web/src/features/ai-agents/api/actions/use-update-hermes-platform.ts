@@ -2,22 +2,23 @@
 
 import type { HermesMessagingOverview } from '@servix/types';
 import type { UpdateHermesPlatformInput } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Update credentials, allowlists, or enablement state for a Hermes messaging platform. */
 export function useUpdateHermesPlatform() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ platform, ...body }: UpdateHermesPlatformInput & { platform: string }) =>
-      api<HermesMessagingOverview>(`/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}`, {
+  return useScopedMutation<UpdateHermesPlatformInput & { platform: string }, HermesMessagingOverview>(
+    (serverId, { platform, ...body }) =>
+      serverAwareApi<HermesMessagingOverview>(serverId, `/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}`, {
         method: 'PUT',
         body: JSON.stringify(body),
+        targetResource: platform,
+        remoteActionLabel: `Update Hermes ${platform} platform`,
       }),
-    onSuccess: (next) => {
-      qc.setQueryData(qk.aiAgentHermesMessaging, next);
-      void qc.invalidateQueries({ queryKey: qk.aiAgentHermes });
+    (qc, serverId, next) => {
+      qc.setQueryData(qk.scoped(serverId, qk.aiAgentHermesMessaging), next);
+      return qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgentHermes) });
     },
-  });
+  );
 }

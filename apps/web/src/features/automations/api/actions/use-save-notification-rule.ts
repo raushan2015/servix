@@ -1,8 +1,8 @@
 'use client';
 
 import type { AutomationNotificationChannel, AutomationNotificationRule } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { invalidateAutomations } from '../invalidate';
 
 export interface NotificationRuleInput {
@@ -19,13 +19,14 @@ export interface NotificationRuleInput {
 }
 
 export function useSaveNotificationRule() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, rule }: { id: string; rule: NotificationRuleInput }) =>
-      api<AutomationNotificationRule>(`/server/automations/${encodeURIComponent(id)}/notifications`, {
+  return useScopedMutation<{ id: string; rule: NotificationRuleInput }, AutomationNotificationRule>(
+    (serverId, { id, rule }) =>
+      serverAwareApi<AutomationNotificationRule>(serverId, `/server/automations/${encodeURIComponent(id)}/notifications`, {
         method: 'PUT',
         body: JSON.stringify(rule),
+        targetResource: id,
+        remoteActionLabel: `Save notification rule for automation ${id}`,
       }),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

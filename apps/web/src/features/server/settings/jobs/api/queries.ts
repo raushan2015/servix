@@ -34,7 +34,6 @@ export const useJobRuns = (id: string | null, limit = 5) => {
       serverAwareApi<JobRun[]>(activeId, `/server/jobs/runs?id=${encodeURIComponent(id!)}&limit=${limit}`),
     enabled: canRead && !!id,
     refetchInterval: 15_000,
-    placeholderData: keepPreviousData,
   });
 };
 

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Dialog } from '@/components/form/dialog';
 import { Btn } from '@/features/server/settings/components/btn';
 import { downloadText } from '@/features/server/settings/settings-format';
-import { api } from '@/lib/api';
+import { useServerApi } from '@/lib/use-server-api';
 import { t } from '@/lib/i18n';
 
 export function ExportAutomationDialog({
@@ -16,6 +16,7 @@ export function ExportAutomationDialog({
   automations: AutomationSummary[];
   onClose: () => void;
 }) {
+  const { api } = useServerApi();
   const [selected, setSelected] = useState<Set<string>>(() => new Set(automations.map((a) => a.id)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

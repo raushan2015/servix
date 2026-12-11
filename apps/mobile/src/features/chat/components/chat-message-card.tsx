@@ -24,6 +24,7 @@ export interface ChatMessageCardProps {
   chatId?: string;
   serverAddress?: string;
   authToken?: string | null;
+  isRemotePeer?: boolean;
   deciding: boolean;
   onDecide: (messageId: string, stepId: string, allow: boolean) => void;
   onDownloadAttachment?: (attachment: ChatAttachment) => void;
@@ -34,6 +35,7 @@ export function ChatMessageCard({
   chatId,
   serverAddress,
   authToken,
+  isRemotePeer = false,
   deciding,
   onDecide,
   onDownloadAttachment,
@@ -128,7 +130,7 @@ export function ChatMessageCard({
           {attachments.map((att) => {
             const isImage = PREVIEWABLE_IMAGE_MIMES.has(att.mimeType.toLowerCase());
             const inlineUri =
-              isImage && chatId && base
+              !isRemotePeer && isImage && chatId && base
                 ? `${base}/api/v1/chats/${chatId}/attachments/${att.id}?inline=1`
                 : null;
             return (
@@ -174,7 +176,7 @@ export function ChatMessageCard({
                     </View>
                     <Text style={styles.attSize}>{bytes(att.size)}</Text>
                   </View>
-                  {onDownloadAttachment ? (
+                  {onDownloadAttachment && !isRemotePeer ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={t('Download {name}', { name: att.name })}

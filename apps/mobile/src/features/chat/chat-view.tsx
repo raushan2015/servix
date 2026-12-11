@@ -54,6 +54,7 @@ import { IconButton } from '@/components/icon-button';
 import { ListRow } from '@/components/list-row';
 import { Sheet } from '@/components/sheet';
 import { Skeleton } from '@/components/skeleton';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
 import { useFileList, useFileRoots } from '@/features/server-files/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
@@ -85,10 +86,17 @@ const PROMPT_SUGGESTIONS = [
 type ChatMode = 'chat' | 'tools' | 'history';
 
 export function ChatView() {
+  const { serverId, activePeerId } = useCurrentServer();
+  return <ChatWorkspace key={`${serverId}::${activePeerId ?? 'local'}`} />;
+}
+
+function ChatWorkspace() {
   const router = useRouter();
-  const { server, serverId } = useCurrentServer();
+  const { server, serverId, activePeer, isRemotePeer, hasScope } = useCurrentServer();
   const meQuery = useMe(serverId);
-  const canChat = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canChat =
+    (!meQuery.data || hasPermission(meQuery.data, 'server:manage')) &&
+    (!isRemotePeer || (Boolean(activePeer?.supportsRemoteAdmin) && hasScope('ai:chat')));
 
   const [mode, setMode] = useState<ChatMode>('chat');
   const [pickedChatId, setPickedChatId] = useState<string | null>(null);
@@ -503,6 +511,8 @@ export function ChatView() {
         </Pressable>
       </View>
 
+      <RemotePeerBanner />
+
       {noAgent ? (
         <View style={styles.warningBanner}>
           <Text style={styles.warningText}>
@@ -580,12 +590,13 @@ export function ChatView() {
                   chatId={activeChat?.id ?? selectedChatId ?? undefined}
                   serverAddress={server.address}
                   authToken={authToken}
+                  isRemotePeer={isRemotePeer}
                   deciding={decideStep.isPending}
                   onDownloadAttachment={(att) => {
                     const targetId = activeChat?.id ?? selectedChatId;
                     if (!targetId) return;
                     setSendError(null);
-                    void downloadChatAttachment(serverId, server.address, targetId, att).catch(
+                    void downloadChatAttachment(serverId, server.address, targetId, att, isRemotePeer).catch(
                       (err: unknown) =>
                         setSendError(err instanceof Error ? err.message : t('Download failed')),
                     );
@@ -632,7 +643,9 @@ export function ChatView() {
                 <View style={styles.connectedPill}>
                   <View style={styles.connectedDot} />
                   <Text style={styles.connectedText}>
-                    {t('Connected to: {name}', { name: server.name })}
+                    {t('Connected to: {name}', {
+                      name: isRemotePeer ? (activePeer?.displayName ?? server.name) : server.name,
+                    })}
                   </Text>
                 </View>
               </View>
@@ -770,7 +783,7 @@ export function ChatView() {
         title={t('Attach to Chat')}
       >
         <View style={styles.attachSheetBody}>
-          {Platform.OS === 'web' ? (
+          {Platform.OS === 'web' && !isRemotePeer ? (
             <Button
               label={t('Choose images or files from device')}
               icon={<Upload size={15} color={colors.white} />}
@@ -778,27 +791,29 @@ export function ChatView() {
             />
           ) : null}
 
-          <View style={styles.attachSection}>
-            <Text style={styles.attachSectionTitle}>{t('Paste clipboard as file')}</Text>
-            <View style={styles.snippetRow}>
-              <TextInput
-                value={snippetName}
-                onChangeText={setSnippetName}
-                placeholder="snippet.txt"
-                placeholderTextColor={colors.muted}
-                style={styles.snippetInput}
-                accessibilityLabel={t('Attachment file name')}
-              />
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void handleAttachClipboard()}
-                style={styles.clipBtn}
-              >
-                <ClipboardPaste size={14} color={colors.white} />
-                <Text style={styles.clipBtnText}>{t('Paste & attach')}</Text>
-              </Pressable>
+          {!isRemotePeer ? (
+            <View style={styles.attachSection}>
+              <Text style={styles.attachSectionTitle}>{t('Paste clipboard as file')}</Text>
+              <View style={styles.snippetRow}>
+                <TextInput
+                  value={snippetName}
+                  onChangeText={setSnippetName}
+                  placeholder="snippet.txt"
+                  placeholderTextColor={colors.muted}
+                  style={styles.snippetInput}
+                  accessibilityLabel={t('Attachment file name')}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handleAttachClipboard()}
+                  style={styles.clipBtn}
+                >
+                  <ClipboardPaste size={14} color={colors.white} />
+                  <Text style={styles.clipBtnText}>{t('Paste & attach')}</Text>
+                </Pressable>
+              </View>
             </View>
-          </View>
+          ) : null}
 
           <View style={styles.attachSection}>
             <View style={styles.browserHeader}>

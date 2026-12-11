@@ -12,26 +12,26 @@ import type {
   UpdateHermesPlatformInput,
 } from '@servix/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { serverApi } from '@/lib/api';
+import { useMobileServerApi } from '@/lib/use-server-api';
 
 /** Queries and mutations for managing Hermes Agent's messaging gateway & platforms on mobile. */
 export function useHermesMessagingController(serverId: string, enabled: boolean, waPairingId: string | null) {
   const qc = useQueryClient();
-  const key = ['server', serverId, 'ai-agents', 'hermes', 'messaging'] as const;
-  const hermesKey = ['server', serverId, 'ai-agents', 'hermes'] as const;
+  const { scopeId, api } = useMobileServerApi(serverId);
+  const key = ['server', scopeId, 'ai-agents', 'hermes', 'messaging'] as const;
+  const hermesKey = ['server', scopeId, 'ai-agents', 'hermes'] as const;
 
   const query = useQuery({
     queryKey: key,
-    queryFn: () => serverApi<HermesMessagingOverview>(serverId, '/ai-agents/hermes/messaging'),
+    queryFn: () => api<HermesMessagingOverview>('/ai-agents/hermes/messaging'),
     enabled: Boolean(serverId && enabled),
     refetchInterval: (q) => (enabled && q.state.data?.gateway.running ? 10_000 : false),
   });
 
   const waQuery = useQuery({
-    queryKey: ['server', serverId, 'ai-agents', 'hermes', 'whatsapp', waPairingId] as const,
+    queryKey: ['server', scopeId, 'ai-agents', 'hermes', 'whatsapp', waPairingId] as const,
     queryFn: () =>
-      serverApi<HermesWhatsAppOnboardingStatus>(
-        serverId,
+      api<HermesWhatsAppOnboardingStatus>(
         `/ai-agents/hermes/messaging/whatsapp/onboarding/${encodeURIComponent(waPairingId!)}`,
       ),
     enabled: Boolean(serverId && waPairingId),
@@ -48,35 +48,43 @@ export function useHermesMessagingController(serverId: string, enabled: boolean,
 
   const controlGateway = useMutation({
     mutationFn: (input: ControlHermesGatewayInput) =>
-      serverApi<HermesMessagingOverview>(serverId, '/ai-agents/hermes/messaging/gateway', {
+      api<HermesMessagingOverview>('/ai-agents/hermes/messaging/gateway', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: 'hermes-gateway',
+        remoteActionLabel: `${input.action} Hermes messaging gateway`,
       }),
     onSuccess: (next) => syncOverview(next),
   });
 
   const updatePlatform = useMutation({
     mutationFn: ({ platform, ...body }: UpdateHermesPlatformInput & { platform: string }) =>
-      serverApi<HermesMessagingOverview>(serverId, `/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}`, {
+      api<HermesMessagingOverview>(`/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}`, {
         method: 'PUT',
         body: JSON.stringify(body),
+        targetResource: platform,
+        remoteActionLabel: `Update Hermes ${platform} platform`,
       }),
     onSuccess: (next) => syncOverview(next),
   });
 
   const testPlatform = useMutation({
     mutationFn: (platform: string) =>
-      serverApi<HermesMessagingActionResult>(serverId, `/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}/test`, {
+      api<HermesMessagingActionResult>(`/ai-agents/hermes/messaging/platforms/${encodeURIComponent(platform)}/test`, {
         method: 'POST',
         body: '{}',
+        targetResource: platform,
+        remoteActionLabel: `Test Hermes ${platform} platform`,
       }),
   });
 
   const installCatalog = useMutation({
     mutationFn: (name: string) =>
-      serverApi<HermesMessagingActionResult>(serverId, `/ai-agents/hermes/messaging/catalog/${encodeURIComponent(name)}/install`, {
+      api<HermesMessagingActionResult>(`/ai-agents/hermes/messaging/catalog/${encodeURIComponent(name)}/install`, {
         method: 'POST',
         body: '{}',
+        targetResource: name,
+        remoteActionLabel: `Install Hermes catalog adapter ${name}`,
       }),
     onSuccess: (res) => {
       syncOverview(res.overview);
@@ -86,9 +94,11 @@ export function useHermesMessagingController(serverId: string, enabled: boolean,
 
   const approvePairing = useMutation({
     mutationFn: (input: ApproveHermesPairingInput) =>
-      serverApi<HermesMessagingActionResult>(serverId, '/ai-agents/hermes/messaging/pairing/approve', {
+      api<HermesMessagingActionResult>('/ai-agents/hermes/messaging/pairing/approve', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: `${input.platform}:${input.code}`,
+        remoteActionLabel: `Approve Hermes ${input.platform} pairing`,
       }),
     onSuccess: (res) => {
       syncOverview(res.overview);
@@ -98,9 +108,11 @@ export function useHermesMessagingController(serverId: string, enabled: boolean,
 
   const revokePairing = useMutation({
     mutationFn: (input: RevokeHermesPairingInput) =>
-      serverApi<HermesMessagingActionResult>(serverId, '/ai-agents/hermes/messaging/pairing/revoke', {
+      api<HermesMessagingActionResult>('/ai-agents/hermes/messaging/pairing/revoke', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: `${input.platform}:${input.userId}`,
+        remoteActionLabel: `Revoke Hermes ${input.platform} pairing`,
       }),
     onSuccess: (res) => {
       syncOverview(res.overview);
@@ -110,28 +122,37 @@ export function useHermesMessagingController(serverId: string, enabled: boolean,
 
   const startWa = useMutation({
     mutationFn: (input: StartHermesWhatsAppInput) =>
-      serverApi<HermesWhatsAppOnboardingStatus>(serverId, '/ai-agents/hermes/messaging/whatsapp/onboarding/start', {
+      api<HermesWhatsAppOnboardingStatus>('/ai-agents/hermes/messaging/whatsapp/onboarding/start', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: input.mode || 'whatsapp',
+        remoteActionLabel: 'Start Hermes WhatsApp onboarding',
       }),
   });
 
   const applyWa = useMutation({
     mutationFn: ({ pairingId, ...body }: ApplyHermesWhatsAppInput & { pairingId: string }) =>
-      serverApi<HermesMessagingOverview>(
-        serverId,
+      api<HermesMessagingOverview>(
         `/ai-agents/hermes/messaging/whatsapp/onboarding/${encodeURIComponent(pairingId)}/apply`,
-        { method: 'POST', body: JSON.stringify(body) },
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+          targetResource: pairingId,
+          remoteActionLabel: 'Apply Hermes WhatsApp pairing',
+        },
       ),
     onSuccess: (next) => syncOverview(next),
   });
 
   const cancelWa = useMutation({
     mutationFn: (pairingId: string) =>
-      serverApi<{ ok: boolean }>(
-        serverId,
+      api<{ ok: boolean }>(
         `/ai-agents/hermes/messaging/whatsapp/onboarding/${encodeURIComponent(pairingId)}`,
-        { method: 'DELETE' },
+        {
+          method: 'DELETE',
+          targetResource: pairingId,
+          remoteActionLabel: 'Cancel Hermes WhatsApp onboarding',
+        },
       ),
   });
 

@@ -1,5 +1,5 @@
 import type { SkillDetail, SkillItem, SkillLibrary, SkillSourceUpdate } from '@servix/types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/app-header';
@@ -11,6 +11,7 @@ import { Sheet } from '@/components/sheet';
 import { StatusPill } from '@/components/status-pill';
 import { Switch } from '@/components/switch';
 import { TextField } from '@/components/text-field';
+import { RemotePeerBanner } from '@/features/connect/components/remote-peer-banner';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
 import {
@@ -20,18 +21,19 @@ import {
   SettingsSectionShell,
   StatMiniGrid,
 } from '@/features/server-settings/shared';
-import { serverApi } from '@/lib/api';
 import { bytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
+import { useMobileServerApi } from '@/lib/use-server-api';
 
 type SkillsTab = 'all' | 'installed' | 'updates';
 
 export function SkillsView() {
-  const qc = useQueryClient();
   const { server, serverId } = useCurrentServer();
+  const { scopeId, api, can, invalidate } = useMobileServerApi(serverId);
   const meQuery = useMe(serverId);
-  const canManage = !meQuery.data || hasPermission(meQuery.data, 'server:manage');
+  const canManage =
+    (!meQuery.data || hasPermission(meQuery.data, 'server:manage')) && can('ai:agents');
 
   const [tab, setTab] = useState<SkillsTab>('all');
   const [search, setSearch] = useState('');
@@ -39,22 +41,21 @@ export function SkillsView() {
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
 
   const libQuery = useQuery({
-    queryKey: ['server', serverId, 'skills'],
-    queryFn: () => serverApi<SkillLibrary>(serverId, '/skills'),
+    queryKey: ['server', scopeId, 'skills'],
+    queryFn: () => api<SkillLibrary>('/skills'),
     enabled: Boolean(serverId && canManage),
   });
 
   const updatesQuery = useQuery({
-    queryKey: ['server', serverId, 'skills', 'updates'],
-    queryFn: () => serverApi<SkillSourceUpdate[]>(serverId, '/skills/updates'),
+    queryKey: ['server', scopeId, 'skills', 'updates'],
+    queryFn: () => api<SkillSourceUpdate[]>('/skills/updates'),
     enabled: Boolean(serverId && canManage && tab === 'updates'),
   });
 
   const detailQuery = useQuery({
-    queryKey: ['server', serverId, 'skills', 'detail', activeSkill?.key ?? ''],
+    queryKey: ['server', scopeId, 'skills', 'detail', activeSkill?.key ?? ''],
     queryFn: () =>
-      serverApi<SkillDetail>(
-        serverId,
+      api<SkillDetail>(
         `/skills/${encodeURIComponent(activeSkill!.source)}/${encodeURIComponent(activeSkill!.name)}`,
       ),
     enabled: Boolean(serverId && activeSkill),
@@ -62,13 +63,15 @@ export function SkillsView() {
 
   const setInstalledMutation = useMutation({
     mutationFn: (skills: string[]) =>
-      serverApi(serverId, '/skills/installed', {
+      api('/skills/installed', {
         method: 'PUT',
         body: JSON.stringify({ skills }),
+        targetResource: 'skills',
+        remoteActionLabel: 'Update installed skills',
       }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Installed skills updated.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'skills'] });
+      void invalidate(['server', scopeId, 'skills']);
     },
     onError: (err) =>
       setFeedback({
@@ -79,13 +82,15 @@ export function SkillsView() {
 
   const setScriptsMutation = useMutation({
     mutationFn: (allow: boolean) =>
-      serverApi(serverId, '/skills/scripts', {
+      api('/skills/scripts', {
         method: 'PUT',
         body: JSON.stringify({ allow }),
+        targetResource: 'skills-scripts',
+        remoteActionLabel: allow ? 'Allow skill scripts' : 'Disable skill scripts',
       }),
     onSuccess: () => {
       setFeedback({ tone: 'ok', text: t('Skill scripts setting updated.') });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'skills'] });
+      void invalidate(['server', scopeId, 'skills']);
     },
     onError: (err) =>
       setFeedback({
@@ -96,13 +101,15 @@ export function SkillsView() {
 
   const updateSourceMutation = useMutation({
     mutationFn: (source: string) =>
-      serverApi(serverId, `/skills/updates/${encodeURIComponent(source)}`, {
+      api(`/skills/updates/${encodeURIComponent(source)}`, {
         method: 'POST',
         body: '{}',
+        targetResource: source,
+        remoteActionLabel: `Update skill source ${source}`,
       }),
     onSuccess: (_res, source) => {
       setFeedback({ tone: 'ok', text: t('Updated skill source "{source}".', { source }) });
-      void qc.invalidateQueries({ queryKey: ['server', serverId, 'skills'] });
+      void invalidate(['server', scopeId, 'skills']);
     },
     onError: (err) =>
       setFeedback({
@@ -158,6 +165,7 @@ export function SkillsView() {
   return (
     <View style={styles.screen}>
       <AppHeader activeNav="skills" title={t('Skills')} subtitle={server.name} />
+      <RemotePeerBanner />
 
       <SettingsSectionShell
         loading={libQuery.isPending && !lib}

@@ -5,7 +5,7 @@ import { t } from '@/lib/i18n';
 
 export default function SkillsScreen() {
   return (
-    <RemoteScreenGate feature={t('Skills')}>
+    <RemoteScreenGate feature={t('Skills')} requiredScope="ai:agents">
       <SkillsView />
     </RemoteScreenGate>
   );

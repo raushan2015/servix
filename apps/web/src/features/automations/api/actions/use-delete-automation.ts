@@ -1,15 +1,20 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function useDeleteAutomation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      withStepUp(() => api<{ ok: true }>(`/server/automations/${encodeURIComponent(id)}`, { method: 'DELETE' })),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+  return useScopedMutation<string, { ok: true }>(
+    (serverId, id) =>
+      withStepUp(() =>
+        serverAwareApi<{ ok: true }>(serverId, `/server/automations/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          targetResource: id,
+          remoteActionLabel: `Delete automation ${id}`,
+        }),
+      ),
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

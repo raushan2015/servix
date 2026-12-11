@@ -7,7 +7,7 @@ import { appFetch } from '@/lib/app-fetch';
 import { t } from '@/lib/i18n';
 import { qk } from '@/lib/query-keys';
 import { getServerToken } from '@/lib/servers';
-import { withStepUp } from '@/lib/step-up';
+import { useMobileServerApi } from '@/lib/use-server-api';
 
 export type QueuedChatAttachment =
   | { id: string; kind: 'web-file'; name: string; size: number; mimeType: string; file: Blob }
@@ -20,17 +20,23 @@ export type SendChatPayload =
 
 async function uploadQueuedAttachment(
   serverId: string,
+  isRemotePeer: boolean,
+  apiCall: ReturnType<typeof useMobileServerApi>['api'],
   chatId: string,
   item: QueuedChatAttachment,
 ): Promise<string> {
   if (item.kind === 'server-file') {
-    const staged = await withStepUp(serverId, () =>
-      serverApi<ChatAttachment>(serverId, `/chats/${chatId}/attachments/from-server`, {
-        method: 'POST',
-        body: JSON.stringify({ path: item.path }),
-      }),
-    );
+    const staged = await apiCall<ChatAttachment>(`/chats/${chatId}/attachments/from-server`, {
+      method: 'POST',
+      body: JSON.stringify({ path: item.path }),
+      requiresStepUp: true,
+      targetResource: item.path,
+      remoteActionLabel: `Attach remote file ${item.name}`,
+    });
     return staged.id;
+  }
+  if (isRemotePeer) {
+    throw new Error(t('Uploading device files to AI Chat is only available on the local server.'));
   }
   const mime = item.kind === 'web-file' ? item.mimeType : 'text/plain';
   const params = new URLSearchParams({
@@ -51,7 +57,11 @@ export async function downloadChatAttachment(
   serverAddress: string,
   chatId: string,
   attachment: ChatAttachment,
+  isRemotePeer = false,
 ): Promise<void> {
+  if (isRemotePeer) {
+    throw new Error(t('Remote chat attachment downloads are not supported yet.'));
+  }
   const base = serverAddress.replace(/\/+$/, '');
   if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof URL !== 'undefined') {
     const token = await getServerToken(serverId);
@@ -89,6 +99,7 @@ export async function downloadChatAttachment(
 
 export function useSendChatMessage(serverId: string, defaultChatId: string) {
   const qc = useQueryClient();
+  const { scopeId, isRemotePeer, api } = useMobileServerApi(serverId);
   return useMutation({
     mutationFn: async (payload: SendChatPayload) => {
       const targetChatId = typeof payload === 'string' ? defaultChatId : payload.chatId;
@@ -97,24 +108,26 @@ export function useSendChatMessage(serverId: string, defaultChatId: string) {
 
       const attachmentIds: string[] = [];
       for (const item of attachments) {
-        attachmentIds.push(await uploadQueuedAttachment(serverId, targetChatId, item));
+        attachmentIds.push(await uploadQueuedAttachment(serverId, isRemotePeer, api, targetChatId, item));
       }
 
-      return serverApi<ChatMessageItem[]>(serverId, `/chats/${targetChatId}/messages`, {
+      return api<ChatMessageItem[]>(`/chats/${targetChatId}/messages`, {
         method: 'POST',
         body: JSON.stringify({
           content,
           ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
         }),
+        targetResource: targetChatId,
+        remoteActionLabel: 'Send AI chat message',
       });
     },
     onSuccess: (added, payload) => {
       const targetChatId = typeof payload === 'string' ? defaultChatId : payload.chatId;
-      qc.setQueryData<ChatDetail>(qk(serverId).chat(targetChatId), (c) =>
+      qc.setQueryData<ChatDetail>(qk(scopeId).chat(targetChatId), (c) =>
         c ? { ...c, messages: [...c.messages, ...added] } : c,
       );
-      void qc.invalidateQueries({ queryKey: qk(serverId).chat(targetChatId) });
-      void qc.invalidateQueries({ queryKey: [serverId, 'chats', 'list'] });
+      void qc.invalidateQueries({ queryKey: qk(scopeId).chat(targetChatId) });
+      void qc.invalidateQueries({ queryKey: [scopeId, 'chats', 'list'] });
     },
   });
 }

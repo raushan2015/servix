@@ -1,21 +1,22 @@
 'use client';
 
 import type { AutomationSummary } from '@servix/types';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 import { withStepUp } from '@/lib/step-up';
 import { invalidateAutomations } from '../invalidate';
 
 export function useToggleAutomation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+  return useScopedMutation<{ id: string; enabled: boolean }, AutomationSummary>(
+    (serverId, { id, enabled }) =>
       withStepUp(() =>
-        api<AutomationSummary>(`/server/automations/${encodeURIComponent(id)}/enable`, {
+        serverAwareApi<AutomationSummary>(serverId, `/server/automations/${encodeURIComponent(id)}/enable`, {
           method: 'POST',
           body: JSON.stringify({ enabled }),
+          targetResource: id,
+          remoteActionLabel: enabled ? `Enable automation ${id}` : `Disable automation ${id}`,
         }),
       ),
-    onSuccess: () => invalidateAutomations(qc),
-  });
+    (qc, serverId) => invalidateAutomations(qc, serverId),
+  );
 }

@@ -7,9 +7,10 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { SimpleInputDialog } from '@/components/form/simple-input-dialog';
+import { useActiveServer } from '@/features/connect/active-server-context';
 import { useMe } from '@/features/profile/api/queries';
-import { api } from '@/lib/api';
 import { useNow } from '@/lib/use-now';
+import { useServerApi } from '@/lib/use-server-api';
 import { useArchiveChat } from './api/actions/use-archive-chat';
 import { useCreateChat } from './api/actions/use-create-chat';
 import { useDecideChatStep } from './api/actions/use-decide-chat-step';
@@ -27,9 +28,27 @@ const EXAMPLES = [tk('Which containers are running, and how much memory does eac
 
 /** AI Chat: my conversations | the conversation — what I ask is done on the server, and each command shows as it runs. */
 export function ChatView() {
+  const { activeId } = useActiveServer();
   const router = useRouter();
   const pathname = usePathname();
   const chatParam = useSearchParams().get('chat');
+  const prevServerRef = useRef(activeId);
+
+  useEffect(() => {
+    if (prevServerRef.current !== activeId) {
+      prevServerRef.current = activeId;
+      if (chatParam) router.replace(pathname, { scroll: false });
+    }
+  }, [activeId, chatParam, pathname, router]);
+
+  return <ChatWorkspace key={activeId} />;
+}
+
+function ChatWorkspace() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const chatParam = useSearchParams().get('chat');
+  const { api } = useServerApi();
   const [search, setSearch] = useState('');
   const [renaming, setRenaming] = useState<ChatListItem | null>(null);
   const [archiving, setArchiving] = useState<ChatListItem | null>(null);
@@ -137,7 +156,14 @@ export function ChatView() {
           initial={renaming.title}
           submit={t('Rename')}
           pending={t('Renaming…')}
-          onSubmit={(title) => api(`/chats/${renaming.id}`, { method: 'PATCH', body: JSON.stringify({ title }) }).then(() => void list.refetch())}
+          onSubmit={(title) =>
+            api(`/chats/${renaming.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ title }),
+              targetResource: renaming.id,
+              remoteActionLabel: 'Rename AI chat conversation',
+            }).then(() => void list.refetch())
+          }
           onClose={() => setRenaming(null)}
         />
       )}

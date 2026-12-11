@@ -2,22 +2,23 @@
 
 import type { HermesMessagingOverview } from '@servix/types';
 import type { ApplyHermesWhatsAppInput } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Save linked WhatsApp Web settings and optionally start/restart the Hermes gateway. */
 export function useApplyHermesWhatsApp() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ pairingId, ...body }: ApplyHermesWhatsAppInput & { pairingId: string }) =>
-      api<HermesMessagingOverview>(`/ai-agents/hermes/messaging/whatsapp/onboarding/${encodeURIComponent(pairingId)}/apply`, {
+  return useScopedMutation<ApplyHermesWhatsAppInput & { pairingId: string }, HermesMessagingOverview>(
+    (serverId, { pairingId, ...body }) =>
+      serverAwareApi<HermesMessagingOverview>(serverId, `/ai-agents/hermes/messaging/whatsapp/onboarding/${encodeURIComponent(pairingId)}/apply`, {
         method: 'POST',
         body: JSON.stringify(body),
+        targetResource: pairingId,
+        remoteActionLabel: 'Apply Hermes WhatsApp pairing',
       }),
-    onSuccess: (next) => {
-      qc.setQueryData(qk.aiAgentHermesMessaging, next);
-      void qc.invalidateQueries({ queryKey: qk.aiAgentHermes });
+    (qc, serverId, next) => {
+      qc.setQueryData(qk.scoped(serverId, qk.aiAgentHermesMessaging), next);
+      return qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgentHermes) });
     },
-  });
+  );
 }

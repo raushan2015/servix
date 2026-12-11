@@ -2,22 +2,23 @@
 
 import type { HermesMessagingActionResult } from '@servix/types';
 import type { ApproveHermesPairingInput } from '@servix/validation';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
+import { serverAwareApi } from '@/lib/server-aware-api';
+import { useScopedMutation } from '@/lib/use-scoped-mutation';
 
 /** Approve a pending DM pairing code on a Hermes messaging platform. */
 export function useApproveHermesPairing() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: ApproveHermesPairingInput) =>
-      api<HermesMessagingActionResult>('/ai-agents/hermes/messaging/pairing/approve', {
+  return useScopedMutation<ApproveHermesPairingInput, HermesMessagingActionResult>(
+    (serverId, input) =>
+      serverAwareApi<HermesMessagingActionResult>(serverId, '/ai-agents/hermes/messaging/pairing/approve', {
         method: 'POST',
         body: JSON.stringify(input),
+        targetResource: `${input.platform}:${input.code}`,
+        remoteActionLabel: `Approve Hermes ${input.platform} pairing`,
       }),
-    onSuccess: (res) => {
-      if (res.overview) qc.setQueryData(qk.aiAgentHermesMessaging, res.overview);
-      void qc.invalidateQueries({ queryKey: qk.aiAgentHermesMessaging });
+    (qc, serverId, res) => {
+      if (res.overview) qc.setQueryData(qk.scoped(serverId, qk.aiAgentHermesMessaging), res.overview);
+      return qc.invalidateQueries({ queryKey: qk.scoped(serverId, qk.aiAgentHermesMessaging) });
     },
-  });
+  );
 }
