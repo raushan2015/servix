@@ -1,6 +1,7 @@
 import type { ConnectRoleLabel } from './connect.js';
 
-export const COMPUTE_PROTOCOL_VERSION = '1.0' as const;
+export const COMPUTE_PROTOCOL_VERSION = '2.0' as const;
+export const COMPUTE_SUPPORTED_PROTOCOL_VERSIONS = ['1.0', '2.0'] as const;
 
 export const COMPUTE_CONTRIBUTION_MODES = ['disabled', 'fixed', 'dynamic', 'scheduled'] as const;
 export type ComputeContributionMode = (typeof COMPUTE_CONTRIBUTION_MODES)[number];
@@ -470,6 +471,7 @@ export interface ComputeProtectionStatusView {
   criticalServicesHealthy: boolean;
   unhealthyServices: string[];
   activeDiagnosticCount: number;
+  activeWorkloadCount?: number;
   throttleActive: boolean;
   emergencyStopActive: boolean;
   recoveringUntil: string | null;
@@ -517,4 +519,319 @@ export interface ComputeDiagnosticRunView {
   initiatedByUserId: string | null;
   startedAt: string;
   completedAt: string | null;
+}
+
+// ── Phase 4: General-Purpose Cooperative Execution & Automatic Scheduling ──
+
+export const COMPUTE_WORKLOAD_CATEGORIES = [
+  'general',
+  'batch',
+  'data_processing',
+  'image_processing',
+  'video_encoding',
+  'scientific',
+  'application_task',
+  'ai_inference',
+  'containerized',
+  'compilation',
+  'testing',
+  'diagnostic',
+] as const;
+export type ComputeWorkloadCategory = (typeof COMPUTE_WORKLOAD_CATEGORIES)[number];
+
+export const COMPUTE_WORKLOAD_CAPABILITIES = [
+  'local_only',
+  'remotely_executable',
+  'independently_executable',
+  'partitionable',
+  'parallelizable',
+  'replicable',
+  'restartable',
+  'checkpointable',
+  'migratable',
+  'stateful',
+  'stateless',
+  'preemptible',
+  'non_preemptible',
+] as const;
+export type ComputeWorkloadCapability = (typeof COMPUTE_WORKLOAD_CAPABILITIES)[number];
+
+export const COMPUTE_DISTRIBUTION_STRATEGIES = [
+  'local_only',
+  'offload_single',
+  'parallel_batch',
+  'work_steal_eligible',
+  'replicated',
+] as const;
+export type ComputeDistributionStrategy = (typeof COMPUTE_DISTRIBUTION_STRATEGIES)[number];
+
+export const COMPUTE_WORKLOAD_STATES = [
+  'submitted',
+  'validating',
+  'queued',
+  'scheduling',
+  'reserving',
+  'transferring',
+  'preparing',
+  'running',
+  'collecting_results',
+  'completed',
+  'failed',
+  'cancel_requested',
+  'cancelled',
+  'preempted',
+  'retrying',
+  'reconciling',
+  'outcome_unknown',
+] as const;
+export type ComputeWorkloadState = (typeof COMPUTE_WORKLOAD_STATES)[number];
+
+export const COMPUTE_OVERLOAD_STATES = [
+  'normal',
+  'elevated_demand',
+  'overloaded',
+  'requesting_assistance',
+  'receiving_assistance',
+  'recovering',
+] as const;
+export type ComputeOverloadState = (typeof COMPUTE_OVERLOAD_STATES)[number];
+
+export const COMPUTE_SCHEDULING_MODES = [
+  'disabled',
+  'manual',
+  'automatic_assistance',
+  'balanced_execution',
+  'local_preferred',
+] as const;
+export type ComputeSchedulingMode = (typeof COMPUTE_SCHEDULING_MODES)[number];
+
+export const COMPUTE_NETWORK_ACCESS_MODES = ['none', 'restricted_egress'] as const;
+export type ComputeNetworkAccessMode = (typeof COMPUTE_NETWORK_ACCESS_MODES)[number];
+
+export interface ComputeWorkloadInputArtifactSpec {
+  relativePath: string;
+  sha256: string;
+  sizeBytes?: number;
+  dataBase64?: string;
+  format?: 'file' | 'tar';
+}
+
+export interface ComputeWorkloadOutputDeclaration {
+  relativePath: string;
+  required?: boolean;
+  maxBytes?: number;
+}
+
+export interface ComputeWorkloadOutputArtifactView {
+  relativePath: string;
+  sha256: string;
+  sizeBytes: number;
+  dataBase64?: string;
+}
+
+export interface ComputeWorkloadAttemptView {
+  id: string;
+  workloadId: string;
+  attemptNumber: number;
+  executionInstallationId: string;
+  executionServerName: string | null;
+  peerId: string | null;
+  reservationId: string | null;
+  allocationId: string | null;
+  state: string;
+  outcomeCertainty: 'known' | 'unknown';
+  fenced: boolean;
+  cleanupStatus: ComputeCleanupStatus;
+  exitCode: number | null;
+  logs: string | null;
+  outputManifest: ComputeWorkloadOutputArtifactView[];
+  resourceUsage: Record<string, unknown> | null;
+  failureReason: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  createdAt: string;
+}
+
+export interface ComputeWorkloadView {
+  id: string;
+  originInstallationId: string;
+  originServerName: string | null;
+  executionInstallationId: string | null;
+  executionServerName: string | null;
+  batchId: string | null;
+  ownerUserId: string;
+  idempotencyKey: string;
+  name: string;
+  category: ComputeWorkloadCategory;
+  runtime: ComputeExecutionRuntime;
+  image: string;
+  imageDigest: string;
+  command: string[];
+  arguments: string[];
+  inputArtifacts: ComputeWorkloadInputArtifactSpec[];
+  outputDeclarations: ComputeWorkloadOutputDeclaration[];
+  cpuMillicores: number;
+  memoryBytes: number;
+  storageBytes: number;
+  diskReadBps: number | null;
+  diskWriteBps: number | null;
+  pidsLimit: number;
+  requiredArch: string | null;
+  maxDurationSec: number;
+  priority: number;
+  capabilities: ComputeWorkloadCapability[];
+  distributionStrategy: ComputeDistributionStrategy;
+  networkAccess: ComputeNetworkAccessMode;
+  allowedDestinations: string[];
+  dependencyIds: string[];
+  maxRetries: number;
+  retryCount: number;
+  state: ComputeWorkloadState;
+  failureReason: string | null;
+  workStealEligible: boolean;
+  hopCount: number;
+  allowForwarding: boolean;
+  secretNames: string[];
+  outputManifest: ComputeWorkloadOutputArtifactView[];
+  resultSummary: Record<string, unknown> | null;
+  logsTail: string | null;
+  queuedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  attempts?: ComputeWorkloadAttemptView[];
+  allocation?: ComputeAllocationView | null;
+}
+
+export interface ComputeWorkloadBatchView {
+  id: string;
+  originInstallationId: string;
+  ownerUserId: string;
+  name: string;
+  category: ComputeWorkloadCategory;
+  totalTasks: number;
+  completedTasks: number;
+  failedTasks: number;
+  cancelledTasks: number;
+  runningTasks: number;
+  queuedTasks: number;
+  localTasks: number;
+  remoteTasks: number;
+  preserveOrder: boolean;
+  status: 'queued' | 'running' | 'completed' | 'partial' | 'failed' | 'cancelled';
+  manifestSummary: Record<string, unknown> | null;
+  createdAt: string;
+  completedAt: string | null;
+  updatedAt: string;
+}
+
+export interface ComputeSchedulerConfigView {
+  id: string;
+  installationId: string;
+  mode: ComputeSchedulingMode;
+  consumptionEnabled: boolean;
+  assistanceEnabled: boolean;
+  workStealingEnabled: boolean;
+  allowedProviders: string[];
+  cpuOverloadThresholdPct: number;
+  memoryOverloadThresholdMb: number;
+  cpuPsiOverloadThreshold: number;
+  queueBacklogThreshold: number;
+  queueWaitThresholdSec: number;
+  sustainedSampleCount: number;
+  cooldownSec: number;
+  recoveryHysteresisSec: number;
+  maxInboundPerPeer: number;
+  minEstimatedBenefitMs: number;
+  currentOverloadState: ComputeOverloadState;
+  overloadSince: string | null;
+  lastAssistanceAt: string | null;
+  lastEvaluatedAt: string | null;
+  configRevision: number;
+  updatedAt: string;
+}
+
+export interface ComputeOverloadStatusView {
+  installationId: string;
+  state: ComputeOverloadState;
+  mode: ComputeSchedulingMode;
+  consumptionEnabled: boolean;
+  assistanceEnabled: boolean;
+  workStealingEnabled: boolean;
+  cpuUtilizationPct: number | null;
+  cpuPressureAvg10: number | null;
+  availableMemoryBytes: number | null;
+  memoryPressureAvg10: number | null;
+  ioPressureAvg10: number | null;
+  queuedCount: number;
+  runningCount: number;
+  oldestQueueWaitSec: number;
+  eligibleForOffloadCount: number;
+  overloadReasons: string[];
+  sustainedHits: number;
+  requiredSamples: number;
+  evaluatedAt: string;
+}
+
+export interface ComputeSchedulingCandidateView {
+  installationId: string;
+  serverName: string;
+  isLocal: boolean;
+  eligible: boolean;
+  score: number;
+  estimatedQueueWaitMs: number;
+  estimatedTransferMs: number;
+  estimatedBenefitMs: number;
+  rejectionReason: string | null;
+}
+
+export interface ComputeSchedulingDecisionView {
+  id: string;
+  workloadId: string | null;
+  workloadName: string | null;
+  trigger: 'submission' | 'overload' | 'work_steal' | 'retry' | 'manual';
+  mode: ComputeSchedulingMode;
+  selectedInstallationId: string | null;
+  selectedServerName: string | null;
+  decision: 'scheduled_remote' | 'scheduled_local' | 'deferred' | 'rejected' | 'stolen';
+  score: number | null;
+  reason: string;
+  candidates: ComputeSchedulingCandidateView[];
+  createdAt: string;
+}
+
+export interface ComputeAssistanceSessionView {
+  id: string;
+  role: 'requester' | 'provider';
+  localInstallationId: string;
+  remoteInstallationId: string;
+  remoteServerName: string | null;
+  peerId: string | null;
+  state: 'active' | 'cooldown' | 'ended';
+  tasksTransferred: number;
+  tasksCompleted: number;
+  cpuMillicoresContributed: number;
+  memoryBytesContributed: number;
+  transferOverheadMs: number;
+  reclamationEvents: number;
+  startedAt: string;
+  endedAt: string | null;
+  updatedAt: string;
+}
+
+export interface ComputeCooperationSummaryView {
+  installationId: string;
+  overload: ComputeOverloadStatusView;
+  scheduler: ComputeSchedulerConfigView;
+  activeRequestingPeers: number;
+  activeProvidingPeers: number;
+  totalTasksOffloaded: number;
+  totalTasksExecutedForPeers: number;
+  totalCpuContributedMillicores: number;
+  totalMemoryContributedBytes: number;
+  totalCpuConsumedMillicores: number;
+  totalMemoryConsumedBytes: number;
+  sessions: ComputeAssistanceSessionView[];
+  recentDecisions: ComputeSchedulingDecisionView[];
 }

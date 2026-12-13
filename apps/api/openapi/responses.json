@@ -416,6 +416,13 @@
     "$ref": "#/components/schemas/ComputeDiagnosticRunView"
    }
   },
+  "ComputeController_cancelWorkload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeWorkloadView"
+   }
+  },
   "ComputeController_capacity": {
    "body": true,
    "contentType": "application/json",
@@ -456,11 +463,49 @@
     ]
    }
   },
+  "ComputeController_getCooperation": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeCooperationSummaryView"
+   }
+  },
+  "ComputeController_getOverload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeOverloadStatusView"
+   }
+  },
+  "ComputeController_getScheduler": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeSchedulerConfigView"
+   }
+  },
+  "ComputeController_getWorkload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeWorkloadView"
+   }
+  },
   "ComputeController_inventory": {
    "body": true,
    "contentType": "application/json",
    "schema": {
     "$ref": "#/components/schemas/ComputeNodeHardwareInventory"
+   }
+  },
+  "ComputeController_listBatches": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ComputeWorkloadBatchView"
+    }
    }
   },
   "ComputeController_listDiagnostics": {
@@ -490,6 +535,16 @@
     "type": "array",
     "items": {
      "$ref": "#/components/schemas/ComputeReservationView"
+    }
+   }
+  },
+  "ComputeController_listWorkloads": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ComputeWorkloadView"
     }
    }
   },
@@ -536,6 +591,29 @@
     }
    }
   },
+  "ComputeController_rebalance": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "dispatchedLocal": {
+      "type": "number"
+     },
+     "dispatchedRemote": {
+      "type": "number"
+     },
+     "deferred": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "dispatchedLocal",
+     "dispatchedRemote",
+     "deferred"
+    ]
+   }
+  },
   "ComputeController_releaseReservation": {
    "body": true,
    "contentType": "application/json",
@@ -557,6 +635,39 @@
     "$ref": "#/components/schemas/ComputeDiagnosticRunView"
    }
   },
+  "ComputeController_submitBatch": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "batchId": {
+      "type": "string"
+     },
+     "workloadIds": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "totalTasks": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "batchId",
+     "workloadIds",
+     "totalTasks"
+    ]
+   }
+  },
+  "ComputeController_submitWorkload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeWorkloadView"
+   }
+  },
   "ComputeController_updatePolicy": {
    "body": true,
    "contentType": "application/json",
@@ -564,11 +675,33 @@
     "$ref": "#/components/schemas/ComputeContributionPolicyView"
    }
   },
+  "ComputeController_updateScheduler": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeSchedulerConfigView"
+   }
+  },
   "ComputeController_upsertPeerGrant": {
    "body": true,
    "contentType": "application/json",
    "schema": {
     "$ref": "#/components/schemas/ComputePeerGrantView"
+   }
+  },
+  "ComputePeerController_cancelWorkload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
    }
   },
   "ComputePeerController_capacity": {
@@ -617,6 +750,51 @@
    }
   },
   "ComputePeerController_reserve": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ComputePeerController_stealWork": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ComputePeerController_submitWorkload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ComputePeerController_workloadStatus": {
    "body": true,
    "contentType": "application/json",
    "schema": {
@@ -10395,6 +10573,9 @@
         "type": "string"
        }
       },
+      "retryCount": {
+       "type": "number"
+      },
       "workingDirectory": {
        "type": "string"
       },
@@ -10416,9 +10597,6 @@
       "maxParallel": {
        "type": "number"
       },
-      "retryCount": {
-       "type": "number"
-      },
       "retryDelaySec": {
        "type": "number"
       },
@@ -10434,13 +10612,13 @@
      },
      "required": [
       "args",
+      "retryCount",
       "workingDirectory",
       "runAs",
       "variables",
       "timeoutSec",
       "overlapPolicy",
       "maxParallel",
-      "retryCount",
       "retryDelaySec",
       "logRetentionCount",
       "logRetentionDays",
@@ -13281,8 +13459,8 @@
     "runtime": {
      "type": "string",
      "enum": [
-      "restricted_host",
       "docker",
+      "restricted_host",
       "kvm_libvirt"
      ]
     },
@@ -13361,9 +13539,9 @@
      "enum": [
       "running",
       "failed",
-      "completed",
-      "reconciling",
       "preparing",
+      "reconciling",
+      "completed",
       "stopping",
       "terminated",
       "cleaned"
@@ -13502,6 +13680,89 @@
     "error"
    ]
   },
+  "ComputeAssistanceSessionView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "provider",
+      "requester"
+     ]
+    },
+    "localInstallationId": {
+     "type": "string"
+    },
+    "remoteInstallationId": {
+     "type": "string"
+    },
+    "remoteServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "peerId": {
+     "type": "string",
+     "nullable": true
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "active",
+      "cooldown",
+      "ended"
+     ]
+    },
+    "tasksTransferred": {
+     "type": "number"
+    },
+    "tasksCompleted": {
+     "type": "number"
+    },
+    "cpuMillicoresContributed": {
+     "type": "number"
+    },
+    "memoryBytesContributed": {
+     "type": "number"
+    },
+    "transferOverheadMs": {
+     "type": "number"
+    },
+    "reclamationEvents": {
+     "type": "number"
+    },
+    "startedAt": {
+     "type": "string"
+    },
+    "endedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "updatedAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "role",
+    "localInstallationId",
+    "remoteInstallationId",
+    "remoteServerName",
+    "peerId",
+    "state",
+    "tasksTransferred",
+    "tasksCompleted",
+    "cpuMillicoresContributed",
+    "memoryBytesContributed",
+    "transferOverheadMs",
+    "reclamationEvents",
+    "startedAt",
+    "endedAt",
+    "updatedAt"
+   ]
+  },
   "ComputeCapacityAdvertisement": {
    "type": "object",
    "properties": {
@@ -13558,11 +13819,11 @@
      "type": "string",
      "enum": [
       "critical",
+      "emergency_stop",
       "normal",
       "disabled",
       "restricted",
       "throttling",
-      "emergency_stop",
       "recovering"
      ]
     },
@@ -13577,8 +13838,8 @@
      "items": {
       "type": "string",
       "enum": [
-       "restricted_host",
        "docker",
+       "restricted_host",
        "kvm_libvirt"
       ]
      }
@@ -13850,8 +14111,8 @@
      "items": {
       "type": "string",
       "enum": [
-       "restricted_host",
        "docker",
+       "restricted_host",
        "kvm_libvirt"
       ]
      }
@@ -13985,6 +14246,71 @@
     "enforcementStatus"
    ]
   },
+  "ComputeCooperationSummaryView": {
+   "type": "object",
+   "properties": {
+    "installationId": {
+     "type": "string"
+    },
+    "overload": {
+     "$ref": "#/components/schemas/ComputeOverloadStatusView"
+    },
+    "scheduler": {
+     "$ref": "#/components/schemas/ComputeSchedulerConfigView"
+    },
+    "activeRequestingPeers": {
+     "type": "number"
+    },
+    "activeProvidingPeers": {
+     "type": "number"
+    },
+    "totalTasksOffloaded": {
+     "type": "number"
+    },
+    "totalTasksExecutedForPeers": {
+     "type": "number"
+    },
+    "totalCpuContributedMillicores": {
+     "type": "number"
+    },
+    "totalMemoryContributedBytes": {
+     "type": "number"
+    },
+    "totalCpuConsumedMillicores": {
+     "type": "number"
+    },
+    "totalMemoryConsumedBytes": {
+     "type": "number"
+    },
+    "sessions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeAssistanceSessionView"
+     }
+    },
+    "recentDecisions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeSchedulingDecisionView"
+     }
+    }
+   },
+   "required": [
+    "installationId",
+    "overload",
+    "scheduler",
+    "activeRequestingPeers",
+    "activeProvidingPeers",
+    "totalTasksOffloaded",
+    "totalTasksExecutedForPeers",
+    "totalCpuContributedMillicores",
+    "totalMemoryContributedBytes",
+    "totalCpuConsumedMillicores",
+    "totalMemoryConsumedBytes",
+    "sessions",
+    "recentDecisions"
+   ]
+  },
   "ComputeCpuInventory": {
    "type": "object",
    "properties": {
@@ -14108,8 +14434,8 @@
     "runtime": {
      "type": "string",
      "enum": [
-      "restricted_host",
       "docker",
+      "restricted_host",
       "kvm_libvirt"
      ]
     },
@@ -14619,11 +14945,11 @@
      "type": "string",
      "enum": [
       "critical",
+      "emergency_stop",
       "normal",
       "disabled",
       "restricted",
       "throttling",
-      "emergency_stop",
       "recovering"
      ]
     },
@@ -14706,6 +15032,112 @@
     "reasonCodes"
    ]
   },
+  "ComputeOverloadStatusView": {
+   "type": "object",
+   "properties": {
+    "installationId": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "normal",
+      "recovering",
+      "elevated_demand",
+      "overloaded",
+      "requesting_assistance",
+      "receiving_assistance"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "manual",
+      "disabled",
+      "automatic_assistance",
+      "balanced_execution",
+      "local_preferred"
+     ]
+    },
+    "consumptionEnabled": {
+     "type": "boolean"
+    },
+    "assistanceEnabled": {
+     "type": "boolean"
+    },
+    "workStealingEnabled": {
+     "type": "boolean"
+    },
+    "cpuUtilizationPct": {
+     "type": "number",
+     "nullable": true
+    },
+    "cpuPressureAvg10": {
+     "type": "number",
+     "nullable": true
+    },
+    "availableMemoryBytes": {
+     "type": "number",
+     "nullable": true
+    },
+    "memoryPressureAvg10": {
+     "type": "number",
+     "nullable": true
+    },
+    "ioPressureAvg10": {
+     "type": "number",
+     "nullable": true
+    },
+    "queuedCount": {
+     "type": "number"
+    },
+    "runningCount": {
+     "type": "number"
+    },
+    "oldestQueueWaitSec": {
+     "type": "number"
+    },
+    "eligibleForOffloadCount": {
+     "type": "number"
+    },
+    "overloadReasons": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "sustainedHits": {
+     "type": "number"
+    },
+    "requiredSamples": {
+     "type": "number"
+    },
+    "evaluatedAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "installationId",
+    "state",
+    "mode",
+    "consumptionEnabled",
+    "assistanceEnabled",
+    "workStealingEnabled",
+    "cpuUtilizationPct",
+    "cpuPressureAvg10",
+    "availableMemoryBytes",
+    "memoryPressureAvg10",
+    "ioPressureAvg10",
+    "queuedCount",
+    "runningCount",
+    "oldestQueueWaitSec",
+    "eligibleForOffloadCount",
+    "overloadReasons",
+    "sustainedHits",
+    "requiredSamples",
+    "evaluatedAt"
+   ]
+  },
   "ComputePeerGrantView": {
    "type": "object",
    "properties": {
@@ -14747,8 +15179,8 @@
      "items": {
       "type": "string",
       "enum": [
-       "restricted_host",
        "docker",
+       "restricted_host",
        "kvm_libvirt"
       ]
      }
@@ -14801,11 +15233,11 @@
      "type": "string",
      "enum": [
       "critical",
+      "emergency_stop",
       "normal",
       "disabled",
       "restricted",
       "throttling",
-      "emergency_stop",
       "recovering"
      ],
      "nullable": true
@@ -14814,11 +15246,11 @@
      "type": "string",
      "enum": [
       "critical",
+      "emergency_stop",
       "normal",
       "disabled",
       "restricted",
       "throttling",
-      "emergency_stop",
       "recovering"
      ],
      "nullable": true
@@ -14876,11 +15308,11 @@
      "type": "string",
      "enum": [
       "critical",
+      "emergency_stop",
       "normal",
       "disabled",
       "restricted",
       "throttling",
-      "emergency_stop",
       "recovering"
      ]
     },
@@ -14935,6 +15367,9 @@
      }
     },
     "activeDiagnosticCount": {
+     "type": "number"
+    },
+    "activeWorkloadCount": {
      "type": "number"
     },
     "throttleActive": {
@@ -15011,8 +15446,8 @@
     "runtime": {
      "type": "string",
      "enum": [
-      "restricted_host",
       "docker",
+      "restricted_host",
       "kvm_libvirt"
      ]
     },
@@ -15043,13 +15478,13 @@
      "type": "string",
      "enum": [
       "active",
+      "reconciling",
       "expired",
       "accepted",
       "revoked",
       "rejected",
       "requested",
-      "released",
-      "reconciling"
+      "released"
      ]
     },
     "rejectionReason": {
@@ -15138,6 +15573,254 @@
     "endTime"
    ]
   },
+  "ComputeSchedulerConfigView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "installationId": {
+     "type": "string"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "manual",
+      "disabled",
+      "automatic_assistance",
+      "balanced_execution",
+      "local_preferred"
+     ]
+    },
+    "consumptionEnabled": {
+     "type": "boolean"
+    },
+    "assistanceEnabled": {
+     "type": "boolean"
+    },
+    "workStealingEnabled": {
+     "type": "boolean"
+    },
+    "allowedProviders": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "cpuOverloadThresholdPct": {
+     "type": "number"
+    },
+    "memoryOverloadThresholdMb": {
+     "type": "number"
+    },
+    "cpuPsiOverloadThreshold": {
+     "type": "number"
+    },
+    "queueBacklogThreshold": {
+     "type": "number"
+    },
+    "queueWaitThresholdSec": {
+     "type": "number"
+    },
+    "sustainedSampleCount": {
+     "type": "number"
+    },
+    "cooldownSec": {
+     "type": "number"
+    },
+    "recoveryHysteresisSec": {
+     "type": "number"
+    },
+    "maxInboundPerPeer": {
+     "type": "number"
+    },
+    "minEstimatedBenefitMs": {
+     "type": "number"
+    },
+    "currentOverloadState": {
+     "type": "string",
+     "enum": [
+      "normal",
+      "recovering",
+      "elevated_demand",
+      "overloaded",
+      "requesting_assistance",
+      "receiving_assistance"
+     ]
+    },
+    "overloadSince": {
+     "type": "string",
+     "nullable": true
+    },
+    "lastAssistanceAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "lastEvaluatedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "configRevision": {
+     "type": "number"
+    },
+    "updatedAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "installationId",
+    "mode",
+    "consumptionEnabled",
+    "assistanceEnabled",
+    "workStealingEnabled",
+    "allowedProviders",
+    "cpuOverloadThresholdPct",
+    "memoryOverloadThresholdMb",
+    "cpuPsiOverloadThreshold",
+    "queueBacklogThreshold",
+    "queueWaitThresholdSec",
+    "sustainedSampleCount",
+    "cooldownSec",
+    "recoveryHysteresisSec",
+    "maxInboundPerPeer",
+    "minEstimatedBenefitMs",
+    "currentOverloadState",
+    "overloadSince",
+    "lastAssistanceAt",
+    "lastEvaluatedAt",
+    "configRevision",
+    "updatedAt"
+   ]
+  },
+  "ComputeSchedulingCandidateView": {
+   "type": "object",
+   "properties": {
+    "installationId": {
+     "type": "string"
+    },
+    "serverName": {
+     "type": "string"
+    },
+    "isLocal": {
+     "type": "boolean"
+    },
+    "eligible": {
+     "type": "boolean"
+    },
+    "score": {
+     "type": "number"
+    },
+    "estimatedQueueWaitMs": {
+     "type": "number"
+    },
+    "estimatedTransferMs": {
+     "type": "number"
+    },
+    "estimatedBenefitMs": {
+     "type": "number"
+    },
+    "rejectionReason": {
+     "type": "string",
+     "nullable": true
+    }
+   },
+   "required": [
+    "installationId",
+    "serverName",
+    "isLocal",
+    "eligible",
+    "score",
+    "estimatedQueueWaitMs",
+    "estimatedTransferMs",
+    "estimatedBenefitMs",
+    "rejectionReason"
+   ]
+  },
+  "ComputeSchedulingDecisionView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "workloadId": {
+     "type": "string",
+     "nullable": true
+    },
+    "workloadName": {
+     "type": "string",
+     "nullable": true
+    },
+    "trigger": {
+     "type": "string",
+     "enum": [
+      "manual",
+      "submission",
+      "overload",
+      "work_steal",
+      "retry"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "manual",
+      "disabled",
+      "automatic_assistance",
+      "balanced_execution",
+      "local_preferred"
+     ]
+    },
+    "selectedInstallationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "selectedServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "decision": {
+     "type": "string",
+     "enum": [
+      "rejected",
+      "scheduled_remote",
+      "scheduled_local",
+      "deferred",
+      "stolen"
+     ]
+    },
+    "score": {
+     "type": "number",
+     "nullable": true
+    },
+    "reason": {
+     "type": "string"
+    },
+    "candidates": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeSchedulingCandidateView"
+     }
+    },
+    "createdAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "workloadId",
+    "workloadName",
+    "trigger",
+    "mode",
+    "selectedInstallationId",
+    "selectedServerName",
+    "decision",
+    "score",
+    "reason",
+    "candidates",
+    "createdAt"
+   ]
+  },
   "ComputeStoragePoolInventory": {
    "type": "object",
    "properties": {
@@ -15213,6 +15896,606 @@
     "quotaSupported",
     "quotaMechanism",
     "approved"
+   ]
+  },
+  "ComputeWorkloadAttemptView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "workloadId": {
+     "type": "string"
+    },
+    "attemptNumber": {
+     "type": "number"
+    },
+    "executionInstallationId": {
+     "type": "string"
+    },
+    "executionServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "peerId": {
+     "type": "string",
+     "nullable": true
+    },
+    "reservationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "allocationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "state": {
+     "type": "string"
+    },
+    "outcomeCertainty": {
+     "type": "string",
+     "enum": [
+      "unknown",
+      "known"
+     ]
+    },
+    "fenced": {
+     "type": "boolean"
+    },
+    "cleanupStatus": {
+     "type": "string",
+     "enum": [
+      "failed",
+      "partial",
+      "verified",
+      "pending"
+     ]
+    },
+    "exitCode": {
+     "type": "number",
+     "nullable": true
+    },
+    "logs": {
+     "type": "string",
+     "nullable": true
+    },
+    "outputManifest": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeWorkloadOutputArtifactView"
+     }
+    },
+    "resourceUsage": {
+     "type": "object",
+     "additionalProperties": {},
+     "nullable": true
+    },
+    "failureReason": {
+     "type": "string",
+     "nullable": true
+    },
+    "startedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "endedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "createdAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "workloadId",
+    "attemptNumber",
+    "executionInstallationId",
+    "executionServerName",
+    "peerId",
+    "reservationId",
+    "allocationId",
+    "state",
+    "outcomeCertainty",
+    "fenced",
+    "cleanupStatus",
+    "exitCode",
+    "logs",
+    "outputManifest",
+    "resourceUsage",
+    "failureReason",
+    "startedAt",
+    "endedAt",
+    "createdAt"
+   ]
+  },
+  "ComputeWorkloadBatchView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "originInstallationId": {
+     "type": "string"
+    },
+    "ownerUserId": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string",
+     "enum": [
+      "batch",
+      "scientific",
+      "general",
+      "data_processing",
+      "image_processing",
+      "video_encoding",
+      "application_task",
+      "ai_inference",
+      "containerized",
+      "compilation",
+      "testing",
+      "diagnostic"
+     ]
+    },
+    "totalTasks": {
+     "type": "number"
+    },
+    "completedTasks": {
+     "type": "number"
+    },
+    "failedTasks": {
+     "type": "number"
+    },
+    "cancelledTasks": {
+     "type": "number"
+    },
+    "runningTasks": {
+     "type": "number"
+    },
+    "queuedTasks": {
+     "type": "number"
+    },
+    "localTasks": {
+     "type": "number"
+    },
+    "remoteTasks": {
+     "type": "number"
+    },
+    "preserveOrder": {
+     "type": "boolean"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "running",
+      "failed",
+      "cancelled",
+      "partial",
+      "queued",
+      "completed"
+     ]
+    },
+    "manifestSummary": {
+     "type": "object",
+     "additionalProperties": {},
+     "nullable": true
+    },
+    "createdAt": {
+     "type": "string"
+    },
+    "completedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "updatedAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "originInstallationId",
+    "ownerUserId",
+    "name",
+    "category",
+    "totalTasks",
+    "completedTasks",
+    "failedTasks",
+    "cancelledTasks",
+    "runningTasks",
+    "queuedTasks",
+    "localTasks",
+    "remoteTasks",
+    "preserveOrder",
+    "status",
+    "manifestSummary",
+    "createdAt",
+    "completedAt",
+    "updatedAt"
+   ]
+  },
+  "ComputeWorkloadInputArtifactSpec": {
+   "type": "object",
+   "properties": {
+    "relativePath": {
+     "type": "string"
+    },
+    "sha256": {
+     "type": "string"
+    },
+    "sizeBytes": {
+     "type": "number"
+    },
+    "dataBase64": {
+     "type": "string"
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "file",
+      "tar"
+     ]
+    }
+   },
+   "required": [
+    "relativePath",
+    "sha256"
+   ]
+  },
+  "ComputeWorkloadOutputArtifactView": {
+   "type": "object",
+   "properties": {
+    "relativePath": {
+     "type": "string"
+    },
+    "sha256": {
+     "type": "string"
+    },
+    "sizeBytes": {
+     "type": "number"
+    },
+    "dataBase64": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "relativePath",
+    "sha256",
+    "sizeBytes"
+   ]
+  },
+  "ComputeWorkloadOutputDeclaration": {
+   "type": "object",
+   "properties": {
+    "relativePath": {
+     "type": "string"
+    },
+    "required": {
+     "type": "boolean"
+    },
+    "maxBytes": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "relativePath"
+   ]
+  },
+  "ComputeWorkloadView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "originInstallationId": {
+     "type": "string"
+    },
+    "originServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "executionInstallationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "executionServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "batchId": {
+     "type": "string",
+     "nullable": true
+    },
+    "ownerUserId": {
+     "type": "string"
+    },
+    "idempotencyKey": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "category": {
+     "type": "string",
+     "enum": [
+      "batch",
+      "scientific",
+      "general",
+      "data_processing",
+      "image_processing",
+      "video_encoding",
+      "application_task",
+      "ai_inference",
+      "containerized",
+      "compilation",
+      "testing",
+      "diagnostic"
+     ]
+    },
+    "runtime": {
+     "type": "string",
+     "enum": [
+      "docker",
+      "restricted_host",
+      "kvm_libvirt"
+     ]
+    },
+    "image": {
+     "type": "string"
+    },
+    "imageDigest": {
+     "type": "string"
+    },
+    "command": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "arguments": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "inputArtifacts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeWorkloadInputArtifactSpec"
+     }
+    },
+    "outputDeclarations": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeWorkloadOutputDeclaration"
+     }
+    },
+    "cpuMillicores": {
+     "type": "number"
+    },
+    "memoryBytes": {
+     "type": "number"
+    },
+    "storageBytes": {
+     "type": "number"
+    },
+    "diskReadBps": {
+     "type": "number",
+     "nullable": true
+    },
+    "diskWriteBps": {
+     "type": "number",
+     "nullable": true
+    },
+    "pidsLimit": {
+     "type": "number"
+    },
+    "requiredArch": {
+     "type": "string",
+     "nullable": true
+    },
+    "maxDurationSec": {
+     "type": "number"
+    },
+    "priority": {
+     "type": "number"
+    },
+    "capabilities": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "migratable",
+       "local_only",
+       "remotely_executable",
+       "independently_executable",
+       "partitionable",
+       "parallelizable",
+       "replicable",
+       "restartable",
+       "checkpointable",
+       "stateful",
+       "stateless",
+       "preemptible",
+       "non_preemptible"
+      ]
+     }
+    },
+    "distributionStrategy": {
+     "type": "string",
+     "enum": [
+      "local_only",
+      "offload_single",
+      "parallel_batch",
+      "work_steal_eligible",
+      "replicated"
+     ]
+    },
+    "networkAccess": {
+     "type": "string",
+     "enum": [
+      "none",
+      "restricted_egress"
+     ]
+    },
+    "allowedDestinations": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "dependencyIds": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "maxRetries": {
+     "type": "number"
+    },
+    "retryCount": {
+     "type": "number"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "running",
+      "failed",
+      "cancelled",
+      "preparing",
+      "reconciling",
+      "queued",
+      "completed",
+      "submitted",
+      "validating",
+      "scheduling",
+      "reserving",
+      "transferring",
+      "collecting_results",
+      "cancel_requested",
+      "preempted",
+      "retrying",
+      "outcome_unknown"
+     ]
+    },
+    "failureReason": {
+     "type": "string",
+     "nullable": true
+    },
+    "workStealEligible": {
+     "type": "boolean"
+    },
+    "hopCount": {
+     "type": "number"
+    },
+    "allowForwarding": {
+     "type": "boolean"
+    },
+    "secretNames": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "outputManifest": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeWorkloadOutputArtifactView"
+     }
+    },
+    "resultSummary": {
+     "type": "object",
+     "additionalProperties": {},
+     "nullable": true
+    },
+    "logsTail": {
+     "type": "string",
+     "nullable": true
+    },
+    "queuedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "startedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "completedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "createdAt": {
+     "type": "string"
+    },
+    "updatedAt": {
+     "type": "string"
+    },
+    "attempts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeWorkloadAttemptView"
+     }
+    },
+    "allocation": {
+     "allOf": [
+      {
+       "$ref": "#/components/schemas/ComputeAllocationView"
+      }
+     ],
+     "nullable": true
+    }
+   },
+   "required": [
+    "id",
+    "originInstallationId",
+    "originServerName",
+    "executionInstallationId",
+    "executionServerName",
+    "batchId",
+    "ownerUserId",
+    "idempotencyKey",
+    "name",
+    "category",
+    "runtime",
+    "image",
+    "imageDigest",
+    "command",
+    "arguments",
+    "inputArtifacts",
+    "outputDeclarations",
+    "cpuMillicores",
+    "memoryBytes",
+    "storageBytes",
+    "diskReadBps",
+    "diskWriteBps",
+    "pidsLimit",
+    "requiredArch",
+    "maxDurationSec",
+    "priority",
+    "capabilities",
+    "distributionStrategy",
+    "networkAccess",
+    "allowedDestinations",
+    "dependencyIds",
+    "maxRetries",
+    "retryCount",
+    "state",
+    "failureReason",
+    "workStealEligible",
+    "hopCount",
+    "allowForwarding",
+    "secretNames",
+    "outputManifest",
+    "resultSummary",
+    "logsTail",
+    "queuedAt",
+    "startedAt",
+    "completedAt",
+    "createdAt",
+    "updatedAt"
    ]
   },
   "ConfigDirEntry": {
@@ -28303,9 +29586,9 @@
      "type": "string",
      "enum": [
       "running",
+      "starting",
       "stopped",
       "needs-login",
-      "starting",
       "no-service"
      ],
      "description": "'no-service': the tailscaled service is not running."

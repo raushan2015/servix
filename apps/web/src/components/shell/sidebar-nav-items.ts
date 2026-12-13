@@ -1,4 +1,4 @@
-import { Activity, Blocks, Bot, Container, Cpu, FolderOpen, FolderSymlink, Gauge, HardDrive, Layers, Library, MessagesSquare, MonitorCog, Network, Settings, ShieldAlert, SlidersHorizontal, TestTube2, Wrench, type LucideIcon } from 'lucide-react';
+import { Activity, Blocks, Bot, CalendarClock, Container, Cpu, FolderOpen, FolderSymlink, Gauge, GitFork, HardDrive, Layers, Library, ListChecks, MessagesSquare, MonitorCog, Network, Settings, ShieldAlert, SlidersHorizontal, TestTube2, Wrench, type LucideIcon } from 'lucide-react';
 import { t } from '@/lib/i18n';
 
 export interface NavItem {
@@ -33,6 +33,9 @@ export const AI_NAV: NavItem[] = [
 export const COMPUTE_NAV: NavItem[] = [
   { get label() { return t('Overview'); }, href: '/compute', icon: Cpu },
   { get label() { return t('Nodes'); }, href: '/compute/nodes', icon: Network },
+  { get label() { return t('Workloads'); }, href: '/compute/workloads', icon: ListChecks },
+  { get label() { return t('Cooperation'); }, href: '/compute/cooperation', icon: GitFork },
+  { get label() { return t('Scheduler'); }, href: '/compute/scheduler', icon: CalendarClock },
   { get label() { return t('Resource Policies'); }, href: '/compute/policies', icon: SlidersHorizontal },
   { get label() { return t('Protection'); }, href: '/compute/protection', icon: ShieldAlert },
   { get label() { return t('Allocations'); }, href: '/compute/allocations', icon: Layers },

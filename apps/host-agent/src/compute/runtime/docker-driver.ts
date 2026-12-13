@@ -1,0 +1,394 @@
+import { execFile } from 'node:child_process';
+import { stat, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { ComputeCgroupManager, isCgroupTeardownError, parseCpuMax } from '../cgroups/cgroup-manager.js';
+import { collectOutputManifest, stageArtifacts } from '../isolation/artifacts.js';
+import { allocationKey, assertManagedDirectory, createIsolatedWorkspace, isSafeStorageRoot, pathAbsent, removeIsolatedWorkspace, secureDirectory } from '../isolation/workspace.js';
+import type { ComputeRuntimeDriver, WorkloadSpec } from './driver.js';
+import { containerCgroup, discoverContainers, dockerCommand, dockerCommandOk, inspectContainer, removeContainer, type ContainerInspection } from './docker-inspect.js';
+import { WorkloadLaunchFence, unverified, type CleanupVerificationResult, type WorkloadStopReason } from './registry.js';
+
+const exec = promisify(execFile);
+const digestPattern = /^sha256:[0-9a-f]{64}$/;
+const allowedKeys = new Set(['allocationId', 'image', 'imageDigest', 'networkAccess', 'selfOrigin', 'command', 'arguments', 'env', 'inputs',
+  'cpuMillicores', 'memoryBytes', 'maxStorageBytes', 'pidsLimit', 'maxDurationSec', 'maxLogBytes']);
+const forbiddenEnvPrefixes = ['LD_', 'DOCKER_', 'NODE_OPTIONS', 'PYTHONPATH', 'PATH', 'HOME'];
+const bounds = {
+  cpuMillicores: [10, 64000], memoryBytes: [6 * 1024 ** 2, 64 * 1024 ** 3], maxStorageBytes: [1, 1024 ** 3],
+  pidsLimit: [1, 4096], maxDurationSec: [1, 86400], maxLogBytes: [1, 1024 ** 2],
+} as const;
+
+interface Job {
+  id: string;
+  root: string;
+  dir: string;
+  marker: string;
+  spec?: WorkloadSpec;
+  state: 'preparing' | 'prepared' | 'starting' | 'running' | 'reconciling';
+  containerId?: string;
+  cgroupPath?: string;
+  inputBytes: number;
+  timer?: NodeJS.Timeout;
+  stopping: boolean;
+}
+
+const name = (id: string) => 'servix-workload-' + id;
+const markerDir = (root: string) => join(root, 'docker-allocations');
+const workspace = (root: string, id: string) => join(root, 'workspaces', 'alloc-' + id);
+
+async function unmountJobDirectories(job: Job) {
+  const mounts = await readFile('/proc/self/mountinfo', 'utf8');
+  for (const child of ['outputs', 'tmp']) {
+    const dir = join(job.dir, child);
+    const escaped = dir.replace(/\\/g, '\\134').replace(/ /g, '\\040');
+    const line = mounts.split('\n').find(item => item.split(' ')[4] === escaped);
+    if (!line) continue;
+    if (!line.includes(` - tmpfs servix-${job.id} `)) throw new Error('Unexpected workspace mount');
+    await exec('umount', ['--', dir]);
+  }
+}
+
+export class DockerWorkloadDriver implements ComputeRuntimeDriver {
+  private readonly launchFence = new WorkloadLaunchFence();
+  fence(ids: string[]) { this.launchFence.add(ids); }
+  readonly runtimeKind = 'docker';
+  private readonly jobs = new Map<string, Job>();
+  private readonly operations = new Map<string, Promise<unknown>>();
+  private readonly proofs = new Map<string, CleanupVerificationResult>();
+
+  constructor(private readonly cgroups: ComputeCgroupManager, private readonly approvedRoots: () => string[],
+    private readonly mayStart: (spec: WorkloadSpec) => boolean = () => true) {}
+
+  validate(input: unknown): WorkloadSpec {
+    if (!input || typeof input !== 'object' || Object.keys(input).some(key => !allowedKeys.has(key))) throw new Error('Unsupported workload option');
+    const spec = input as WorkloadSpec;
+    allocationKey(spec.allocationId);
+    if (typeof spec.image !== 'string' || spec.image.length > 300) throw new Error('Invalid image reference');
+    const [repository, pinned, extra] = spec.image.split('@');
+    const digest = spec.imageDigest ?? pinned;
+    if (!repository || !/^[a-z0-9][a-z0-9._:/-]*$/i.test(repository) || !digest || !digestPattern.test(digest) ||
+        extra !== undefined || (pinned !== undefined && pinned !== digest)) throw new Error('Pinned Docker image digest required');
+    if (spec.networkAccess !== undefined && !['none', 'restricted_egress'].includes(spec.networkAccess)) throw new Error('Invalid network mode');
+    if (spec.command !== undefined && (!Array.isArray(spec.command) || spec.command.length > 128 ||
+        spec.command.some(v => typeof v !== 'string' || v.includes('\0') || v.length > 16384))) throw new Error('Invalid command');
+    if (spec.arguments !== undefined && (!Array.isArray(spec.arguments) || spec.arguments.length > 128 ||
+        spec.arguments.some(v => typeof v !== 'string' || v.includes('\0') || v.length > 4096))) throw new Error('Invalid arguments');
+    if (spec.env !== undefined) {
+      if (!spec.env || typeof spec.env !== 'object' || Array.isArray(spec.env) || Object.keys(spec.env).length > 32) throw new Error('Invalid workload env');
+      for (const [k, v] of Object.entries(spec.env)) {
+        if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(k) || forbiddenEnvPrefixes.some(p => k === p || k.startsWith(p))) throw new Error('Forbidden env key: ' + k);
+        if (typeof v !== 'string' || /[\0\r\n]/.test(v) || v.length > 8192) throw new Error('Invalid env value for ' + k);
+      }
+    }
+    for (const key of Object.keys(bounds) as (keyof typeof bounds)[]) {
+      if (!Number.isSafeInteger(spec[key]) || spec[key] < bounds[key][0] || spec[key] > bounds[key][1]) throw new Error('Invalid workload limit: ' + key);
+    }
+    if (spec.inputs !== undefined && (!Array.isArray(spec.inputs) || spec.inputs.length > 128 || spec.inputs.some(item =>
+      !item || typeof item !== 'object' || Object.keys(item).some(k => !['relativePath', 'sha256', 'dataBase64', 'format'].includes(k)) ||
+      (item.format !== undefined && !['file', 'tar'].includes(item.format))))) throw new Error('Invalid workload inputs');
+    return { ...spec, image: repository + '@' + digest };
+  }
+
+  activeCount() { return this.jobs.size; }
+  listActive() { return [...this.jobs.keys()].map(allocationId => ({ allocationId })); }
+
+  private locked<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.operations.get(id) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(fn);
+    this.operations.set(id, current);
+    return current.finally(() => { if (this.operations.get(id) === current) this.operations.delete(id); });
+  }
+
+  private job(id: string) {
+    const job = this.jobs.get(allocationKey(id));
+    if (!job) throw new Error('Unknown workload allocation');
+    return job;
+  }
+
+  private admit(job: Job) {
+    if (!job.spec || job.stopping || !this.mayStart(job.spec)) throw new Error('Workload admission denied');
+    return job.spec;
+  }
+
+  async prepare(input: unknown) {
+    const spec = this.validate(input);
+    const id = spec.allocationId;
+    const root = this.approvedRoots().find(isSafeStorageRoot);
+    if (!root || this.launchFence.has(id) || this.jobs.has(id) || this.proofs.has(id) || !this.mayStart(spec)) throw new Error('Allocation unavailable');
+    const job: Job = { id, root, dir: workspace(root, id), marker: join(markerDir(root), id), spec,
+      state: 'preparing', inputBytes: 0, stopping: false };
+    this.jobs.set(id, job);
+    return this.locked(id, async () => {
+      let markerOwned = false;
+      let dirOwned = false;
+      try {
+        await secureDirectory(root, 0o755);
+        await assertManagedDirectory(root);
+        await secureDirectory(markerDir(root));
+        await assertManagedDirectory(markerDir(root));
+        if (!(await pathAbsent(job.dir))) throw new Error('Workspace already exists');
+        await writeFile(job.marker, '', { flag: 'wx', mode: 0o600 });
+        markerOwned = true;
+        await createIsolatedWorkspace({ allocationId: id, approvedPaths: [root] });
+        dirOwned = true;
+        job.inputBytes = await stageArtifacts(root, join(job.dir, 'inputs'), spec.inputs ?? [], spec.maxStorageBytes);
+        this.admit(job);
+        job.spec = { ...spec, inputs: undefined };
+        job.state = 'prepared';
+        return { allocationId: id, state: job.state };
+      } catch (error) {
+        job.state = 'reconciling';
+        if (dirOwned && !await removeIsolatedWorkspace(job.dir)) throw new Error('Failed to remove partial workspace');
+        if (markerOwned) await rm(job.marker);
+        this.jobs.delete(id);
+        throw error;
+      }
+    });
+  }
+
+  async start(id: string) {
+    return this.locked(allocationKey(id), async () => {
+      const job = this.job(id);
+      const spec = this.admit(job);
+      if (job.state !== 'prepared') throw new Error('Workload is not prepared');
+      job.state = 'starting';
+      try {
+        const cgDriver = (await dockerCommandOk(['info', '--format', '{{.CgroupDriver}} {{.CgroupVersion}}'])).trim();
+        if (!['systemd 2', 'cgroupfs 2'].includes(cgDriver)) throw new Error('Docker cgroups v2 required');
+        const parent = cgDriver === 'systemd 2' ? this.cgroups.systemdSliceName : this.cgroups.cgroupfsBaseDir.slice('/sys/fs/cgroup'.length);
+        // Mount bounded writable filesystems before Docker can bind them. Fail closed if this namespace
+        // differs from the daemon host: the daemon must see the very same mounts and paths.
+        const self = await stat('/proc/self/ns/mnt');
+        const host = await stat('/proc/1/ns/mnt');
+        if (self.ino !== host.ino || self.dev !== host.dev) throw new Error('Host mount namespace required for bounded workspace');
+        const budget = Math.floor((spec.maxStorageBytes - job.inputBytes) / 8192) * 4096;
+        if (budget < 4096) throw new Error('Insufficient writable workspace storage');
+        for (const sub of ['outputs', 'tmp']) {
+          const dir = join(job.dir, sub);
+          if (await realpath(dir) !== dir) throw new Error('Unsafe workspace mount path');
+          await exec('mount', ['-t', 'tmpfs', '-o', `size=${budget},nr_inodes=4096,uid=65534,gid=65534,mode=0700,nodev,nosuid,noexec`, 'servix-' + id, dir]);
+        }
+        // Restricted egress uses a site-provisioned internal Docker network. Only an
+        // operator-provisioned proxy on that isolated network can forward traffic.
+        const network = spec.networkAccess === 'restricted_egress' ? 'servix-restricted-egress' : 'none';
+        if (network !== 'none' && (await dockerCommandOk(['network', 'inspect', '--format', '{{.Internal}} {{.Driver}}', network])).trim() !== 'true bridge') {
+          throw new Error('Restricted egress network must be an internal bridge');
+        }
+        const args = ['create', '--pull=never', '--name', name(id), '--label', 'servix.compute.allocation=' + id,
+          '--user=65534:65534', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--no-healthcheck',
+          '--network=' + network, '--cgroup-parent', parent, '--cpus', String(spec.cpuMillicores / 1000),
+          '--memory', String(spec.memoryBytes), '--memory-swap', String(spec.memoryBytes), '--pids-limit', String(spec.pidsLimit),
+          '--log-driver=json-file', '--log-opt', 'max-size=' + spec.maxLogBytes, '--log-opt', 'max-file=1',
+          '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=' + Math.min(Math.floor(spec.memoryBytes / 4), 16777216)];
+        for (const sub of ['inputs', 'outputs', 'tmp']) {
+          args.push('--mount', `type=bind,source=${join(job.dir, sub)},target=/workspace/${sub}${sub === 'inputs' ? ',readonly' : ''}`);
+        }
+        const localImage = (await dockerCommandOk(['image', 'inspect', '--format', '{{.Id}}', spec.image])).trim();
+        if (!digestPattern.test(localImage)) throw new Error('Pinned image unavailable in local Docker store');
+        this.admit(job);
+        let envFile: string | undefined;
+        try {
+          if (spec.env && Object.keys(spec.env).length > 0) {
+            envFile = job.marker + '.env';
+            await writeFile(envFile, Object.entries(spec.env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600 });
+            args.push('--env-file', envFile);
+          }
+          await dockerCommandOk([...args, localImage, ...(spec.command ?? []), ...(spec.arguments ?? [])], 120_000);
+        } finally {
+          if (envFile) await rm(envFile, { force: true }).catch(() => undefined);
+        }
+        const info = await inspectContainer(name(id), id);
+        if (!info) throw new Error('Created container missing');
+        job.containerId = info.Id;
+        job.cgroupPath = containerCgroup(info, this.cgroups);
+        await writeFile(job.marker, JSON.stringify({ id: info.Id, parent }), { mode: 0o600 });
+        this.verifySettings(info, job, spec, parent, network);
+        this.admit(job);
+        job.timer = setTimeout(() => { void this.terminateExecution(id, 'timeout'); }, spec.maxDurationSec * 1000);
+        job.timer.unref();
+        await dockerCommandOk(['start', info.Id]);
+        job.state = 'running';
+        // Docker installs OCI limits before exec; check live kernel files too for workloads
+        // still running after start returns. A short command can already have exited.
+        await this.verifyKernel(job, spec);
+        return await this.getStatus(id);
+      } catch (error) {
+        await this.remove(job);
+        throw error;
+      }
+    });
+  }
+
+  private verifySettings(info: ContainerInspection, job: Job, spec: WorkloadSpec, parent: string, network: string) {
+    const h = info.HostConfig;
+    if (info.State.Status !== 'created' || info.Config.User !== '65534:65534' || h.Privileged || !h.ReadonlyRootfs ||
+        !h.CapDrop.includes('ALL') || !h.SecurityOpt.some(v => /^no-new-privileges(?::true)?$/.test(v)) ||
+        h.CgroupParent !== parent || h.NetworkMode !== network || h.Memory !== spec.memoryBytes || h.MemorySwap !== spec.memoryBytes ||
+        h.PidsLimit !== spec.pidsLimit || h.NanoCpus !== spec.cpuMillicores * 1_000_000 ||
+        !h.Tmpfs?.['/tmp']?.includes('size=') || info.Mounts.filter(m => m.Type !== 'tmpfs').length !== 3 ||
+        !['inputs', 'outputs', 'tmp'].every(sub => info.Mounts.some(m => m.Type === 'bind' && m.Source === join(job.dir, sub) &&
+          m.Destination === '/workspace/' + sub && m.RW === (sub !== 'inputs')))) throw new Error('Docker isolation readback mismatch');
+  }
+
+  private async verifyKernel(job: Job, spec: WorkloadSpec) {
+    try {
+      const [cpu, memory, swap, pids] = await Promise.all(['cpu.max', 'memory.max', 'memory.swap.max', 'pids.max']
+        .map(file => readFile(join(job.cgroupPath!, file), 'utf8')));
+      if (parseCpuMax(cpu!) !== spec.cpuMillicores || Number(memory) !== spec.memoryBytes || Number(swap) !== 0 ||
+          Number(pids) !== spec.pidsLimit) throw new Error('Kernel limit readback mismatch');
+    } catch (error) {
+      if (!isCgroupTeardownError(error)) throw error;
+      const info = await inspectContainer(job.containerId!, job.id);
+      if (!info || info.Id !== job.containerId || info.State.Status !== 'exited' || info.State.Running !== false) {
+        throw new Error('Cannot verify kernel limits without a confirmed container exit', { cause: error });
+      }
+    }
+  }
+
+  async getStatus(id: string) {
+    const job = this.job(id);
+    if (job.state !== 'running') return { allocationId: id, state: job.state };
+    const info = await inspectContainer(job.containerId!, id);
+    if (!info) throw new Error('Managed container missing');
+    return { allocationId: id, state: info.State.Status, exitCode: info.State.ExitCode };
+  }
+
+  async readLogs(id: string, tail = 200) {
+    const job = this.job(id);
+    if (!Number.isInteger(tail) || tail < 1 || tail > 4096) throw new Error('Invalid log tail');
+    if (!job.containerId || !job.spec) return { logs: '' };
+    const info = await inspectContainer(job.containerId, id);
+    if (!info) throw new Error('Managed container missing');
+    const result = await dockerCommand(['logs', '--tail', String(tail), info.Id]);
+    if (result.code !== 0) throw new Error('Cannot read workload logs');
+    let logs = result.out + result.err;
+    const secrets = info.Config.Env.map(v => v.slice(v.indexOf('=') + 1)).filter(Boolean).sort((a,b) => b.length - a.length);
+    for (const value of secrets) logs = logs.replaceAll(value, '[redacted]');
+    const bytes = Buffer.from(logs);
+    const bounded = bytes.subarray(Math.max(0, bytes.length - job.spec.maxLogBytes));
+    // UTF-8 truncation must not expand into extra replacement bytes.
+    let start = 0;
+    while (start < bounded.length && (bounded[start]! & 0xc0) === 0x80) start++;
+    return { logs: bounded.subarray(start).toString() };
+  }
+
+  async collectResults(id: string, opts?: { includeContent?: boolean; maxBytes?: number }) {
+    return this.locked(allocationKey(id), async () => {
+      const job = this.job(id);
+      if ((await this.getStatus(id)).state !== 'exited' || !job.spec) throw new Error('Workload has not exited');
+      const remaining = Math.max(0, job.spec.maxStorageBytes - job.inputBytes);
+      return {
+        files: await collectOutputManifest(join(job.dir, 'outputs'), remaining, {
+          includeContent: opts?.includeContent,
+          maxContentBytes: opts?.maxBytes,
+        }),
+      };
+    });
+  }
+
+  async inspectResources(id: string) {
+    const job = this.job(id);
+    return job.cgroupPath ? this.cgroups.readStats(job.cgroupPath) : null;
+  }
+
+  private async remove(job: Job): Promise<CleanupVerificationResult> {
+    const id = job.id;
+    try {
+      const ref = job.containerId ?? name(id);
+      const info = await inspectContainer(ref, id);
+      if (info) job.cgroupPath = containerCgroup(info, this.cgroups);
+      const containerRemoved = await removeContainer(ref, id);
+      const cg = containerRemoved ? await this.cgroups.killAndRemoveAllocation({ cgroupPath: job.cgroupPath }) : { killed: false, remainingPids: -1 };
+      const cgroupRemoved = cg.killed && (!job.cgroupPath || await pathAbsent(job.cgroupPath));
+      let workspaceRemoved = false;
+      if (containerRemoved && cgroupRemoved) {
+        await unmountJobDirectories(job);
+        workspaceRemoved = await removeIsolatedWorkspace(job.dir);
+      }
+      const ok = containerRemoved && cgroupRemoved && cg.remainingPids === 0 && workspaceRemoved;
+      const proof = { allocationId: id, ok, terminated: containerRemoved && cg.killed, remainingPids: cg.remainingPids,
+        cgroupRemoved, workspaceRemoved, containerRemoved, error: ok ? null : 'Workload cleanup incomplete' };
+      if (ok) {
+        await rm(job.marker, { force: true });
+        clearTimeout(job.timer);
+        this.jobs.delete(id);
+        this.proofs.set(id, proof);
+        if (this.proofs.size > 4096) this.proofs.delete(this.proofs.keys().next().value!);
+      } else job.state = 'reconciling';
+      return proof;
+    } catch (e) {
+      job.state = 'reconciling';
+      return unverified(id, String(e));
+    }
+  }
+
+  terminateExecution(id: string, _reason: WorkloadStopReason) {
+    const job = this.jobs.get(allocationKey(id));
+    this.fence([id]);
+    if (job) {
+      job.stopping = true;
+      if (job.state === 'starting' && job.containerId) {
+        // A blocked start acknowledgement cannot delay the independent stop timer.
+        void removeContainer(job.containerId, id).catch(() => undefined);
+      }
+    }
+    return this.locked(id, async () => {
+      const active = this.jobs.get(id);
+      return active ? this.remove(active) : this.proofs.get(id) ?? unverified(id, 'Unknown allocation; reconcile host inventory');
+    });
+  }
+
+  cancel(id: string) { return this.terminateExecution(id, 'user'); }
+  terminate(id: string) { return this.terminateExecution(id, 'user'); }
+  cleanup(id: string) { return this.terminate(id); }
+  async terminateAll(reason: WorkloadStopReason) {
+    const results = await Promise.all([...this.jobs.keys()].map(id => this.terminateExecution(id, reason)));
+    return results.filter(r => r.ok).length;
+  }
+
+  async reconcile(roots: string[]) {
+    const results = [];
+    for (const root of roots) {
+      if (!isSafeStorageRoot(root)) throw new Error('Unsafe recovery root');
+      const markers = markerDir(root);
+      if (await pathAbsent(markers)) continue;
+      await assertManagedDirectory(root);
+      await assertManagedDirectory(markers);
+      for (const entry of await readdir(markers, { withFileTypes: true })) {
+        const id = allocationKey(entry.name);
+        if (!entry.isFile()) throw new Error('Invalid recovery marker');
+        const result = await this.locked(id, async () => {
+          const current = this.jobs.get(id);
+          if (current) return current.state === 'reconciling' ? this.remove(current) : undefined;
+          const marker = join(markers, id);
+          if (await pathAbsent(marker)) return;
+          const raw = await readFile(marker, 'utf8');
+          const job: Job = { id, root, marker, dir: workspace(root, id), state: 'reconciling', stopping: true, inputBytes: 0 };
+          if (raw) {
+            const record = JSON.parse(raw);
+            job.cgroupPath = containerCgroup({ Id: record.id, HostConfig: { CgroupParent: record.parent } } as ContainerInspection, this.cgroups);
+            if (!/^[a-f0-9]{64}$/.test(record.id)) throw new Error('Invalid container recovery ID');
+            job.containerId = record.id;
+          }
+          this.jobs.set(id, job);
+          return this.remove(job);
+        });
+        if (result) results.push(result);
+      }
+    }
+    for (const { id, info } of await discoverContainers('servix-workload-', this.cgroups)) {
+      if (this.jobs.has(id)) continue;
+      const root = roots.find(r => info.Mounts.some(m => m.Source === join(workspace(r, id), 'inputs')));
+      if (!root) {
+        results.push(unverified(id, 'Orphan workspace is outside known approved roots'));
+        continue;
+      }
+      const job: Job = { id, root, dir: workspace(root, id), marker: join(markerDir(root), id),
+        state: 'reconciling', inputBytes: 0, stopping: true, containerId: info.Id, cgroupPath: containerCgroup(info, this.cgroups) };
+      this.jobs.set(id, job);
+      results.push(await this.terminate(id));
+    }
+    return results;
+  }
+}

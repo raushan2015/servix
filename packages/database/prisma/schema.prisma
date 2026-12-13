@@ -176,6 +176,15 @@ model Organization {
   computeAllocations          ComputeAllocation[]
   computeProtectionEvents     ComputeProtectionEvent[]
   computeDiagnosticRuns       ComputeDiagnosticRun[]
+  computeSchedulerConfigs     ComputeSchedulerConfig[]
+  computeWorkloadBatches      ComputeWorkloadBatch[]
+  computeWorkloads            ComputeWorkload[]
+  computeWorkloadDependencies ComputeWorkloadDependency[]
+  computeExecutionAttempts    ComputeExecutionAttempt[]
+  computeArtifacts            ComputeArtifact[]
+  computeWorkloadEvents       ComputeWorkloadEvent[]
+  computeSchedulingDecisions  ComputeSchedulingDecision[]
+  computeAssistanceSessions   ComputeAssistanceSession[]
   members                     Member[]
   notifications               Notification[]
   services                    Service[]
@@ -994,4 +1003,264 @@ model ComputeDiagnosticRun {
 
   @@index([organizationId, destinationInstallationId, createdAt(sort: Desc)])
   @@map("compute_diagnostic_run")
+}
+
+/// Servix Compute Phase 4: per-installation cooperative scheduling & overload detection configuration.
+model ComputeSchedulerConfig {
+  id                        String       @id @default(uuid(7))
+  organizationId            String       @unique
+  installationId            String       @unique
+  /// disabled | manual | automatic_assistance | balanced_execution | local_preferred
+  mode                      String       @default("disabled")
+  consumptionEnabled        Boolean      @default(false)
+  assistanceEnabled         Boolean      @default(false)
+  workStealingEnabled       Boolean      @default(false)
+  allowedProviders          String[]     @default([])
+  cpuOverloadThresholdPct   Float        @default(80)
+  memoryOverloadThresholdMb Int          @default(1024)
+  cpuPsiOverloadThreshold   Float        @default(25)
+  queueBacklogThreshold     Int          @default(3)
+  queueWaitThresholdSec     Int          @default(15)
+  sustainedSampleCount      Int          @default(2)
+  cooldownSec               Int          @default(30)
+  recoveryHysteresisSec     Int          @default(30)
+  maxInboundPerPeer         Int          @default(4)
+  minEstimatedBenefitMs     Int          @default(500)
+  /// normal | elevated_demand | overloaded | requesting_assistance | receiving_assistance | recovering
+  currentOverloadState      String       @default("normal")
+  overloadSince             DateTime?
+  lastAssistanceAt          DateTime?
+  lastEvaluatedAt           DateTime?
+  configRevision            Int          @default(1)
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  organization              Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("compute_scheduler_config")
+}
+
+/// Servix Compute Phase 4: batch container grouping independently executable tasks.
+model ComputeWorkloadBatch {
+  id                   String            @id @default(uuid(7))
+  organizationId       String
+  originInstallationId String
+  ownerUserId          String
+  name                 String
+  category             String            @default("batch")
+  totalTasks           Int               @default(0)
+  completedTasks       Int               @default(0)
+  failedTasks          Int               @default(0)
+  cancelledTasks       Int               @default(0)
+  preserveOrder        Boolean           @default(false)
+  /// queued | running | completed | partial | failed | cancelled
+  status               String            @default("queued")
+  manifestSummary      Json?
+  createdAt            DateTime          @default(now())
+  completedAt          DateTime?
+  updatedAt            DateTime          @updatedAt
+  organization         Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workloads            ComputeWorkload[]
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("compute_workload_batch")
+}
+
+/// Servix Compute Phase 4: versioned, workload-agnostic cooperative compute workload.
+model ComputeWorkload {
+  id                             String                      @id @default(uuid(7))
+  organizationId                 String
+  originInstallationId           String
+  executionInstallationId        String?
+  batchId                        String?
+  ownerUserId                    String
+  idempotencyKey                 String
+  name                           String
+  category                       String                      @default("general")
+  runtime                        String                      @default("docker")
+  image                          String
+  imageDigest                    String
+  command                        String[]                    @default([])
+  arguments                      Json                        @default("[]")
+  envVarsEncrypted               String?
+  inputArtifacts                 Json                        @default("[]")
+  outputDeclarations             Json                        @default("[]")
+  cpuMillicores                  Int
+  memoryBytes                    BigInt
+  storageBytes                   BigInt                      @default(16777216)
+  diskReadBps                    BigInt?
+  diskWriteBps                   BigInt?
+  pidsLimit                      Int                         @default(32)
+  requiredArch                   String?
+  maxDurationSec                 Int                         @default(120)
+  priority                       Int                         @default(50)
+  capabilities                   String[]                    @default([])
+  distributionStrategy           String                      @default("offload_single")
+  networkAccess                  String                      @default("none")
+  allowedDestinations            String[]                    @default([])
+  maxRetries                     Int                         @default(2)
+  retryCount                     Int                         @default(0)
+  /// submitted | validating | queued | scheduling | reserving | transferring | preparing | running | collecting_results | completed | failed | cancel_requested | cancelled | preempted | retrying | reconciling | outcome_unknown
+  state                          String                      @default("submitted")
+  failureReason                  String?
+  workStealEligible              Boolean                     @default(true)
+  hopCount                       Int                         @default(0)
+  allowForwarding                Boolean                     @default(false)
+  remoteOriginPeerInstallationId String?
+  secretNames                    String[]                    @default([])
+  outputManifest                 Json                        @default("[]")
+  resultSummary                  Json?
+  logsTail                       String?
+  queuedAt                       DateTime?
+  startedAt                      DateTime?
+  completedAt                    DateTime?
+  createdAt                      DateTime                    @default(now())
+  updatedAt                      DateTime                    @updatedAt
+  organization                   Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  batch                          ComputeWorkloadBatch?       @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  attempts                       ComputeExecutionAttempt[]
+  artifacts                      ComputeArtifact[]
+  events                         ComputeWorkloadEvent[]
+  dependencies                   ComputeWorkloadDependency[] @relation("WorkloadDependents")
+  dependents                     ComputeWorkloadDependency[] @relation("WorkloadPrerequisites")
+
+  @@unique([organizationId, originInstallationId, idempotencyKey])
+  @@index([organizationId, state, priority(sort: Desc), createdAt])
+  @@index([organizationId, batchId])
+  @@map("compute_workload")
+}
+
+/// Servix Compute Phase 4: acyclic prerequisite edges between workloads.
+model ComputeWorkloadDependency {
+  id                  String          @id @default(uuid(7))
+  organizationId      String
+  workloadId          String
+  dependsOnWorkloadId String
+  createdAt           DateTime        @default(now())
+  organization        Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workload            ComputeWorkload @relation("WorkloadDependents", fields: [workloadId], references: [id], onDelete: Cascade)
+  dependsOnWorkload   ComputeWorkload @relation("WorkloadPrerequisites", fields: [dependsOnWorkloadId], references: [id], onDelete: Cascade)
+
+  @@unique([workloadId, dependsOnWorkloadId])
+  @@index([organizationId, dependsOnWorkloadId])
+  @@map("compute_workload_dependency")
+}
+
+/// Servix Compute Phase 4: durable execution attempt record with fencing & outcome certainty.
+model ComputeExecutionAttempt {
+  id                      String          @id @default(uuid(7))
+  organizationId          String
+  workloadId              String
+  attemptNumber           Int
+  executionInstallationId String
+  peerId                  String?
+  reservationId           String?
+  allocationId            String?
+  state                   String          @default("preparing")
+  /// known | unknown
+  outcomeCertainty        String          @default("known")
+  fenced                  Boolean         @default(false)
+  cleanupStatus           String          @default("pending")
+  exitCode                Int?
+  logs                    String?
+  outputManifest          Json            @default("[]")
+  resourceUsage           Json?
+  failureReason           String?
+  startedAt               DateTime?
+  endedAt                 DateTime?
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+  organization            Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workload                ComputeWorkload @relation(fields: [workloadId], references: [id], onDelete: Cascade)
+
+  @@unique([workloadId, attemptNumber])
+  @@index([organizationId, executionInstallationId, state])
+  @@map("compute_execution_attempt")
+}
+
+/// Servix Compute Phase 4: SHA-256 content-addressed input/output artifact metadata.
+model ComputeArtifact {
+  id             String          @id @default(uuid(7))
+  organizationId String
+  workloadId     String
+  /// input | output
+  direction      String
+  relativePath   String
+  sha256         String
+  sizeBytes      BigInt
+  format         String          @default("file")
+  storageRef     String?
+  createdAt      DateTime        @default(now())
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workload       ComputeWorkload @relation(fields: [workloadId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, workloadId, direction])
+  @@map("compute_artifact")
+}
+
+/// Servix Compute Phase 4: durable workload lifecycle transition log.
+model ComputeWorkloadEvent {
+  id                  String          @id @default(uuid(7))
+  organizationId      String
+  workloadId          String
+  attemptId           String?
+  eventType           String
+  previousState       String?
+  nextState           String?
+  actorInstallationId String
+  detail              String
+  metadata            Json?
+  createdAt           DateTime        @default(now())
+  organization        Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workload            ComputeWorkload @relation(fields: [workloadId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, workloadId, createdAt(sort: Desc)])
+  @@map("compute_workload_event")
+}
+
+/// Servix Compute Phase 4: explainable cooperative scheduling placement decisions.
+model ComputeSchedulingDecision {
+  id                     String       @id @default(uuid(7))
+  organizationId         String
+  workloadId             String?
+  /// submission | overload | work_steal | retry | manual
+  trigger                String
+  mode                   String
+  selectedInstallationId String?
+  selectedPeerId         String?
+  /// scheduled_remote | scheduled_local | deferred | rejected | stolen
+  decision               String
+  score                  Float?
+  reason                 String
+  candidates             Json         @default("[]")
+  createdAt              DateTime     @default(now())
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("compute_scheduling_decision")
+}
+
+/// Servix Compute Phase 4: bilateral peer assistance session accounting.
+model ComputeAssistanceSession {
+  id                       String       @id @default(uuid(7))
+  organizationId           String
+  /// requester | provider
+  role                     String
+  localInstallationId      String
+  remoteInstallationId     String
+  peerId                   String?
+  /// active | cooldown | ended
+  state                    String       @default("active")
+  tasksTransferred         Int          @default(0)
+  tasksCompleted           Int          @default(0)
+  cpuMillicoresContributed Int          @default(0)
+  memoryBytesContributed   BigInt       @default(0)
+  transferOverheadMs       Int          @default(0)
+  reclamationEvents        Int          @default(0)
+  startedAt                DateTime     @default(now())
+  endedAt                  DateTime?
+  updatedAt                DateTime     @updatedAt
+  organization             Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, role, state])
+  @@map("compute_assistance_session")
 }

@@ -147,3 +147,16 @@ Future phases will implement general-purpose cooperative workload execution (aut
 - `ComputeReservation` atomic workload-agnostic leases (extensible `workloadCategory`, `executionRuntime`, `workloadSpecRef` metadata) for multi-node claim coordination,
 - `ComputeEnforcementService` (`servix-compute.slice`) & modular `IsolationDriver` (`restricted_host` / `docker` / `kvm_libvirt` / optional future `incus`) independent of workload purpose,
 - `ProtectionEngine` for autonomous destination-side throttling, preemption, and reclamation.
+
+---
+
+## 11. Phase 4 — Cooperative Distributed Execution & Automatic Scheduling
+
+Phase 4 elevates Servix Compute from resource pooling into a **general-purpose cooperative computing platform** ("cooperative brothers" model):
+- **Symmetric Peer Equality:** Every installation runs the complete stack (`Workload Registry`, `Local Queue`, `Overload Detector`, `Cooperative Scheduler`, `Destination Admission Controller`, `Execution Engine`, `Protection Engine`). Every server can simultaneously **request assistance** when overloaded and **provide assistance** when idle—no permanent leader/worker hierarchy exists.
+- **Workload-Agnostic Specifications:** Workloads declare general resource needs (`cpuMillicores`, `memoryBytes`, `storageBytes`, `arch`, `maxDurationSec`), explicit capability flags (`remotelyExecutable`, `independentlyExecutable`, `partitionable`, `parallelizable`, `restartable`, `stateless`, `preemptible`, etc.), runtime (`docker`, future `kvm_libvirt`), pinned digest image references, structured arguments, SHA-256 content-addressed inputs, and output path specs—never tied to CI/CD pipelines.
+- **Autonomous Overload Detection:** Evaluates sustained CPU, memory, swap, PSI pressure, queue wait time, and backlog duration using hysteresis windows (`normal -> elevated_demand -> overloaded -> requesting_assistance -> recovering`). Overload never triggers forced live-process migration; only explicitly eligible pending workloads or safe preemptible batch tasks are distributed.
+- **Configurable Cooperative Modes:** `disabled` (default), `manual`, `automatic_assistance`, `balanced_execution`, `local_preferred`. Consumption and contribution permissions remain independently opted in.
+- **Loop & Ping-Pong Prevention:** Incoming remote attempts are marked non-forwardable (`hopCount >= 1`, `allowForwarding: false`), cooldown windows throttle repeated bounces between the same peer pairs, and destination per-peer active/rate quotas prevent any single origin from starving local or sibling workloads.
+- **Safe Pending-Task Work Stealing:** When overloaded nodes have pending tasks queued (`work_steal_eligible`) and idle authorized nodes have verified spare capacity, PostgreSQL atomic claim transitions lock the task **before** local dispatch so two nodes can never execute the same task simultaneously.
+- **Deterministic Protection & Unknown-Outcome Safety:** Host-agent enforcement and protection extend uniformly across all runtime drivers via `ComputeWorkloadRegistry`. When a network partition occurs, remote destinations continue running leases locally and clean up autonomously upon expiry/preemption; origins mark uncertain timed-out attempts `outcome_unknown` and require reconciliation before retrying non-idempotent work.

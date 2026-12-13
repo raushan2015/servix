@@ -1,0 +1,13 @@
+import { Injectable } from '@nestjs/common';
+import type { ComputeSchedulerConfigView } from '@servix/types';
+import { currentOrgId } from '../../../../core/context/request-context.js';
+import { ComputeSchedulerService } from '../scheduler.service.js';
+
+@Injectable()
+export class GetComputeSchedulerConfigQuery {
+  constructor(private readonly scheduler: ComputeSchedulerService) {}
+
+  run(): Promise<ComputeSchedulerConfigView> {
+    return this.scheduler.getConfig(currentOrgId());
+  }
+}

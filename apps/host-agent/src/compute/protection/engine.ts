@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type {
   ComputeAppliedEnforcementStatus,
   ComputeProtectionMode,
@@ -10,7 +10,9 @@ import { env } from '../../env.js';
 import { hostCmd } from '../../host-cmd.js';
 import type { Sampler } from '../../sampler.js';
 import { ComputeCgroupManager } from '../cgroups/cgroup-manager.js';
-import { ComputeDiagnosticExecutor } from '../diagnostics/executor.js';
+import { ComputeWorkloadRegistry, type ManagedWorkloadExecutor } from '../runtime/registry.js';
+import type { WorkloadSpec } from '../runtime/driver.js';
+import { allocationKey, assertManagedDirectory, isSafeStorageRoot, pathAbsent, removeIsolatedWorkspace } from '../isolation/workspace.js';
 import { ComputeInventoryCollector, readPsi } from '../inventory/collect.js';
 
 export interface LocalProtectionPolicyConfig {
@@ -24,6 +26,7 @@ export interface LocalProtectionPolicyConfig {
   maxDiskReadBps: number | null;
   maxDiskWriteBps: number | null;
   maxPids: number;
+  maxStorageBytes?: number;
   minCpuHeadroomPct: number;
   minAvailableMemoryBytes: number;
   cpuPressureThresholdPct: number;
@@ -62,6 +65,7 @@ export interface LocalProtectionSnapshot {
   criticalServicesHealthy: boolean;
   unhealthyServices: string[];
   activeDiagnosticCount: number;
+  activeWorkloadCount: number;
   throttleActive: boolean;
   emergencyStopActive: boolean;
   recoveringUntil: string | null;
@@ -81,6 +85,7 @@ const DEFAULT_POLICY: LocalProtectionPolicyConfig = {
   maxDiskReadBps: null,
   maxDiskWriteBps: null,
   maxPids: 64,
+  maxStorageBytes: 0,
   minCpuHeadroomPct: 25,
   minAvailableMemoryBytes: 1024 * 1024 * 1024,
   cpuPressureThresholdPct: 20,
@@ -120,13 +125,18 @@ export class ComputeProtectionEngine {
   private readonly statePath: string;
   private effectiveHostCpuMillicores = 1000;
 
+  readonly registry: ComputeWorkloadRegistry;
+  private recoveryRoots = new Set<string>();
+  private reconciliation?: ReturnType<ComputeProtectionEngine['inspectOrphans']>;
+
   constructor(
     private readonly sampler: Sampler,
     private readonly inventory: ComputeInventoryCollector,
     private readonly cgroups: ComputeCgroupManager,
-    private readonly executor: ComputeDiagnosticExecutor,
+    executor: ComputeWorkloadRegistry | ManagedWorkloadExecutor,
     stateDir = env.stateDir,
   ) {
+    this.registry = executor instanceof ComputeWorkloadRegistry ? executor : new ComputeWorkloadRegistry([executor]);
     this.statePath = join(stateDir, 'compute-protection-state.json');
   }
 
@@ -172,7 +182,8 @@ export class ComputeProtectionEngine {
   private async loadPersistedState(): Promise<void> {
     try {
       const raw = await readFile(this.statePath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<{ policy: LocalProtectionPolicyConfig }>;
+      const parsed = JSON.parse(raw) as Partial<{ policy: LocalProtectionPolicyConfig; recoveryRoots: string[] }>;
+      this.recoveryRoots = new Set(parsed.recoveryRoots ?? []);
       if (parsed.policy) {
         this.policy = { ...DEFAULT_POLICY, ...parsed.policy };
       }
@@ -183,31 +194,91 @@ export class ComputeProtectionEngine {
 
   private async persistState(): Promise<void> {
     try {
-      await mkdir(env.stateDir, { recursive: true });
-      await writeFile(this.statePath, JSON.stringify({ policy: this.policy, updatedAt: new Date().toISOString() }, null, 2));
+      await mkdir(dirname(this.statePath), { recursive: true });
+      await writeFile(this.statePath, JSON.stringify({ policy: this.policy, recoveryRoots: [...this.recoveryRoots], updatedAt: new Date().toISOString() }, null, 2));
     } catch {
       // Non-fatal in read-only test contexts
     }
   }
 
-  /** On startup, clean up any orphaned servix-compute cgroups not tracked by an active execution. */
-  async reconcileOnStartup(): Promise<{ orphansFound: number; orphansCleaned: number }> {
-    const managed = await this.cgroups.listManagedAllocations();
-    let cleaned = 0;
-    for (const item of managed) {
-      const active = this.executor.listActive().some((a) => a.allocationId === item.allocationId);
-      if (!active) {
-        const res = await this.cgroups.killAndRemoveAllocation({ cgroupPath: item.cgroupPath });
-        if (res.killed) cleaned++;
+  approvedStorageRoots() { return [...this.policy.approvedStoragePaths]; }
+
+  allowsWorkload(spec: WorkloadSpec) {
+    if (this.policy.emergencyStopActive || this.state === 'emergency_stop' || this.state === 'critical') {
+      return false;
+    }
+    if (spec.selfOrigin === true && !this.policy.enabled) {
+      return this.state !== 'restricted';
+    }
+    return this.policy.enabled && this.state === 'normal' &&
+      this.lastAppliedEnforcement?.verified === true && spec.cpuMillicores <= this.policy.maxCpuMillicores &&
+      spec.memoryBytes <= this.policy.maxMemoryBytes && spec.maxStorageBytes <= (this.policy.maxStorageBytes ?? 0) && spec.pidsLimit <= this.policy.maxPids;
+  }
+
+  reconcileOnStartup() {
+    const previous = this.reconciliation ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(() => this.inspectOrphans());
+    this.reconciliation = next;
+    return next.finally(() => { if (this.reconciliation === next) this.reconciliation = undefined; });
+  }
+
+  private async inspectOrphans() {
+    const roots = [...new Set([...this.recoveryRoots, ...this.policy.approvedStoragePaths])];
+    const driverResults = await this.registry.reconcile(roots);
+    const found = new Set(driverResults.map(r => r.allocationId));
+    const failures = new Map<string, { allocationId: string; remainingPids: number; error?: string }>();
+    for (const r of driverResults) if (!r.ok) failures.set(r.allocationId, {
+      allocationId: r.allocationId, remainingPids: r.remainingPids, error: r.error ?? 'Runtime cleanup incomplete',
+    });
+
+    const dirs = new Map<string, string[]>();
+    for (const root of roots) {
+      if (!isSafeStorageRoot(root)) throw new Error('Invalid reconciliation root');
+      const base = join(root, 'workspaces');
+      if (await pathAbsent(base)) continue;
+      await assertManagedDirectory(root);
+      await assertManagedDirectory(base);
+      for (const entry of await readdir(base, { withFileTypes: true })) {
+        if (!entry.name.startsWith('alloc-')) continue;
+        const id = allocationKey(entry.name.slice(6));
+        dirs.set(id, [...dirs.get(id) ?? [], join(base, entry.name)]);
       }
     }
-    if (managed.length > 0) {
-      this.recordEvent('reconciliation_completed', this.state, this.state, `Startup reconciliation inspected ${managed.length} cgroups and cleaned ${cleaned} orphans`, null);
+    const active = () => this.registry.listActive().map(h => h.allocationId);
+    // Phase 3 systemd scopes used the first 16 characters of the allocation ID.
+    const identify = (id: string) => [...dirs.keys(), ...active()].find(full => full === id ||
+      (id.length === 16 && full.startsWith(id))) ?? id;
+    const groups = await this.cgroups.listManagedAllocations();
+    for (const group of groups) {
+      const id = identify(group.allocationId);
+      if (active().includes(id)) continue;
+      found.add(id);
+      try {
+        const result = await this.cgroups.killAndRemoveAllocation({ cgroupPath: group.cgroupPath });
+        if (!result.killed || result.remainingPids !== 0 || !await pathAbsent(group.cgroupPath)) {
+          failures.set(id, { allocationId: id, remainingPids: result.remainingPids, error: 'Managed cgroup cleanup incomplete' });
+        }
+      } catch (e) { failures.set(id, { allocationId: id, remainingPids: -1, error: String(e) }); }
     }
-    return { orphansFound: managed.length, orphansCleaned: cleaned };
+    for (const [id, paths] of dirs) {
+      if (active().includes(id) || failures.has(id)) continue;
+      found.add(id);
+      for (const path of paths) {
+        if (!await removeIsolatedWorkspace(path)) failures.set(id, { allocationId: id, remainingPids: 0, error: 'Workspace remains' });
+      }
+    }
+    const remaining = await this.cgroups.listManagedAllocations();
+    const managedCgroupAllocationIds = remaining.map(group => identify(group.allocationId));
+    for (const [index, group] of remaining.entries()) {
+      const id = managedCgroupAllocationIds[index]!;
+      if (found.has(id) && !failures.has(id)) failures.set(id, { allocationId: id, remainingPids: group.pids.length, error: 'Managed cgroup remains' });
+    }
+    return { reachable: true as const, orphansFound: found.size, orphansCleaned: found.size - failures.size,
+      activeAllocationIds: active(), managedCgroupAllocationIds, failedCleanups: [...failures.values()] };
   }
 
   async syncPolicy(next: LocalProtectionPolicyConfig): Promise<ComputeAppliedEnforcementStatus> {
+    for (const root of this.policy.approvedStoragePaths) this.recoveryRoots.add(root);
     this.policy = { ...DEFAULT_POLICY, ...next };
     await this.persistState();
 
@@ -219,7 +290,7 @@ export class ComputeProtectionEngine {
       this.throttleActive = false;
       this.recoveringUntilMs = null;
       this.currentSharedCpuBudgetMillicores = 0;
-      await this.executor.terminateAll('protection');
+      await this.registry.terminateAll('protection');
       if (prev !== 'disabled') {
         this.recordEvent('policy_disabled', prev, 'disabled', 'Resource contribution disabled', null);
       }
@@ -257,7 +328,7 @@ export class ComputeProtectionEngine {
     this.currentSharedCpuBudgetMillicores = 0;
     await this.persistState();
 
-    const terminatedCount = await this.executor.terminateAll('emergency_stop');
+    const terminatedCount = await this.registry.terminateAll('emergency_stop');
     this.lastAppliedEnforcement = await this.cgroups.applyPolicyLimits({
       enabled: false,
       policyRevision: this.policy.policyRevision,
@@ -388,13 +459,13 @@ export class ComputeProtectionEngine {
         this.recoveringUntilMs = null;
         this.throttleActive = false;
         this.currentSharedCpuBudgetMillicores = 0;
-        const killed = await this.executor.terminateAll('protection');
+        const killed = await this.registry.terminateAll('protection');
         if (prevState !== 'critical') {
           this.recordEvent(
             'protection_critical',
             prevState,
             'critical',
-            `Critical threshold breached (prodCpu=${prodCpuPct}%, availMem=${Math.round(availMem / 1048576)}MiB, unhealthy=${this.unhealthyServices.join(',') || 'none'}); terminated ${killed} diagnostic(s)`,
+            `Critical threshold breached (prodCpu=${prodCpuPct}%, availMem=${Math.round(availMem / 1048576)}MiB, unhealthy=${this.unhealthyServices.join(',') || 'none'}); terminated ${killed} workload(s)`,
             { prodCpuPct, availMem, killed },
           );
         }
@@ -508,7 +579,8 @@ export class ComputeProtectionEngine {
       ioPressureAvg10: this.ioPressureAvg10,
       criticalServicesHealthy: this.unhealthyServices.length === 0,
       unhealthyServices: [...this.unhealthyServices],
-      activeDiagnosticCount: this.executor.activeCount(),
+      activeDiagnosticCount: this.registry.activeCount('diagnostic'),
+      activeWorkloadCount: this.registry.activeCount(),
       throttleActive: this.throttleActive,
       emergencyStopActive: this.policy.emergencyStopActive,
       recoveringUntil: this.recoveringUntilMs ? new Date(this.recoveringUntilMs).toISOString() : null,

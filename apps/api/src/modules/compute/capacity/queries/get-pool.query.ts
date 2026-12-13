@@ -27,12 +27,15 @@ export class GetComputePoolQuery {
   ) {}
 
   async run(opts?: { refreshPeers?: boolean }): Promise<ComputeAggregatePoolView> {
-    const orgId = currentOrgId();
+    return this.runForOrg(currentOrgId(), opts);
+  }
+
+  async runForOrg(orgId: string, opts?: { refreshPeers?: boolean }): Promise<ComputeAggregatePoolView> {
     const identity = await this.identityService.ensureIdentity(orgId);
     const localAdv = await this.policyService.refreshLocalSnapshot(orgId);
 
-    const peers = await this.db.connectPeer.findMany({
-      where: { trustStatus: 'trusted' },
+    const peers = await this.prisma.connectPeer.findMany({
+      where: { organizationId: orgId, trustStatus: 'trusted' },
       orderBy: { displayName: 'asc' },
     });
 

@@ -1,0 +1,215 @@
+import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as capabilities from '../src/compute/capabilities/detect.js';
+import { ComputeCgroupManager } from '../src/compute/cgroups/cgroup-manager.js';
+import { ComputeDiagnosticExecutor } from '../src/compute/diagnostics/executor.js';
+import type { ComputeInventoryCollector } from '../src/compute/inventory/collect.js';
+import { ComputeProtectionEngine } from '../src/compute/protection/engine.js';
+import { computeRoutes } from '../src/compute/routes.js';
+import { ComputeWorkloadRegistry } from '../src/compute/runtime/registry.js';
+import type { Ctx } from '../src/http.js';
+import type { Sampler } from '../src/sampler.js';
+
+function fakeExecutor(runtimeKind: string, ...allocationIds: string[]) {
+  const active = new Set(allocationIds);
+  return {
+    runtimeKind,
+    activeCount: () => active.size,
+    listActive: () => [...active].map((allocationId) => ({ allocationId, runtimeKind })),
+    terminateExecution: vi.fn(async (allocationId: string) => {
+      active.delete(allocationId);
+      return { ok: true, allocationId, terminated: true, remainingPids: 0, cgroupRemoved: true, workspaceRemoved: true, containerRemoved: true };
+    }),
+    terminateAll: vi.fn(async () => {
+      const count = active.size;
+      active.clear();
+      return count;
+    }),
+  };
+}
+
+describe('managed workload protection', () => {
+  let stateDir: string;
+  let cgroups: ComputeCgroupManager;
+  beforeEach(async () => {
+    stateDir = await mkdtemp(join(tmpdir(), 'servix-hardening-'));
+    cgroups = new ComputeCgroupManager({ cgroupfsBaseDir: join(stateDir, 'cgroups'), systemdSliceName: `servix-test${process.pid}.slice` });
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(stateDir, { recursive: true, force: true });
+  });
+
+  async function makeEngine(registry: ComputeWorkloadRegistry) {
+    const sampler = { cpu: { pct: 1 } } as Sampler;
+    const inventory = {
+      sampleSharedUsage: async () => ({ cpuMillicores: 0, memoryBytes: 0 }),
+      collect: async () => ({ cpu: { effectiveMillicores: 4000 } }),
+    } as unknown as ComputeInventoryCollector;
+    const engine = new ComputeProtectionEngine(sampler, inventory, cgroups, registry, stateDir);
+    await writeFile(join(stateDir, 'compute-protection-state.json'), JSON.stringify({ policy: { approvedStoragePaths: [stateDir] } }));
+    // Load the fixture policy before each test arranges its own reconciliation.
+    const bootstrap = vi.spyOn(engine, 'reconcileOnStartup').mockResolvedValue({
+      reachable: true, orphansFound: 0, orphansCleaned: 0, activeAllocationIds: [], managedCgroupAllocationIds: [], failedCleanups: [],
+    });
+    vi.spyOn(cgroups, 'resolveParentCgroupDir').mockResolvedValue(null);
+    await engine.init();
+    bootstrap.mockRestore();
+    return engine;
+  }
+
+  it('reports diagnostic and total counts and stops every driver during emergency stop', async () => {
+    const diagnostic = fakeExecutor('diagnostic', 'd1');
+    const docker = fakeExecutor('docker', 'w1', 'w2');
+    const registry = new ComputeWorkloadRegistry([diagnostic]);
+    registry.register(docker);
+    const protection = await makeEngine(registry);
+    vi.spyOn(cgroups, 'applyPolicyLimits').mockResolvedValue({} as Awaited<ReturnType<typeof cgroups.applyPolicyLimits>>);
+    expect(protection.getSnapshot()).toMatchObject({ activeDiagnosticCount: 1, activeWorkloadCount: 3 });
+    const result = await protection.activateEmergencyStop('test');
+    expect(diagnostic.terminateAll).toHaveBeenCalledWith('emergency_stop');
+    expect(docker.terminateAll).toHaveBeenCalledWith('emergency_stop');
+    expect(result).toMatchObject({ terminatedCount: 3, snapshot: { activeWorkloadCount: 0, emergencyStopActive: true } });
+  });
+
+  it('reports remaining cgroups and PIDs after reconciling orphans without touching active allocations', async () => {
+    const registry = new ComputeWorkloadRegistry([fakeExecutor('docker', 'live')]);
+    const engine = await makeEngine(registry);
+    const groups = await Promise.all(['live', 'gone', 'busy'].map(async (allocationId) => {
+      const cgroupPath = join(stateDir, allocationId);
+      await mkdir(cgroupPath);
+      return { allocationId, cgroupPath, pids: allocationId === 'busy' ? [101, 102] : [] };
+    }));
+    vi.spyOn(cgroups, 'listManagedAllocations').mockImplementation(async () => [...groups]);
+    const kill = vi.spyOn(cgroups, 'killAndRemoveAllocation').mockImplementation(async ({ cgroupPath }) => {
+      if (cgroupPath === join(stateDir, 'busy')) return { killed: false, remainingPids: 2 };
+      if (cgroupPath !== join(stateDir, 'gone')) throw new Error('Attempted to reclaim active allocation');
+      await rm(cgroupPath, { recursive: true });
+      groups.splice(groups.findIndex((item) => item.cgroupPath === cgroupPath), 1);
+      return { killed: true, remainingPids: 0 };
+    });
+    const report = await engine.reconcileOnStartup();
+    expect(report).toMatchObject({
+      reachable: true,
+      orphansFound: 2,
+      orphansCleaned: 1,
+      activeAllocationIds: ['live'],
+      failedCleanups: [expect.objectContaining({ allocationId: 'busy', remainingPids: 2 })],
+    });
+    expect([...report.managedCgroupAllocationIds].sort()).toEqual(['busy', 'live']);
+    expect(kill).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies throttling to the shared parent and reclaims every runtime under critical pressure', async () => {
+    const registry = new ComputeWorkloadRegistry([]);
+    const engine = await makeEngine(registry);
+    vi.spyOn(cgroups, 'resolveParentCgroupDir').mockResolvedValue(null);
+    vi.spyOn(cgroups, 'applyPolicyLimits').mockResolvedValue({} as Awaited<ReturnType<typeof cgroups.applyPolicyLimits>>);
+    const quota = vi.spyOn(cgroups, 'adjustParentCpuQuota').mockResolvedValue(true);
+    await engine.syncPolicy({
+      installationId: 'test', enabled: true, emergencyStopActive: false, emergencyStopReason: null,
+      protectionMode: 'balanced', maxCpuMillicores: 2000, maxMemoryBytes: 512 * 1024 ** 2,
+      maxDiskReadBps: null, maxDiskWriteBps: null, maxPids: 32, minCpuHeadroomPct: 25,
+      minAvailableMemoryBytes: 1024, cpuPressureThresholdPct: 100, memoryPressureThresholdPct: 100,
+      ioPressureThresholdPct: 100, recoveryStabilizationSec: 1, criticalServices: [],
+      approvedStoragePaths: [stateDir], policyRevision: 1,
+    });
+    const diagnostic = fakeExecutor('diagnostic', 'd1');
+    const docker = fakeExecutor('docker', 'w1');
+    registry.register(diagnostic);
+    registry.register(docker);
+    const readings = { availableMemoryBytes: 4096, cpuPressureAvg10: 0, memoryPressureAvg10: 0, ioPressureAvg10: 0, unhealthyServices: [] };
+    expect(await engine.evaluateOnce({ ...readings, productionCpuPct: 65 })).toMatchObject({
+      state: 'throttling', activeWorkloadCount: 2,
+    });
+    expect(quota).toHaveBeenCalledWith(400);
+    expect(await engine.evaluateOnce({ ...readings, productionCpuPct: 99 })).toMatchObject({
+      state: 'critical', activeWorkloadCount: 0, activeDiagnosticCount: 0,
+    });
+    expect(diagnostic.terminateAll).toHaveBeenCalledWith('protection');
+    expect(docker.terminateAll).toHaveBeenCalledWith('protection');
+  });
+
+  it('refuses to certify termination of a diagnostic without cleanup evidence', async () => {
+    const executor = new ComputeDiagnosticExecutor(cgroups);
+    vi.spyOn(cgroups, 'listManagedAllocations').mockRejectedValue(new Error('Cannot inspect cgroups'));
+    const result = await executor.terminateExecution('missing', 'user');
+    expect(result).toMatchObject({ allocationId: 'missing', ok: false });
+  });
+
+  it('includes a preparing diagnostic in emergency stop and waits for its workspace cleanup', async () => {
+    vi.spyOn(capabilities, 'detectComputeCapabilities').mockResolvedValue({
+      cgroupsVersion: 'v2', cgroupHierarchy: 'cgroupfs_v2',
+    } as Awaited<ReturnType<typeof capabilities.detectComputeCapabilities>>);
+    const leaf = vi.spyOn(cgroups, 'createLeafCgroup').mockRejectedValue(new Error('Unexpected launch'));
+    const executor = new ComputeDiagnosticExecutor(cgroups);
+    const allocationId = 'starting';
+    const run = executor.runDiagnostic({
+      runId: 'test', allocationId, template: 'cpu_quota_verify', runtime: 'restricted_host', cpuMillicores: 100,
+      memoryBytes: 32 * 1024 ** 2, storageBytes: 1024, diskReadBps: null, diskWriteBps: null,
+      pidsLimit: 4, durationSec: 2, approvedStoragePaths: [stateDir],
+    });
+    expect(executor.activeCount()).toBe(1);
+    const stop = executor.terminateExecution(allocationId, 'emergency_stop');
+    const [result, proof] = await Promise.all([run, stop]);
+    expect(leaf).not.toHaveBeenCalled();
+    expect(executor.activeCount()).toBe(0);
+    expect(proof).toMatchObject({
+      allocationId, ok: true, terminated: true, remainingPids: 0, cgroupRemoved: true, workspaceRemoved: true, containerRemoved: true,
+    });
+    await expect(lstat(result.tempDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('returns the full failed termination proof through the Unix socket diagnostic route', async () => {
+    const executor = new ComputeDiagnosticExecutor(cgroups);
+    const proof = {
+      ok: false, allocationId: 'busy', terminated: false, remainingPids: 3,
+      cgroupRemoved: false, workspaceRemoved: false, containerRemoved: true,
+      error: 'Remaining diagnostic processes',
+    };
+    vi.spyOn(executor, 'terminateExecution').mockResolvedValue(proof);
+    const table = computeRoutes({
+      inventory: {} as ComputeInventoryCollector,
+      cgroups, executor, protection: await makeEngine(new ComputeWorkloadRegistry([executor])),
+    });
+    const response = await table['POST /v1/compute/diagnostics/terminate']!({ body: { allocationId: 'busy' } } as Ctx);
+    expect(response).toEqual(proof);
+  });
+
+  it('keeps a zero-PID orphan visible while its cgroup still exists', async () => {
+    const engine = await makeEngine(new ComputeWorkloadRegistry([]));
+    const cgroupPath = join(stateDir, 'interrupted');
+    await mkdir(cgroupPath);
+    vi.spyOn(cgroups, 'listManagedAllocations').mockResolvedValue([
+      { allocationId: 'interrupted', cgroupPath, pids: [] },
+    ]);
+    vi.spyOn(cgroups, 'killAndRemoveAllocation').mockResolvedValue({ killed: true, remainingPids: 0 });
+    expect(await engine.reconcileOnStartup()).toMatchObject({
+      reachable: true,
+      orphansFound: 1,
+      orphansCleaned: 0,
+      managedCgroupAllocationIds: ['interrupted'],
+      failedCleanups: [expect.objectContaining({ allocationId: 'interrupted', remainingPids: 0 })],
+    });
+  });
+
+  it('includes driver-discovered orphans with unresolved workspaces in reconciliation', async () => {
+    const docker = {
+      ...fakeExecutor('docker'),
+      reconcile: vi.fn(async () => [{
+        allocationId: 'partial-workload', ok: false, terminated: true, remainingPids: 0,
+        containerRemoved: true, cgroupRemoved: true, workspaceRemoved: false, error: 'Workspace is busy',
+      }]),
+    };
+    vi.spyOn(cgroups, 'listManagedAllocations').mockResolvedValue([]);
+    const engine = await makeEngine(new ComputeWorkloadRegistry([docker]));
+    const report = await engine.reconcileOnStartup();
+    expect(docker.reconcile).toHaveBeenCalledOnce();
+    expect(report).toMatchObject({
+      reachable: true, orphansFound: 1, orphansCleaned: 0,
+      failedCleanups: [expect.objectContaining({ allocationId: 'partial-workload', remainingPids: 0 })],
+    });
+  });
+});

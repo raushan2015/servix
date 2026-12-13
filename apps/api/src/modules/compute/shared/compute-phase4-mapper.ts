@@ -1,0 +1,220 @@
+import type {
+  ComputeAllocation,
+  ComputeAssistanceSession,
+  ComputeExecutionAttempt,
+  ComputeSchedulerConfig,
+  ComputeSchedulingDecision,
+  ComputeWorkload,
+  ComputeWorkloadBatch,
+} from '@servix/database';
+import type {
+  ComputeAssistanceSessionView,
+  ComputeCleanupStatus,
+  ComputeDistributionStrategy,
+  ComputeExecutionRuntime,
+  ComputeNetworkAccessMode,
+  ComputeOverloadState,
+  ComputeSchedulerConfigView,
+  ComputeSchedulingCandidateView,
+  ComputeSchedulingDecisionView,
+  ComputeSchedulingMode,
+  ComputeWorkloadAttemptView,
+  ComputeWorkloadBatchView,
+  ComputeWorkloadCapability,
+  ComputeWorkloadCategory,
+  ComputeWorkloadInputArtifactSpec,
+  ComputeWorkloadOutputArtifactView,
+  ComputeWorkloadOutputDeclaration,
+  ComputeWorkloadState,
+  ComputeWorkloadView,
+} from '@servix/types';
+import { mapAllocation } from './compute-mapper.js';
+
+export function mapSchedulerConfig(row: ComputeSchedulerConfig): ComputeSchedulerConfigView {
+  return {
+    id: row.id,
+    installationId: row.installationId,
+    mode: row.mode as ComputeSchedulingMode,
+    consumptionEnabled: row.consumptionEnabled,
+    assistanceEnabled: row.assistanceEnabled,
+    workStealingEnabled: row.workStealingEnabled,
+    allowedProviders: row.allowedProviders,
+    cpuOverloadThresholdPct: row.cpuOverloadThresholdPct,
+    memoryOverloadThresholdMb: row.memoryOverloadThresholdMb,
+    cpuPsiOverloadThreshold: row.cpuPsiOverloadThreshold,
+    queueBacklogThreshold: row.queueBacklogThreshold,
+    queueWaitThresholdSec: row.queueWaitThresholdSec,
+    sustainedSampleCount: row.sustainedSampleCount,
+    cooldownSec: row.cooldownSec,
+    recoveryHysteresisSec: row.recoveryHysteresisSec,
+    maxInboundPerPeer: row.maxInboundPerPeer,
+    minEstimatedBenefitMs: row.minEstimatedBenefitMs,
+    currentOverloadState: row.currentOverloadState as ComputeOverloadState,
+    overloadSince: row.overloadSince ? row.overloadSince.toISOString() : null,
+    lastAssistanceAt: row.lastAssistanceAt ? row.lastAssistanceAt.toISOString() : null,
+    lastEvaluatedAt: row.lastEvaluatedAt ? row.lastEvaluatedAt.toISOString() : null,
+    configRevision: row.configRevision,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function mapAttempt(
+  row: ComputeExecutionAttempt,
+  names?: Map<string, string>,
+): ComputeWorkloadAttemptView {
+  return {
+    id: row.id,
+    workloadId: row.workloadId,
+    attemptNumber: row.attemptNumber,
+    executionInstallationId: row.executionInstallationId,
+    executionServerName: names?.get(row.executionInstallationId) ?? null,
+    peerId: row.peerId,
+    reservationId: row.reservationId,
+    allocationId: row.allocationId,
+    state: row.state,
+    outcomeCertainty: (row.outcomeCertainty as 'known' | 'unknown') ?? 'known',
+    fenced: row.fenced,
+    cleanupStatus: row.cleanupStatus as ComputeCleanupStatus,
+    exitCode: row.exitCode,
+    logs: row.logs,
+    outputManifest: (Array.isArray(row.outputManifest) ? row.outputManifest : []) as unknown as ComputeWorkloadOutputArtifactView[],
+    resourceUsage: (row.resourceUsage as Record<string, unknown> | null) ?? null,
+    failureReason: row.failureReason,
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    endedAt: row.endedAt ? row.endedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function mapWorkload(
+  row: ComputeWorkload & {
+    attempts?: ComputeExecutionAttempt[];
+    dependencies?: Array<{ dependsOnWorkloadId: string }>;
+  },
+  names?: Map<string, string>,
+  allocation?: ComputeAllocation | null,
+): ComputeWorkloadView {
+  return {
+    id: row.id,
+    originInstallationId: row.originInstallationId,
+    originServerName: names?.get(row.originInstallationId) ?? null,
+    executionInstallationId: row.executionInstallationId,
+    executionServerName: row.executionInstallationId ? (names?.get(row.executionInstallationId) ?? null) : null,
+    batchId: row.batchId,
+    ownerUserId: row.ownerUserId,
+    idempotencyKey: row.idempotencyKey,
+    name: row.name,
+    category: row.category as ComputeWorkloadCategory,
+    runtime: row.runtime as ComputeExecutionRuntime,
+    image: row.image,
+    imageDigest: row.imageDigest,
+    command: row.command,
+    arguments: (Array.isArray(row.arguments) ? row.arguments : []) as unknown as string[],
+    inputArtifacts: (Array.isArray(row.inputArtifacts) ? row.inputArtifacts : []) as unknown as ComputeWorkloadInputArtifactSpec[],
+    outputDeclarations: (Array.isArray(row.outputDeclarations) ? row.outputDeclarations : []) as unknown as ComputeWorkloadOutputDeclaration[],
+    cpuMillicores: row.cpuMillicores,
+    memoryBytes: Number(row.memoryBytes),
+    storageBytes: Number(row.storageBytes),
+    diskReadBps: row.diskReadBps == null ? null : Number(row.diskReadBps),
+    diskWriteBps: row.diskWriteBps == null ? null : Number(row.diskWriteBps),
+    pidsLimit: row.pidsLimit,
+    requiredArch: row.requiredArch,
+    maxDurationSec: row.maxDurationSec,
+    priority: row.priority,
+    capabilities: row.capabilities as ComputeWorkloadCapability[],
+    distributionStrategy: row.distributionStrategy as ComputeDistributionStrategy,
+    networkAccess: row.networkAccess as ComputeNetworkAccessMode,
+    allowedDestinations: row.allowedDestinations,
+    dependencyIds: row.dependencies?.map((d) => d.dependsOnWorkloadId) ?? [],
+    maxRetries: row.maxRetries,
+    retryCount: row.retryCount,
+    state: row.state as ComputeWorkloadState,
+    failureReason: row.failureReason,
+    workStealEligible: row.workStealEligible,
+    hopCount: row.hopCount,
+    allowForwarding: row.allowForwarding,
+    secretNames: row.secretNames,
+    outputManifest: (Array.isArray(row.outputManifest) ? row.outputManifest : []) as unknown as ComputeWorkloadOutputArtifactView[],
+    resultSummary: (row.resultSummary as Record<string, unknown> | null) ?? null,
+    logsTail: row.logsTail,
+    queuedAt: row.queuedAt ? row.queuedAt.toISOString() : null,
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    attempts: row.attempts?.map((a) => mapAttempt(a, names)),
+    allocation: allocation ? mapAllocation(allocation) : undefined,
+  };
+}
+
+export function mapBatch(
+  row: ComputeWorkloadBatch,
+  stats?: { runningTasks: number; queuedTasks: number; localTasks: number; remoteTasks: number },
+): ComputeWorkloadBatchView {
+  return {
+    id: row.id,
+    originInstallationId: row.originInstallationId,
+    ownerUserId: row.ownerUserId,
+    name: row.name,
+    category: row.category as ComputeWorkloadCategory,
+    totalTasks: row.totalTasks,
+    completedTasks: row.completedTasks,
+    failedTasks: row.failedTasks,
+    cancelledTasks: row.cancelledTasks,
+    runningTasks: stats?.runningTasks ?? 0,
+    queuedTasks: stats?.queuedTasks ?? 0,
+    localTasks: stats?.localTasks ?? 0,
+    remoteTasks: stats?.remoteTasks ?? 0,
+    preserveOrder: row.preserveOrder,
+    status: row.status as ComputeWorkloadBatchView['status'],
+    manifestSummary: (row.manifestSummary as Record<string, unknown> | null) ?? null,
+    createdAt: row.createdAt.toISOString(),
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function mapSchedulingDecision(
+  row: ComputeSchedulingDecision,
+  names?: Map<string, string>,
+  workloadNames?: Map<string, string>,
+): ComputeSchedulingDecisionView {
+  return {
+    id: row.id,
+    workloadId: row.workloadId,
+    workloadName: row.workloadId ? (workloadNames?.get(row.workloadId) ?? null) : null,
+    trigger: row.trigger as ComputeSchedulingDecisionView['trigger'],
+    mode: row.mode as ComputeSchedulingMode,
+    selectedInstallationId: row.selectedInstallationId,
+    selectedServerName: row.selectedInstallationId ? (names?.get(row.selectedInstallationId) ?? null) : null,
+    decision: row.decision as ComputeSchedulingDecisionView['decision'],
+    score: row.score,
+    reason: row.reason,
+    candidates: (Array.isArray(row.candidates) ? row.candidates : []) as unknown as ComputeSchedulingCandidateView[],
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function mapAssistanceSession(
+  row: ComputeAssistanceSession,
+  names?: Map<string, string>,
+): ComputeAssistanceSessionView {
+  return {
+    id: row.id,
+    role: row.role as 'requester' | 'provider',
+    localInstallationId: row.localInstallationId,
+    remoteInstallationId: row.remoteInstallationId,
+    remoteServerName: names?.get(row.remoteInstallationId) ?? null,
+    peerId: row.peerId,
+    state: row.state as 'active' | 'cooldown' | 'ended',
+    tasksTransferred: row.tasksTransferred,
+    tasksCompleted: row.tasksCompleted,
+    cpuMillicoresContributed: row.cpuMillicoresContributed,
+    memoryBytesContributed: Number(row.memoryBytesContributed),
+    transferOverheadMs: row.transferOverheadMs,
+    reclamationEvents: row.reclamationEvents,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt ? row.endedAt.toISOString() : null,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}

@@ -23,7 +23,20 @@ import { HandlePeerComputeReservationCommand } from './reservations/commands/han
 import { ReleaseComputeReservationCommand } from './reservations/commands/release-reservation.command.js';
 import { RenewComputeReservationCommand } from './reservations/commands/renew-reservation.command.js';
 import { ListComputeReservationsQuery } from './reservations/queries/list-reservations.query.js';
+import { TriggerComputeRebalanceCommand } from './scheduler/commands/trigger-rebalance.command.js';
+import { UpdateComputeSchedulerConfigCommand } from './scheduler/commands/update-scheduler-config.command.js';
+import { GetComputeCooperationSummaryQuery } from './scheduler/queries/get-cooperation-summary.query.js';
+import { GetComputeOverloadStatusQuery } from './scheduler/queries/get-overload-status.query.js';
+import { GetComputeSchedulerConfigQuery } from './scheduler/queries/get-scheduler-config.query.js';
+import { ComputeSchedulerService } from './scheduler/scheduler.service.js';
 import { ComputePolicyService } from './shared/compute-policy.service.js';
+import { CancelComputeWorkloadCommand } from './workloads/commands/cancel-workload.command.js';
+import { SubmitComputeBatchCommand } from './workloads/commands/submit-batch.command.js';
+import { SubmitComputeWorkloadCommand } from './workloads/commands/submit-workload.command.js';
+import { GetComputeWorkloadQuery } from './workloads/queries/get-workload.query.js';
+import { ListComputeBatchesQuery } from './workloads/queries/list-batches.query.js';
+import { ListComputeWorkloadsQuery } from './workloads/queries/list-workloads.query.js';
+import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchestrator.service.js';
 
 @Module({
   imports: [ConnectModule],
@@ -51,6 +64,19 @@ import { ComputePolicyService } from './shared/compute-policy.service.js';
     ListComputeDiagnosticsQuery,
     RunComputeDiagnosticCommand,
     CancelComputeDiagnosticCommand,
+    ComputeSchedulerService,
+    ComputeWorkloadOrchestratorService,
+    ListComputeWorkloadsQuery,
+    GetComputeWorkloadQuery,
+    SubmitComputeWorkloadCommand,
+    CancelComputeWorkloadCommand,
+    ListComputeBatchesQuery,
+    SubmitComputeBatchCommand,
+    GetComputeSchedulerConfigQuery,
+    UpdateComputeSchedulerConfigCommand,
+    GetComputeOverloadStatusQuery,
+    GetComputeCooperationSummaryQuery,
+    TriggerComputeRebalanceCommand,
   ],
 })
 export class ComputeModule {}

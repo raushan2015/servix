@@ -1,3 +1,8 @@
+import { z } from 'zod';
+import { currentActor } from '../../../core/context/request-context.js';
+import { DomainEventBus } from '../../../core/events/domain-event-bus.js';
+import { lockReservation } from '../reservations/reservation-access.js';
+import { activeAllocationStates, finishCleanup, needsCleanup, terminateAllocation, type CleanupOutcome } from '../reservations/reservation-cleanup.js';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { ComputeContributionPolicy } from '@servix/database';
 import type {
@@ -12,6 +17,15 @@ import { HostAgentClient } from '../../../core/host-agent/host-agent.client.js';
 import { ConnectIdentityService } from '../../connect/shared/connect-identity.service.js';
 import { calculateCapacityBreakdown, type CommittedResources } from './compute-calculator.js';
 import { EMPTY_ENFORCEMENT_STATUS, mapPolicy } from './compute-mapper.js';
+
+const reconciliationReport = z.object({
+  reachable: z.literal(true),
+  orphansFound: z.number().int().nonnegative(),
+  orphansCleaned: z.number().int().nonnegative(),
+  activeAllocationIds: z.array(z.string()),
+  managedCgroupAllocationIds: z.array(z.string()),
+  failedCleanups: z.array(z.object({ allocationId: z.string(), remainingPids: z.number().int(), error: z.string().optional() })),
+});
 
 interface HostProtectionSnapshot {
   state: ComputeProtectionState;
@@ -57,6 +71,7 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
     private readonly prisma: PrismaService,
     private readonly identityService: ConnectIdentityService,
     private readonly hostAgent: HostAgentClient,
+    private readonly bus: DomainEventBus,
   ) {}
 
   onApplicationBootstrap() {
@@ -94,34 +109,7 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
     if (!identity) return;
     const policy = await this.ensureLocalPolicy(identity.organizationId);
 
-    // Ask host-agent to clean orphaned cgroups/scopes first
-    await this.hostAgent.post('/v1/compute/reconcile', {}).catch(() => undefined);
-
-    // Reconcile any lingering active/reconciling reservations after restart
-    const now = new Date();
-    const staleAllocations = await this.prisma.computeAllocation.findMany({
-      where: {
-        organizationId: identity.organizationId,
-        state: { in: ['preparing', 'running', 'stopping', 'reconciling'] },
-      },
-    });
-    for (const alloc of staleAllocations) {
-      await this.prisma.computeAllocation.update({
-        where: { id: alloc.id },
-        data: {
-          state: 'reconciling',
-          cleanupStatus: 'verified',
-          cleanupDetail: 'Reconciled on API startup after restart',
-          endedAt: alloc.endedAt ?? now,
-          cleanedUpAt: now,
-        },
-      });
-      await this.prisma.computeReservation.updateMany({
-        where: { id: alloc.reservationId, state: { in: ['accepted', 'active', 'reconciling'] } },
-        data: { state: 'expired', revokedReason: 'Reconciled on startup', releasedAt: now },
-      });
-    }
-
+    await this.reconcileReservations(identity.organizationId, true);
     await this.syncPolicyToHostAgent(policy);
     await this.refreshLocalSnapshot(identity.organizationId);
   }
@@ -133,35 +121,73 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
       const identity = await this.identityService.getHostIdentity();
       if (!identity) return;
 
-      // Expire overdue reservations cleanly (marking active ones reconciling until cleanup)
-      const now = new Date();
-      const overdue = await this.prisma.computeReservation.findMany({
-        where: {
-          organizationId: identity.organizationId,
-          state: { in: ['requested', 'accepted', 'active'] },
-          expiresAt: { lte: now },
-        },
-        include: { allocation: true },
-      });
-
-      for (const r of overdue) {
-        if (r.allocation && ['preparing', 'running', 'stopping'].includes(r.allocation.state)) {
-          await this.prisma.computeReservation.update({
-            where: { id: r.id },
-            data: { state: 'reconciling', revokedReason: 'Lease expired while workload active' },
-          });
-          await this.hostAgent.post('/v1/compute/diagnostics/terminate', { allocationId: r.allocation.id }).catch(() => undefined);
-        } else {
-          await this.prisma.computeReservation.update({
-            where: { id: r.id },
-            data: { state: 'expired', releasedAt: now },
-          });
-        }
-      }
-
+      await this.reconcileReservations(identity.organizationId, false);
       await this.refreshLocalSnapshot(identity.organizationId);
     } finally {
       this.syncing = false;
+    }
+  }
+
+  private async reconcileReservations(orgId: string, startup: boolean): Promise<void> {
+    const now = new Date();
+    const candidates = await this.prisma.computeReservation.findMany({
+      where: {
+        organizationId: orgId,
+        OR: [
+          { state: 'reconciling' },
+          { state: { in: ['requested', 'accepted', 'active'] }, expiresAt: { lte: now } },
+          ...(startup ? [{ allocation: { is: { state: { in: activeAllocationStates } } } }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    const claims = [];
+    for (const { id } of candidates) {
+      const allocation = await this.prisma.$transaction(async (tx) => {
+        const row = await lockReservation(tx, id, orgId);
+        if (!row) return null;
+        const stale = startup && row.allocation && activeAllocationStates.includes(row.allocation.state);
+        const expired = ['requested', 'accepted', 'active'].includes(row.state) && row.expiresAt <= now;
+        if (!stale && !expired && row.state !== 'reconciling') return null;
+        if (!needsCleanup(row.allocation)) {
+          await tx.computeReservation.update({ where: { id }, data: { state: 'expired', releasedAt: now } });
+          return null;
+        }
+        if (row.state !== 'reconciling') {
+          await tx.computeReservation.update({ where: { id }, data: {
+            state: 'reconciling', revokedReason: stale ? 'API startup reconciliation' : 'Lease expired with active allocation',
+          } });
+        }
+        await tx.computeAllocation.update({ where: { id: row.allocation.id }, data: { state: 'reconciling' } });
+        return row.allocation;
+      });
+      if (allocation) claims.push(allocation);
+    }
+
+    let report: z.infer<typeof reconciliationReport> | undefined;
+    let failure = 'Host reconciliation unavailable';
+    try {
+      const allocationIds = claims.map(a => a.id);
+      report = reconciliationReport.parse(await this.hostAgent.post('/v1/compute/reconcile', { allocationIds }));
+    } catch (error) {
+      failure += `: ${String(error).slice(0, 1000)}`;
+    }
+    for (const allocation of claims) {
+      let outcome: CleanupOutcome = { status: 'failed', detail: failure };
+      if (report) {
+        const failed = report.failedCleanups.find((item) => item.allocationId === allocation.id);
+        if (failed) {
+          outcome = { status: 'partial', detail: failed.error ?? `Host cleanup incomplete (${failed.remainingPids} PIDs)` };
+        } else if (report.activeAllocationIds.includes(allocation.id) || report.managedCgroupAllocationIds.includes(allocation.id)) {
+          outcome = await terminateAllocation(this.hostAgent, allocation);
+        } else {
+          outcome = { status: 'verified', detail: 'Host inventory confirms allocation is absent and has no failed cleanup' };
+        }
+      }
+      const result = await finishCleanup(this.prisma, orgId, allocation.reservationId, allocation.id, outcome);
+      if (result.released && result.row) this.bus.emit('compute.reservation_released', {
+        orgId, actor: currentActor(), reservationId: result.row.id, destinationInstallationId: result.row.destinationInstallationId,
+      });
     }
   }
 
@@ -175,6 +201,7 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
         protectionMode: policy.protectionMode,
         maxCpuMillicores: policy.maxCpuMillicores,
         maxMemoryBytes: Number(policy.maxMemoryBytes),
+        maxStorageBytes: Number(policy.maxStorageBytes),
         maxDiskReadBps: policy.maxDiskReadBps == null ? null : Number(policy.maxDiskReadBps),
         maxDiskWriteBps: policy.maxDiskWriteBps == null ? null : Number(policy.maxDiskWriteBps),
         maxPids: policy.maxPids,

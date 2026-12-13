@@ -10,8 +10,9 @@ export class HandlePeerComputeReservationCommand {
   constructor(private readonly createCmd: CreateComputeReservationCommand) {}
 
   async execute(ctx: AuthenticatedPeerContext, input: CreateComputeReservationInput): Promise<ComputeReservationView> {
-    if (!ctx.peer.inboundPermissions.includes('compute:diagnostics:run')) {
-      throw problem(403, 'PEER_SCOPE_DENIED', 'Peer is not authorized for compute:diagnostics:run');
+    const requiredScope = input.workloadCategory === 'diagnostic' ? 'compute:diagnostics:run' : 'compute:workloads:execute';
+    if (!ctx.peer.inboundPermissions.includes(requiredScope)) {
+      throw problem(403, 'PEER_SCOPE_DENIED', `Peer is not authorized for ${requiredScope}`);
     }
 
     return this.createCmd.execute({

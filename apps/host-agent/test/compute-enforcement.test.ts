@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -22,10 +22,12 @@ describe('Servix Compute OS enforcement & local production protection', () => {
   beforeAll(async () => {
     stateDir = await mkdtemp(join(tmpdir(), 'servix-compute-state-'));
     workspaceBase = await mkdtemp(join(tmpdir(), 'servix-compute-ws-'));
+    // The restricted diagnostic runs as nobody and needs traversal to its own 0700 directory.
+    await chmod(workspaceBase, 0o711);
     caps = await detectComputeCapabilities();
     cgroups = new ComputeCgroupManager({
       cgroupfsBaseDir: `/sys/fs/cgroup/servix-test-${process.pid}`,
-      systemdSliceName: 'servix-compute.slice',
+      systemdSliceName: `servix-test${process.pid}.slice`,
     });
     const history = new History(5_000, stateDir);
     const sampler = new Sampler(history);
@@ -34,6 +36,7 @@ describe('Servix Compute OS enforcement & local production protection', () => {
     const inventory = new ComputeInventoryCollector(overview, sampler);
     executor = new ComputeDiagnosticExecutor(cgroups);
     protection = new ComputeProtectionEngine(sampler, inventory, cgroups, executor, stateDir);
+    await writeFile(join(stateDir, 'compute-protection-state.json'), JSON.stringify({ policy: { approvedStoragePaths: [workspaceBase] } }));
     await protection.init();
   }, 45_000);
 

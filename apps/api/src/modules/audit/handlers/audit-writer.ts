@@ -88,6 +88,15 @@ const AUDITED = new Set<EventName>([
   'compute.diagnostic_completed',
   'compute.emergency_stop_activated',
   'compute.emergency_stop_cleared',
+  'compute.workload_submitted',
+  'compute.workload_dispatched',
+  'compute.workload_stolen',
+  'compute.workload_completed',
+  'compute.workload_preempted',
+  'compute.workload_cancelled',
+  'compute.batch_submitted',
+  'compute.scheduler_updated',
+  'compute.overload_state_changed',
 ]);
 
 @Injectable()

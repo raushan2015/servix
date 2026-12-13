@@ -2,8 +2,15 @@ import type {
   ComputeContributionPolicyView,
   ComputeDiagnosticRunView,
   ComputeReservationView,
+  ComputeSchedulerConfigView,
+  ComputeWorkloadView,
 } from '@servix/types';
-import type { RunComputeDiagnosticInput, UpdateComputePolicyInput } from '@servix/validation';
+import type {
+  RunComputeDiagnosticInput,
+  SubmitComputeWorkloadInput,
+  UpdateComputePolicyInput,
+  UpdateComputeSchedulerConfigInput,
+} from '@servix/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/query-keys';
 import { useMobileServerApi } from '@/lib/use-server-api';
@@ -88,6 +95,62 @@ export function useMobileRunComputeDiagnostic(serverId: string) {
         method: 'POST',
         body: JSON.stringify(body),
         remoteActionLabel: `Run Compute Diagnostic (${body.template})`,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileSubmitComputeWorkload(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (body: SubmitComputeWorkloadInput) =>
+      api<ComputeWorkloadView>('/compute/workloads', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        remoteActionLabel: `Submit Compute Workload (${body.name})`,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileCancelComputeWorkload(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<ComputeWorkloadView>(`/compute/workloads/${encodeURIComponent(id)}/cancel`, {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Cancel Compute Workload',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileUpdateComputeScheduler(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (body: UpdateComputeSchedulerConfigInput) =>
+      api<ComputeSchedulerConfigView>('/compute/scheduler', {
+        method: 'PUT',
+        body: JSON.stringify(body),
+        remoteActionLabel: 'Update Compute Scheduler Config',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileRebalanceCompute(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: () =>
+      api<{ dispatchedLocal: number; dispatchedRemote: number; deferred: number }>('/compute/scheduler/rebalance', {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Rebalance Compute Queue',
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
   });

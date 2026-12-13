@@ -27,6 +27,8 @@ import { startOneTimeTriggerScheduler } from './settings/automations/triggers.js
 import { bootAutostart } from './vm/autostart.js';
 import { startUpsMonitor } from './settings/ups/nut.js';
 import { vmAction } from './vm/domains.js';
+import { ComputeWorkloadRegistry } from './compute/runtime/registry.js';
+import { DockerWorkloadDriver } from './compute/runtime/docker-driver.js';
 import { ComputeCgroupManager } from './compute/cgroups/cgroup-manager.js';
 import { ComputeDiagnosticExecutor } from './compute/diagnostics/executor.js';
 import { ComputeInventoryCollector } from './compute/inventory/collect.js';
@@ -79,7 +81,9 @@ void vms.sample().catch(() => undefined);
 const computeCgroups = new ComputeCgroupManager();
 const computeInventory = new ComputeInventoryCollector(overview, sampler);
 const computeExecutor = new ComputeDiagnosticExecutor(computeCgroups);
-const computeProtection = new ComputeProtectionEngine(sampler, computeInventory, computeCgroups, computeExecutor);
+const computeRegistry = new ComputeWorkloadRegistry([computeExecutor]);
+const computeProtection = new ComputeProtectionEngine(sampler, computeInventory, computeCgroups, computeRegistry);
+computeRegistry.register(new DockerWorkloadDriver(computeCgroups, () => computeProtection.approvedStorageRoots(), spec => computeProtection.allowsWorkload(spec)));
 await computeProtection.init().catch((e: unknown) => log('compute protection init failed', { err: String(e) }));
 computeProtection.startLoop(5_000);
 const table = routes({

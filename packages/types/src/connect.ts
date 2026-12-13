@@ -64,6 +64,15 @@ export const CONNECT_SCOPES = [
   'compute:protection:read',
   'compute:protection:manage',
   'compute:emergency:stop',
+  // Phase 4 Servix Compute cooperative execution & scheduling scopes
+  'compute:workloads:submit',
+  'compute:workloads:execute',
+  'compute:workloads:read',
+  'compute:workloads:cancel',
+  'compute:artifacts:transfer',
+  'compute:scheduler:manage',
+  'compute:assistance:request',
+  'compute:assistance:monitor',
 ] as const;
 export type ConnectScope = (typeof CONNECT_SCOPES)[number];
 
@@ -77,6 +86,14 @@ export const CONNECT_COMPUTE_SCOPES: readonly ConnectScope[] = [
   'compute:protection:read',
   'compute:protection:manage',
   'compute:emergency:stop',
+  'compute:workloads:submit',
+  'compute:workloads:execute',
+  'compute:workloads:read',
+  'compute:workloads:cancel',
+  'compute:artifacts:transfer',
+  'compute:scheduler:manage',
+  'compute:assistance:request',
+  'compute:assistance:monitor',
 ];
 
 export const CONNECT_READ_ONLY_SCOPES: readonly ConnectScope[] = [
@@ -167,7 +184,15 @@ export const CONNECT_SCOPE_CATALOG: readonly ConnectScopeCatalogItem[] = [
   { scope: 'compute:diagnostics:run', group: 'Compute', label: 'Compute Diagnostics Execution', description: 'Run bounded resource enforcement diagnostic tests', risk: 'privileged' },
   { scope: 'compute:protection:read', group: 'Compute', label: 'Compute Protection Read', description: 'View production protection state, pressure metrics and events', risk: 'read' },
   { scope: 'compute:protection:manage', group: 'Compute', label: 'Compute Protection Management', description: 'Configure protection thresholds and resume after emergency stop', risk: 'privileged' },
-  { scope: 'compute:emergency:stop', group: 'Compute', label: 'Compute Emergency Stop', description: 'Trigger immediate emergency stop and diagnostic workload termination', risk: 'privileged' },
+  { scope: 'compute:emergency:stop', group: 'Compute', label: 'Compute Emergency Stop', description: 'Trigger immediate emergency stop and workload termination', risk: 'privileged' },
+  { scope: 'compute:workloads:read', group: 'Compute', label: 'Compute Workloads Read', description: 'Inspect queued, executing, completed and failed workloads, logs and results', risk: 'read' },
+  { scope: 'compute:workloads:submit', group: 'Compute', label: 'Compute Workloads Submit', description: 'Submit general-purpose cooperative workloads and batches', risk: 'write' },
+  { scope: 'compute:workloads:execute', group: 'Compute', label: 'Compute Workloads Execute', description: 'Execute approved isolated remote workloads on this destination server', risk: 'privileged' },
+  { scope: 'compute:workloads:cancel', group: 'Compute', label: 'Compute Workloads Cancel', description: 'Cancel or preempt managed cooperative workloads', risk: 'write' },
+  { scope: 'compute:artifacts:transfer', group: 'Compute', label: 'Compute Artifacts Transfer', description: 'Transfer workload input and output artifacts over encrypted peer transport', risk: 'write' },
+  { scope: 'compute:scheduler:manage', group: 'Compute', label: 'Compute Scheduler Management', description: 'Configure cooperative scheduling mode, overload thresholds and work stealing', risk: 'privileged' },
+  { scope: 'compute:assistance:request', group: 'Compute', label: 'Compute Assistance Request', description: 'Request cooperative resource assistance and work-stealing handoffs', risk: 'write' },
+  { scope: 'compute:assistance:monitor', group: 'Compute', label: 'Compute Assistance Monitor', description: 'View cooperative peer assistance sessions, overload state and scheduling decisions', risk: 'read' },
 ];
 
 export function deriveAccessLevel(scopes: readonly string[]): ConnectAccessLevel {

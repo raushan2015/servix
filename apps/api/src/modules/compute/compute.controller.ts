@@ -5,25 +5,36 @@ import type {
   ComputeCapacityAdvertisement,
   ComputeCapacityBreakdown,
   ComputeContributionPolicyView,
+  ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
   ComputeNodeHardwareInventory,
+  ComputeOverloadStatusView,
   ComputePeerGrantView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
   ComputeReservationView,
+  ComputeSchedulerConfigView,
+  ComputeWorkloadBatchView,
+  ComputeWorkloadView,
 } from '@servix/types';
 import {
   createComputeReservationSchema,
   emergencyStopComputeSchema,
   renewComputeReservationSchema,
   runComputeDiagnosticSchema,
+  submitComputeBatchSchema,
+  submitComputeWorkloadSchema,
   updateComputePolicySchema,
+  updateComputeSchedulerConfigSchema,
   upsertComputePeerGrantSchema,
   type CreateComputeReservationInput,
   type EmergencyStopComputeInput,
   type RenewComputeReservationInput,
   type RunComputeDiagnosticInput,
+  type SubmitComputeBatchInput,
+  type SubmitComputeWorkloadInput,
   type UpdateComputePolicyInput,
+  type UpdateComputeSchedulerConfigInput,
   type UpsertComputePeerGrantInput,
 } from '@servix/validation';
 import { z } from 'zod';
@@ -48,9 +59,25 @@ import { CreateComputeReservationCommand } from './reservations/commands/create-
 import { ReleaseComputeReservationCommand } from './reservations/commands/release-reservation.command.js';
 import { RenewComputeReservationCommand } from './reservations/commands/renew-reservation.command.js';
 import { ListComputeReservationsQuery } from './reservations/queries/list-reservations.query.js';
+import { TriggerComputeRebalanceCommand } from './scheduler/commands/trigger-rebalance.command.js';
+import { UpdateComputeSchedulerConfigCommand } from './scheduler/commands/update-scheduler-config.command.js';
+import { GetComputeCooperationSummaryQuery } from './scheduler/queries/get-cooperation-summary.query.js';
+import { GetComputeOverloadStatusQuery } from './scheduler/queries/get-overload-status.query.js';
+import { GetComputeSchedulerConfigQuery } from './scheduler/queries/get-scheduler-config.query.js';
+import { CancelComputeWorkloadCommand } from './workloads/commands/cancel-workload.command.js';
+import { SubmitComputeBatchCommand } from './workloads/commands/submit-batch.command.js';
+import { SubmitComputeWorkloadCommand } from './workloads/commands/submit-workload.command.js';
+import { GetComputeWorkloadQuery } from './workloads/queries/get-workload.query.js';
+import { ListComputeBatchesQuery } from './workloads/queries/list-batches.query.js';
+import { ListComputeWorkloadsQuery } from './workloads/queries/list-workloads.query.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
 const limitQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+const workloadsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  batchId: z.string().uuid().optional(),
+  state: z.string().max(40).optional(),
+});
 const poolQuery = z.object({ refresh: z.enum(['0', '1', 'true', 'false']).optional() });
 
 @ApiTags('Servix Compute')
@@ -75,6 +102,17 @@ export class ComputeController {
     private readonly listDiagnosticsQ: ListComputeDiagnosticsQuery,
     private readonly runDiagnosticCmd: RunComputeDiagnosticCommand,
     private readonly cancelDiagnosticCmd: CancelComputeDiagnosticCommand,
+    private readonly listWorkloadsQ: ListComputeWorkloadsQuery,
+    private readonly getWorkloadQ: GetComputeWorkloadQuery,
+    private readonly submitWorkloadCmd: SubmitComputeWorkloadCommand,
+    private readonly cancelWorkloadCmd: CancelComputeWorkloadCommand,
+    private readonly listBatchesQ: ListComputeBatchesQuery,
+    private readonly submitBatchCmd: SubmitComputeBatchCommand,
+    private readonly getSchedulerQ: GetComputeSchedulerConfigQuery,
+    private readonly updateSchedulerCmd: UpdateComputeSchedulerConfigCommand,
+    private readonly getOverloadQ: GetComputeOverloadStatusQuery,
+    private readonly getCooperationQ: GetComputeCooperationSummaryQuery,
+    private readonly rebalanceCmd: TriggerComputeRebalanceCommand,
   ) {}
 
   @Get('pool')
@@ -221,5 +259,87 @@ export class ComputeController {
   @ApiOperation({ summary: 'Cancel an active diagnostic test and verify cleanup' })
   cancelDiagnostic(@Param('id', zod(uuidParam)) id: string): Promise<ComputeDiagnosticRunView> {
     return this.cancelDiagnosticCmd.execute(id);
+  }
+
+  @Get('workloads')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'List general-purpose cooperative workloads' })
+  listWorkloads(@Query(zod(workloadsQuery)) q: { limit: number; batchId?: string; state?: string }): Promise<ComputeWorkloadView[]> {
+    return this.listWorkloadsQ.run(q);
+  }
+
+  @Post('workloads')
+  @HttpCode(200)
+  @RequirePermission('compute:workloads:submit')
+  @ApiOperation({ summary: 'Submit a general-purpose isolated workload for local or cooperative execution' })
+  submitWorkload(@Body(zod(submitComputeWorkloadSchema)) body: SubmitComputeWorkloadInput): Promise<ComputeWorkloadView> {
+    return this.submitWorkloadCmd.execute(body);
+  }
+
+  @Get('workloads/:id')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'Inspect workload status, attempts, logs and verified output manifest' })
+  getWorkload(@Param('id', zod(uuidParam)) id: string): Promise<ComputeWorkloadView> {
+    return this.getWorkloadQ.run(id);
+  }
+
+  @Post('workloads/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('compute:workloads:cancel')
+  @ApiOperation({ summary: 'Cancel a queued or running workload cleanly' })
+  cancelWorkload(@Param('id', zod(uuidParam)) id: string): Promise<ComputeWorkloadView> {
+    return this.cancelWorkloadCmd.execute(id);
+  }
+
+  @Get('batches')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'List batch workload executions' })
+  listBatches(@Query(zod(limitQuery)) q: { limit: number }): Promise<ComputeWorkloadBatchView[]> {
+    return this.listBatchesQ.run(q.limit);
+  }
+
+  @Post('batches')
+  @HttpCode(200)
+  @RequirePermission('compute:workloads:submit')
+  @ApiOperation({ summary: 'Submit a batch of independent computational tasks' })
+  submitBatch(@Body(zod(submitComputeBatchSchema)) body: SubmitComputeBatchInput) {
+    return this.submitBatchCmd.execute(body);
+  }
+
+  @Get('scheduler')
+  @RequirePermission('compute:assistance:monitor')
+  @ApiOperation({ summary: 'Get cooperative scheduler configuration' })
+  getScheduler(): Promise<ComputeSchedulerConfigView> {
+    return this.getSchedulerQ.run();
+  }
+
+  @Put('scheduler')
+  @RequirePermission('compute:scheduler:manage')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Update cooperative scheduling mode, overload thresholds, and assistance permissions' })
+  updateScheduler(@Body(zod(updateComputeSchedulerConfigSchema)) body: UpdateComputeSchedulerConfigInput): Promise<ComputeSchedulerConfigView> {
+    return this.updateSchedulerCmd.execute(body);
+  }
+
+  @Get('overload')
+  @RequirePermission('compute:assistance:monitor')
+  @ApiOperation({ summary: 'Evaluate and return current local overload detection state' })
+  getOverload(): Promise<ComputeOverloadStatusView> {
+    return this.getOverloadQ.run();
+  }
+
+  @Get('cooperation')
+  @RequirePermission('compute:assistance:monitor')
+  @ApiOperation({ summary: 'Get bilateral peer assistance sessions, overload state, and placement decisions' })
+  getCooperation(): Promise<ComputeCooperationSummaryView> {
+    return this.getCooperationQ.run();
+  }
+
+  @Post('scheduler/rebalance')
+  @HttpCode(200)
+  @RequirePermission('compute:scheduler:manage')
+  @ApiOperation({ summary: 'Trigger cooperative scheduling evaluation and queue rebalance' })
+  rebalance() {
+    return this.rebalanceCmd.execute();
   }
 }

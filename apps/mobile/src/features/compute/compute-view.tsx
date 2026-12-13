@@ -1,4 +1,4 @@
-import type { ComputeDiagnosticTemplate, ComputeProtectionState } from '@servix/types';
+import type { ComputeDiagnosticTemplate, ComputeProtectionState, ComputeSchedulingMode } from '@servix/types';
 import React, { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/app-header';
@@ -16,32 +16,44 @@ import { t, tk } from '@/lib/i18n';
 import { colors, radii, spacing } from '@/lib/theme';
 import { useMobileServerApi } from '@/lib/use-server-api';
 import {
+  useMobileCancelComputeWorkload,
   useMobileClearEmergencyStopCompute,
   useMobileEmergencyStopCompute,
+  useMobileRebalanceCompute,
   useMobileReleaseComputeReservation,
   useMobileRunComputeDiagnostic,
   useMobileUpdateComputePolicy,
+  useMobileUpdateComputeScheduler,
 } from './api/actions';
 import {
+  useMobileComputeBatches,
+  useMobileComputeCooperation,
   useMobileComputeDiagnostics,
   useMobileComputePolicy,
   useMobileComputePool,
   useMobileComputeProtection,
   useMobileComputeProtectionEvents,
   useMobileComputeReservations,
+  useMobileComputeScheduler,
+  useMobileComputeWorkloads,
 } from './api/queries';
 
-type ComputeTab = 'overview' | 'nodes' | 'policies' | 'protection' | 'allocations' | 'diagnostics' | 'activity';
+type ComputeTab = 'overview' | 'nodes' | 'workloads' | 'cooperation' | 'scheduler' | 'policies' | 'protection' | 'allocations' | 'diagnostics' | 'activity';
 
 const TABS: { id: ComputeTab; labelKey: string }[] = [
   { id: 'overview', labelKey: tk('Overview') },
   { id: 'nodes', labelKey: tk('Nodes') },
+  { id: 'workloads', labelKey: tk('Workloads') },
+  { id: 'cooperation', labelKey: tk('Cooperation') },
+  { id: 'scheduler', labelKey: tk('Scheduler') },
   { id: 'policies', labelKey: tk('Policies') },
   { id: 'protection', labelKey: tk('Protection') },
   { id: 'allocations', labelKey: tk('Allocations') },
   { id: 'diagnostics', labelKey: tk('Diagnostics') },
   { id: 'activity', labelKey: tk('Activity') },
 ];
+
+const SCHED_MODES: ComputeSchedulingMode[] = ['disabled', 'manual', 'automatic_assistance', 'balanced_execution', 'local_preferred'];
 
 const DIAGNOSTIC_TEMPLATES: ComputeDiagnosticTemplate[] = [
   'cpu_quota_verify',
@@ -90,6 +102,10 @@ export function ComputeView() {
   const [confirmStop, setConfirmStop] = useState(false);
 
   const poolQ = useMobileComputePool(serverId, tab === 'overview' || tab === 'nodes');
+  const workloadsQ = useMobileComputeWorkloads(serverId, 50, tab === 'workloads');
+  const batchesQ = useMobileComputeBatches(serverId, 20, tab === 'workloads');
+  const coopQ = useMobileComputeCooperation(serverId, tab === 'cooperation');
+  const schedQ = useMobileComputeScheduler(serverId, tab === 'scheduler');
   const policyQ = useMobileComputePolicy(serverId, tab === 'policies' || tab === 'protection');
   const protQ = useMobileComputeProtection(serverId, tab === 'protection');
   const reservationsQ = useMobileComputeReservations(serverId, 50, tab === 'allocations');
@@ -101,6 +117,12 @@ export function ComputeView() {
   const clearStopMut = useMobileClearEmergencyStopCompute(serverId);
   const releaseMut = useMobileReleaseComputeReservation(serverId);
   const runDiagMut = useMobileRunComputeDiagnostic(serverId);
+  const cancelWlMut = useMobileCancelComputeWorkload(serverId);
+  const updateSchedMut = useMobileUpdateComputeScheduler(serverId);
+  const rebalanceMut = useMobileRebalanceCompute(serverId);
+
+  const canManageSched = (!me || hasPermission(me, 'compute:scheduler:manage')) && can('compute:scheduler:manage');
+  const canCancelWl = (!me || hasPermission(me, 'compute:workloads:cancel')) && can('compute:workloads:cancel');
 
   const policy = policyQ.data?.policy;
   const [enabled, setEnabled] = useState(false);
@@ -395,6 +417,105 @@ export function ComputeView() {
                 </Card>
               ))
             )}
+          </Section>
+        ) : null}
+
+        {tab === 'workloads' ? (
+          <Section title={t('Workloads & Batches — {name}', { name: targetName })}>
+            {(batchesQ.data ?? []).map((b) => (
+              <Card key={b.id} style={styles.cardGap}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>{b.name}</Text>
+                  <StatusPill label={b.status} tone={b.status === 'completed' ? 'success' : b.status === 'running' ? 'info' : 'warning'} />
+                </View>
+                <Text style={styles.metaText}>
+                  {t('Total')}: {b.totalTasks} · {t('Done')}: {b.completedTasks} · {t('Remote')}: {b.remoteTasks}
+                </Text>
+              </Card>
+            ))}
+            {(workloadsQ.data ?? []).length === 0 ? (
+              <EmptyState title={t('No cooperative workloads')} description={t('Submitted general-purpose workloads and batch tasks appear here.')} />
+            ) : (
+              (workloadsQ.data ?? []).map((w) => (
+                <Card key={w.id} style={styles.cardGap}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{w.name}</Text>
+                    <StatusPill label={w.state} tone={w.state === 'completed' ? 'success' : w.state === 'running' ? 'info' : w.state === 'failed' || w.state === 'outcome_unknown' ? 'danger' : 'warning'} />
+                  </View>
+                  <Text style={styles.metaText}>
+                    {w.category} · {w.executionServerName ?? t('Queued')} · {fmtCpu(w.cpuMillicores)} · {fmtBytes(w.memoryBytes)}
+                  </Text>
+                  {canCancelWl && !['completed', 'failed', 'cancelled'].includes(w.state) ? (
+                    <Button label={t('Cancel')} variant="secondary" onPress={() => cancelWlMut.mutate(w.id)} />
+                  ) : null}
+                </Card>
+              ))
+            )}
+          </Section>
+        ) : null}
+
+        {tab === 'cooperation' && coopQ.data ? (
+          <Section title={t('Peer Assistance — {name}', { name: targetName })}>
+            <Card style={styles.cardGap}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.cardTitle}>{t('Overload State')}: {coopQ.data.overload.state}</Text>
+                <Button label={t('Rebalance')} variant="secondary" onPress={() => rebalanceMut.mutate()} />
+              </View>
+              <Text style={styles.metaText}>
+                {t('Offloaded')}: {coopQ.data.totalTasksOffloaded} · {t('Executed for Peers')}: {coopQ.data.totalTasksExecutedForPeers}
+              </Text>
+            </Card>
+            {coopQ.data.sessions.map((s) => (
+              <Card key={s.id} style={styles.cardGap}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>{s.role.toUpperCase()} — {s.remoteServerName ?? s.remoteInstallationId}</Text>
+                  <StatusPill label={s.state} tone={s.state === 'active' ? 'success' : 'neutral'} />
+                </View>
+                <Text style={styles.metaText}>
+                  {t('Tasks')}: {s.tasksCompleted}/{s.tasksTransferred} · {t('Reclaimed')}: {s.reclamationEvents}
+                </Text>
+              </Card>
+            ))}
+          </Section>
+        ) : null}
+
+        {tab === 'scheduler' && schedQ.data ? (
+          <Section title={t('Cooperative Scheduler — {name}', { name: targetName })}>
+            <Card style={styles.cardGap}>
+              <Text style={styles.cardTitle}>{t('Scheduling Mode')}: {schedQ.data.mode}</Text>
+              <View style={styles.statusRow}>
+                {SCHED_MODES.map((m) => (
+                  <Pressable
+                    key={m}
+                    disabled={!canManageSched}
+                    onPress={() => updateSchedMut.mutate({ mode: m })}
+                    style={[styles.chip, schedQ.data?.mode === m && styles.chipActive]}
+                  >
+                    <Text style={styles.chipText}>{m}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={styles.btnGap}>
+                <Switch
+                  label={t('Enable Peer Consumption')}
+                  value={schedQ.data.consumptionEnabled}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ consumptionEnabled: v })}
+                />
+                <Switch
+                  label={t('Enable Overload Assistance')}
+                  value={schedQ.data.assistanceEnabled}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ assistanceEnabled: v })}
+                />
+                <Switch
+                  label={t('Enable Work Stealing')}
+                  value={schedQ.data.workStealingEnabled}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ workStealingEnabled: v })}
+                />
+              </View>
+            </Card>
           </Section>
         ) : null}
       </ScrollView>

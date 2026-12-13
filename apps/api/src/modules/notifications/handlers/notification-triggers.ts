@@ -174,6 +174,17 @@ export class NotificationTriggers {
           });
         }
         return;
+      case 'compute.workload_preempted':
+        await this.notifications.notify({
+          orgId: e.orgId,
+          userIds: await this.notifications.admins(e.orgId),
+          kind: 'system_alert',
+          title: 'Servix Compute: Workload preempted for host protection',
+          body: `${e.reason} (workload ${e.workloadId}).`,
+          link: '/compute/workloads',
+          tone: 'warning',
+        });
+        return;
       default:
         return;
     }

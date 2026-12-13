@@ -1,5 +1,6 @@
 import { access, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathAbsent } from '../isolation/workspace.js';
 import type { ComputeAppliedEnforcementStatus, ComputeEnforcementCapabilities } from '@servix/types';
 import { read, readNum } from '../../fs-util.js';
 import { hostCmd } from '../../host-cmd.js';
@@ -44,6 +45,23 @@ export interface CgroupStatsSnapshot {
 }
 
 const exists = (p: string) => access(p).then(() => true, () => false);
+
+// A cgroup removed before open gives ENOENT. Removal after open can give ENODEV on read.
+export function isCgroupTeardownError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  return code === 'ENOENT' || code === 'ENODEV';
+}
+
+async function inspectCgroupEntry<T>(path: string, inspect: () => Promise<T>): Promise<T | null> {
+  try {
+    return await inspect();
+  } catch (error) {
+    if (!isCgroupTeardownError(error)) throw error;
+    // Never certify an empty inventory on the strength of an unreadable directory.
+    if (await pathAbsent(path)) return null;
+    throw new Error('Cannot verify managed cgroup inventory', { cause: error });
+  }
+}
 
 export function formatCpuQuotaPct(millicores: number): string {
   const pct = Math.max(1, Math.round(millicores / 10));
@@ -524,7 +542,7 @@ export class ComputeCgroupManager {
       await hostCmd(['systemctl', 'stop', opts.systemdUnit], 4_000).catch(() => undefined);
     }
 
-    if (opts.cgroupPath && (await exists(opts.cgroupPath))) {
+    if (opts.cgroupPath && !(await pathAbsent(opts.cgroupPath))) {
       // Linux cgroup v2 `cgroup.kill` kills all processes atomically when supported (kernel >= 5.14)
       if (await exists(`${opts.cgroupPath}/cgroup.kill`)) {
         await writeFile(`${opts.cgroupPath}/cgroup.kill`, '1\n').catch(() => undefined);
@@ -560,7 +578,7 @@ export class ComputeCgroupManager {
         await rmdir(opts.cgroupPath!).catch(() => undefined);
       });
 
-      return { killed: remaining === 0, remainingPids: remaining };
+      return { killed: remaining === 0 && await pathAbsent(opts.cgroupPath), remainingPids: remaining };
     }
 
     return { killed: true, remainingPids: 0 };
@@ -577,13 +595,14 @@ export class ComputeCgroupManager {
 
     const seen = new Set<string>();
     for (const base of candidates) {
-      if (seen.has(base) || !(await exists(base))) continue;
+      if (seen.has(base)) continue;
       seen.add(base);
-      const entries = await readdir(base).catch(() => []);
+      const entries = await inspectCgroupEntry(base, () => readdir(base));
+      if (!entries) continue;
       for (const entry of entries) {
         if (!entry.startsWith('alloc-') && !entry.startsWith('servix-compute-')) continue;
         const full = join(base, entry);
-        const st = await stat(full).catch(() => null);
+        const st = await inspectCgroupEntry(full, () => stat(full));
         if (!st?.isDirectory()) continue;
         const procsRaw = await read(`${full}/cgroup.procs`);
         const pids = (procsRaw ?? '')

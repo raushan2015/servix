@@ -2,12 +2,17 @@ import type {
   ComputeAggregatePoolView,
   ComputeCapacityBreakdown,
   ComputeContributionPolicyView,
+  ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
   ComputeNodeHardwareInventory,
+  ComputeOverloadStatusView,
   ComputePeerGrantView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
   ComputeReservationView,
+  ComputeSchedulerConfigView,
+  ComputeWorkloadBatchView,
+  ComputeWorkloadView,
 } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
 import { useActiveServer } from '@/features/connect/active-server-context';
@@ -96,6 +101,72 @@ export function useComputeDiagnostics(limit = 50, enabled = true) {
   return useQuery({
     queryKey: qk.scoped(activeId, qk.compute.diagnostics(limit)),
     queryFn: () => sApi<ComputeDiagnosticRunView[]>(`/compute/diagnostics?limit=${limit}`),
+    enabled,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useComputeWorkloads(limit = 100, enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.workloads(limit)),
+    queryFn: () => sApi<ComputeWorkloadView[]>(`/compute/workloads?limit=${limit}`),
+    enabled,
+    refetchInterval: 5_000,
+  });
+}
+
+export function useComputeWorkload(id: string | null) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.workload(id ?? '')),
+    queryFn: () => sApi<ComputeWorkloadView>(`/compute/workloads/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: 3_000,
+  });
+}
+
+export function useComputeBatches(limit = 50, enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.batches(limit)),
+    queryFn: () => sApi<ComputeWorkloadBatchView[]>(`/compute/batches?limit=${limit}`),
+    enabled,
+    refetchInterval: 5_000,
+  });
+}
+
+export function useComputeSchedulerConfig(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.scheduler),
+    queryFn: () => sApi<ComputeSchedulerConfigView>('/compute/scheduler'),
+    enabled,
+    refetchInterval: LIVE,
+  });
+}
+
+export function useComputeOverload(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.overload),
+    queryFn: () => sApi<ComputeOverloadStatusView>('/compute/overload'),
+    enabled,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useComputeCooperation(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.cooperation),
+    queryFn: () => sApi<ComputeCooperationSummaryView>('/compute/cooperation'),
     enabled,
     refetchInterval: 10_000,
   });

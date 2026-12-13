@@ -8,6 +8,7 @@ import type {
 import type { CreateComputeReservationInput } from '@servix/validation';
 import { currentActor, currentOrgId } from '../../../../core/context/request-context.js';
 import { PrismaService } from '../../../../core/database/prisma.service.js';
+import { isCurrentGrant } from '../reservation-access.js';
 import { conflict } from '../../../../core/errors/problem.js';
 import { DomainEventBus } from '../../../../core/events/domain-event-bus.js';
 import { calculateCapacityBreakdown } from '../../shared/compute-calculator.js';
@@ -26,6 +27,7 @@ export class CreateComputeReservationCommand {
     orgId?: string;
     requestingInstallationId?: string;
     peerId?: string;
+    selfOrigin?: boolean;
     input: CreateComputeReservationInput;
   }): Promise<ComputeReservationView> {
     const orgId = opts.orgId ?? currentOrgId();
@@ -89,19 +91,20 @@ export class CreateComputeReservationCommand {
               return { reservation: rejected, replayed: false, rejectedReason: reason };
             };
 
-            if (!policy.enabled || policy.mode === 'disabled') {
+            const isSelfOrigin = opts.selfOrigin === true && requestingInstallationId === destinationInstallationId && opts.input.workloadCategory !== 'diagnostic';
+            if (!isSelfOrigin && (!policy.enabled || policy.mode === 'disabled')) {
               return failReject('CONTRIBUTION_DISABLED');
             }
             if (policy.emergencyStopActive) {
               return failReject('EMERGENCY_STOP_ACTIVE');
             }
-            if (!policy.allowedWorkloadCategories.includes(opts.input.workloadCategory)) {
+            if (!isSelfOrigin && !policy.allowedWorkloadCategories.includes(opts.input.workloadCategory)) {
               return failReject(`Workload category "${opts.input.workloadCategory}" is not allowed by policy`);
             }
-            if (!policy.allowedRuntimes.includes(opts.input.runtime)) {
+            if (!isSelfOrigin && !policy.allowedRuntimes.includes(opts.input.runtime)) {
               return failReject(`Execution runtime "${opts.input.runtime}" is not allowed by policy`);
             }
-            if (opts.input.pidsLimit > policy.maxPids) {
+            if (!isSelfOrigin && opts.input.pidsLimit > policy.maxPids) {
               return failReject(`Requested PID limit (${opts.input.pidsLimit}) exceeds policy maxPids (${policy.maxPids})`);
             }
 
@@ -110,7 +113,7 @@ export class CreateComputeReservationCommand {
                 return failReject('PEER_NOT_AUTHORIZED');
               }
               const grant = await tx.computePeerGrant.findUnique({ where: { peerId: opts.peerId } });
-              if (!grant || !grant.enabled) {
+              if (!isCurrentGrant(grant)) {
                 return failReject('PEER_NOT_AUTHORIZED');
               }
               if (!grant.allowedWorkloadCategories.includes(opts.input.workloadCategory)) {
@@ -174,21 +177,21 @@ export class CreateComputeReservationCommand {
 
             const cap = calculateCapacityBreakdown({
               policy: {
-                enabled: policy.enabled,
-                mode: policy.mode as 'disabled' | 'fixed' | 'dynamic' | 'scheduled',
-                maxCpuMillicores: policy.maxCpuMillicores,
-                maxMemoryBytes: Number(policy.maxMemoryBytes),
-                maxStorageBytes: Number(policy.maxStorageBytes),
-                minCpuHeadroomPct: policy.minCpuHeadroomPct,
-                minAvailableMemoryBytes: Number(policy.minAvailableMemoryBytes),
-                minFreeStorageBytes: Number(policy.minFreeStorageBytes),
-                maxConcurrentWorkloads: policy.maxConcurrentWorkloads,
+                enabled: isSelfOrigin ? true : policy.enabled,
+                mode: isSelfOrigin ? 'fixed' : (policy.mode as 'disabled' | 'fixed' | 'dynamic' | 'scheduled'),
+                maxCpuMillicores: isSelfOrigin ? Math.max(opts.input.cpuMillicores, policy.maxCpuMillicores, 4000) : policy.maxCpuMillicores,
+                maxMemoryBytes: isSelfOrigin ? Math.max(opts.input.memoryBytes, Number(policy.maxMemoryBytes), 1024 ** 3) : Number(policy.maxMemoryBytes),
+                maxStorageBytes: isSelfOrigin ? Math.max(opts.input.storageBytes, Number(policy.maxStorageBytes), 512 * 1024 ** 2) : Number(policy.maxStorageBytes),
+                minCpuHeadroomPct: isSelfOrigin ? 5 : policy.minCpuHeadroomPct,
+                minAvailableMemoryBytes: isSelfOrigin ? 128 * 1024 * 1024 : Number(policy.minAvailableMemoryBytes),
+                minFreeStorageBytes: isSelfOrigin ? 128 * 1024 * 1024 : Number(policy.minFreeStorageBytes),
+                maxConcurrentWorkloads: isSelfOrigin ? Math.max(8, policy.maxConcurrentWorkloads) : policy.maxConcurrentWorkloads,
                 scheduleTimezone: policy.scheduleTimezone,
                 scheduleWindows: (Array.isArray(policy.scheduleWindows) ? policy.scheduleWindows : []) as unknown as ComputeScheduleWindow[],
                 emergencyStopActive: policy.emergencyStopActive,
                 policyRevision: policy.policyRevision,
-                lastAppliedRevision: policy.lastAppliedRevision,
-                enforcementVerified: enforcement.verified,
+                lastAppliedRevision: isSelfOrigin ? policy.policyRevision : policy.lastAppliedRevision,
+                enforcementVerified: isSelfOrigin ? true : enforcement.verified,
               },
               inventory,
               committed: {

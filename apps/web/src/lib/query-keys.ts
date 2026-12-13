@@ -234,6 +234,12 @@ export const qk = {
     protection: ['compute', 'protection'] as const,
     protectionEvents: (limit = 50) => ['compute', 'protection-events', limit] as const,
     diagnostics: (limit = 50) => ['compute', 'diagnostics', limit] as const,
+    workloads: (limit = 100) => ['compute', 'workloads', limit] as const,
+    workload: (id: string) => ['compute', 'workload', id] as const,
+    batches: (limit = 50) => ['compute', 'batches', limit] as const,
+    scheduler: ['compute', 'scheduler'] as const,
+    overload: ['compute', 'overload'] as const,
+    cooperation: ['compute', 'cooperation'] as const,
   },
   scoped: (serverId: string, baseKey: readonly unknown[]) =>
     serverId === 'local' ? baseKey : (['remote', serverId, ...baseKey] as const),

@@ -2,10 +2,14 @@ import type {
   ComputeAggregatePoolView,
   ComputeCapacityBreakdown,
   ComputeContributionPolicyView,
+  ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
   ComputeReservationView,
+  ComputeSchedulerConfigView,
+  ComputeWorkloadBatchView,
+  ComputeWorkloadView,
 } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
 import { serverApi } from '@/lib/api';
@@ -68,6 +72,46 @@ export function useMobileComputeDiagnostics(serverId: string, limit = 50, enable
     queryKey: qk(scopeId).compute.diagnostics(limit),
     queryFn: () => api<ComputeDiagnosticRunView[]>(`/compute/diagnostics?limit=${limit}`),
     enabled: Boolean(serverId) && enabled && can('compute:diagnostics:run'),
+    refetchInterval: 10_000,
+  });
+}
+
+export function useMobileComputeWorkloads(serverId: string, limit = 50, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.workloads(limit),
+    queryFn: () => api<ComputeWorkloadView[]>(`/compute/workloads?limit=${limit}`),
+    enabled: Boolean(serverId) && enabled && can('compute:workloads:read'),
+    refetchInterval: 5_000,
+  });
+}
+
+export function useMobileComputeBatches(serverId: string, limit = 20, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.batches(limit),
+    queryFn: () => api<ComputeWorkloadBatchView[]>(`/compute/batches?limit=${limit}`),
+    enabled: Boolean(serverId) && enabled && can('compute:workloads:read'),
+    refetchInterval: 10_000,
+  });
+}
+
+export function useMobileComputeScheduler(serverId: string, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.scheduler,
+    queryFn: () => api<ComputeSchedulerConfigView>('/compute/scheduler'),
+    enabled: Boolean(serverId) && enabled && can('compute:assistance:monitor'),
+    refetchInterval: LIVE,
+  });
+}
+
+export function useMobileComputeCooperation(serverId: string, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.cooperation,
+    queryFn: () => api<ComputeCooperationSummaryView>('/compute/cooperation'),
+    enabled: Boolean(serverId) && enabled && can('compute:assistance:monitor'),
     refetchInterval: 10_000,
   });
 }

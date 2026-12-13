@@ -1,3 +1,4 @@
+import { lockReservation } from '../../reservations/reservation-access.js';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ComputeCleanupStatus, ComputeDiagnosticRunView, ComputeDiagnosticTemplate } from '@servix/types';
@@ -124,26 +125,32 @@ export class RunComputeDiagnosticCommand {
       });
       reservationId = reservation.id;
 
-      const alloc = await this.prisma.computeAllocation.create({
-        data: {
-          organizationId: orgId,
-          reservationId,
-          installationId: identity.installationId,
-          runtime: input.runtime,
-          workloadCategory: 'diagnostic',
-          state: 'running',
-          cleanupStatus: 'pending',
-        },
-      });
+      const alloc = await this.prisma.$transaction(async (tx) => {
+        const held = await lockReservation(tx, reservation.id, orgId);
+        if (held?.state !== 'accepted' || held.expiresAt <= new Date()) throw new Error('Diagnostic reservation is no longer active');
+        const allocation = await tx.computeAllocation.create({
+          data: {
+            organizationId: orgId,
+            reservationId: reservation.id,
+            installationId: identity.installationId,
+            runtime: input.runtime,
+            workloadCategory: 'diagnostic',
+            state: 'running',
+            cleanupStatus: 'pending',
+          },
+        });
 
-      await this.prisma.computeReservation.update({
-        where: { id: reservationId },
-        data: { state: 'active' },
-      });
+        await tx.computeReservation.update({
+          where: { id: reservation.id },
+          data: { state: 'active' },
+        });
 
-      await this.prisma.computeDiagnosticRun.update({
-        where: { id: run.id },
-        data: { reservationId, allocationId: alloc.id },
+        await tx.computeDiagnosticRun.update({
+          where: { id: run.id },
+          data: { reservationId: reservation.id, allocationId: allocation.id },
+        });
+
+        return allocation;
       });
 
       const hostRes = await this.hostAgent.post<HostDiagnosticResponse>(
@@ -184,9 +191,7 @@ export class RunComputeDiagnosticCommand {
         },
       });
 
-      if (hostRes.cleanupStatus === 'verified') {
-        await this.releaseReservation.execute(reservationId);
-      }
+      const released = await this.releaseReservation.execute(reservationId);
 
       const finalRun = await this.prisma.computeDiagnosticRun.update({
         where: { id: run.id },
@@ -194,7 +199,7 @@ export class RunComputeDiagnosticCommand {
           status: hostRes.status,
           expectedBehavior: hostRes.expectedBehavior,
           measurements: JSON.parse(JSON.stringify(hostRes.measurements)),
-          cleanupStatus: hostRes.cleanupStatus,
+          cleanupStatus: released.allocation?.cleanupStatus ?? hostRes.cleanupStatus,
           logs: hostRes.logs,
           errorMessage: hostRes.errorMessage,
           completedAt: now,
@@ -213,15 +218,14 @@ export class RunComputeDiagnosticCommand {
 
       return mapDiagnosticRun(finalRun, new Map([[identity.installationId, identity.displayName]]));
     } catch (err) {
-      if (reservationId) {
-        await this.releaseReservation.execute(reservationId).catch(() => undefined);
-      }
+      const released = reservationId ? await this.releaseReservation.execute(reservationId).catch(() => null) : null;
+      const cleanupStatus = released?.allocation?.cleanupStatus ?? (reservationId && released?.state !== 'released' ? 'failed' : 'verified');
       const message = err instanceof Error ? err.message : String(err);
       const failedRun = await this.prisma.computeDiagnosticRun.update({
         where: { id: run.id },
         data: {
           status: 'failed',
-          cleanupStatus: 'verified',
+          cleanupStatus,
           errorMessage: message,
           logs: [`Diagnostic aborted: ${message}`],
           completedAt: new Date(),
@@ -235,7 +239,7 @@ export class RunComputeDiagnosticCommand {
         template: input.template,
         destinationInstallationId: identity.installationId,
         status: 'failed',
-        cleanupStatus: 'verified',
+        cleanupStatus,
       });
 
       return mapDiagnosticRun(failedRun, new Map([[identity.installationId, identity.displayName]]));
@@ -274,22 +278,21 @@ export class RunComputeDiagnosticCommand {
     const accepted = results.filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof makeReq>>> => r.status === 'fulfilled');
     const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 
-    for (const ok of accepted) {
-      await this.releaseReservation.execute(ok.value.id).catch(() => undefined);
-    }
+    const releases = await Promise.allSettled(accepted.map((r) => this.releaseReservation.execute(r.value.id)));
+    const released = releases.filter((r) => r.status === 'fulfilled' && r.value.state === 'released').length;
 
-    const passed = accepted.length <= 1 && (eligibleCpu === 0 || (accepted.length === 1 && rejected.length === 1));
+    const passed = released === accepted.length && accepted.length <= 1 && (eligibleCpu === 0 || (accepted.length === 1 && rejected.length === 1));
     const logs = [
       `Eligible CPU before contention: ${eligibleCpu}m; two simultaneous requests of ${reqCpu}m each`,
       `Accepted: ${accepted.length}, Rejected: ${rejected.length}`,
-      `Released ${accepted.length} accepted reservation(s)`,
+      `Released ${released} accepted reservation(s)`,
     ];
 
     const finalRun = await this.prisma.computeDiagnosticRun.update({
       where: { id: runId },
       data: {
         status: passed ? 'passed' : 'failed',
-        cleanupStatus: 'verified',
+        cleanupStatus: released === accepted.length ? 'verified' : 'failed',
         measurements: {
           eligibleCpuBeforeMillicores: eligibleCpu,
           concurrentRequestCpuMillicores: reqCpu,

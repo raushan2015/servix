@@ -1,0 +1,161 @@
+'use client';
+
+import type { ComputeSchedulerConfigView, ComputeSchedulingMode } from '@servix/types';
+import { useState } from 'react';
+import { useMe } from '@/features/profile/api/queries';
+import { t, tk } from '@/lib/i18n';
+import { useTriggerComputeRebalance } from '../api/actions/use-trigger-rebalance';
+import { useUpdateComputeScheduler } from '../api/actions/use-update-scheduler';
+import { useComputeOverload, useComputeSchedulerConfig } from '../api/queries';
+import { ComputeHeader } from './compute-header';
+
+const MODES: { id: ComputeSchedulingMode; labelKey: string }[] = [
+  { id: 'disabled', labelKey: tk('Disabled') },
+  { id: 'manual', labelKey: tk('Manual Selection') },
+  { id: 'automatic_assistance', labelKey: tk('Automatic Overload Assistance') },
+  { id: 'balanced_execution', labelKey: tk('Balanced Cooperative Execution') },
+  { id: 'local_preferred', labelKey: tk('Local Preferred with Spillover') },
+];
+
+export function ComputeSchedulerView() {
+  const me = useMe().data;
+  const canManage = me?.permissions.includes('compute:scheduler:manage') ?? false;
+  const cfgQ = useComputeSchedulerConfig();
+  const overloadQ = useComputeOverload();
+  const updateMut = useUpdateComputeScheduler();
+  const rebalanceMut = useTriggerComputeRebalance();
+  const [draft, setDraft] = useState<Partial<ComputeSchedulerConfigView>>({});
+  const [err, setErr] = useState<string | null>(null);
+
+  const cfg = cfgQ.data ? { ...cfgQ.data, ...draft } : null;
+  const overload = overloadQ.data;
+
+  const save = () => {
+    if (!cfg) return;
+    setErr(null);
+    updateMut.mutate(
+      {
+        mode: cfg.mode,
+        consumptionEnabled: cfg.consumptionEnabled,
+        assistanceEnabled: cfg.assistanceEnabled,
+        workStealingEnabled: cfg.workStealingEnabled,
+        cpuOverloadThresholdPct: cfg.cpuOverloadThresholdPct,
+        memoryOverloadThresholdMb: cfg.memoryOverloadThresholdMb,
+        cpuPsiOverloadThreshold: cfg.cpuPsiOverloadThreshold,
+        queueBacklogThreshold: cfg.queueBacklogThreshold,
+        queueWaitThresholdSec: cfg.queueWaitThresholdSec,
+        sustainedSampleCount: cfg.sustainedSampleCount,
+        cooldownSec: cfg.cooldownSec,
+        recoveryHysteresisSec: cfg.recoveryHysteresisSec,
+        maxInboundPerPeer: cfg.maxInboundPerPeer,
+        minEstimatedBenefitMs: cfg.minEstimatedBenefitMs,
+      },
+      {
+        onSuccess: () => setDraft({}),
+        onError: (e) => setErr(e instanceof Error ? e.message : t('Failed to save scheduler policy')),
+      },
+    );
+  };
+
+  return (
+    <section className="lg:col-start-2 lg:col-span-2 lg:row-start-1 flex min-h-0 flex-col gap-[0.9rem] overflow-y-auto pt-[0.35rem] pb-[1rem]">
+      <ComputeHeader
+        title={t('Cooperative Scheduler & Overload Detector')}
+        subtitle={t('Configure automatic assistance modes, overload hysteresis thresholds, and safe pending-task work stealing. Consumption and contribution remain independent opt-in controls.')}
+      />
+
+      {overload && (
+        <div className="rounded-card border border-line bg-panel p-[1rem]">
+          <div className="flex flex-wrap items-center justify-between gap-[0.5rem]">
+            <div>
+              <h2 className="text-[0.95rem] font-semibold text-white">{t('Autonomous Overload Detector')}</h2>
+              <p className="text-[0.78rem] text-ink-2">
+                {t('State')}: <strong className="uppercase text-brand-2">{overload.state}</strong> · {t('Hits')}: {overload.sustainedHits}/{overload.requiredSamples} · {t('Eligible for offload')}: {overload.eligibleForOffloadCount}
+              </p>
+            </div>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => rebalanceMut.mutate()}
+                disabled={rebalanceMut.isPending}
+                className="rounded-[0.4rem] border border-line-strong bg-field px-[0.75rem] py-[0.35rem] text-[0.78rem] text-ink hover:text-white"
+              >
+                {t('Run Scheduler Cycle')}
+              </button>
+            )}
+          </div>
+          {overload.overloadReasons.length > 0 && (
+            <ul className="mt-[0.5rem] list-disc pl-[1.2rem] text-[0.78rem] text-amber">
+              {overload.overloadReasons.map((r) => <li key={r}>{r}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {cfg && (
+        <div className="rounded-card border border-line bg-panel p-[1rem]">
+          <h2 className="text-[0.95rem] font-semibold text-white">{t('Scheduling Policy & Thresholds')}</h2>
+          <div className="mt-[0.75rem] grid grid-cols-1 gap-[0.7rem] sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Scheduling Mode')}
+              <select
+                value={cfg.mode}
+                disabled={!canManage}
+                onChange={(e) => setDraft({ ...draft, mode: e.target.value as ComputeSchedulingMode })}
+                className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white"
+              >
+                {MODES.map((m) => <option key={m.id} value={m.id}>{t(m.labelKey)}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-[0.5rem] pt-[1.2rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.consumptionEnabled} onChange={(e) => setDraft({ ...draft, consumptionEnabled: e.target.checked })} />
+              {t('Enable Peer Resource Consumption')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] pt-[1.2rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.assistanceEnabled} onChange={(e) => setDraft({ ...draft, assistanceEnabled: e.target.checked })} />
+              {t('Enable Automatic Overload Assistance')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.workStealingEnabled} onChange={(e) => setDraft({ ...draft, workStealingEnabled: e.target.checked })} />
+              {t('Enable Safe Pending-Task Work Stealing')}
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('CPU Overload Threshold (%)')}
+              <input type="number" disabled={!canManage} min={10} max={99} value={cfg.cpuOverloadThresholdPct} onChange={(e) => setDraft({ ...draft, cpuOverloadThresholdPct: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Queue Backlog Threshold')}
+              <input type="number" disabled={!canManage} min={1} max={1000} value={cfg.queueBacklogThreshold} onChange={(e) => setDraft({ ...draft, queueBacklogThreshold: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Sustained Samples Required')}
+              <input type="number" disabled={!canManage} min={1} max={20} value={cfg.sustainedSampleCount} onChange={(e) => setDraft({ ...draft, sustainedSampleCount: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Max Inbound Workloads / Peer')}
+              <input type="number" disabled={!canManage} min={1} max={64} value={cfg.maxInboundPerPeer} onChange={(e) => setDraft({ ...draft, maxInboundPerPeer: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Min Estimated Benefit (ms)')}
+              <input type="number" disabled={!canManage} min={0} max={600000} value={cfg.minEstimatedBenefitMs} onChange={(e) => setDraft({ ...draft, minEstimatedBenefitMs: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+          </div>
+          {err && <p className="mt-[0.5rem] text-[0.8rem] text-red">{err}</p>}
+          {canManage && (
+            <div className="mt-[0.8rem] flex items-center justify-between">
+              <span className="text-[0.75rem] text-ink-3">{t('Revision')} #{cfg.configRevision}</span>
+              <button
+                type="button"
+                onClick={save}
+                disabled={updateMut.isPending}
+                className="rounded-[0.45rem] bg-brand px-[1rem] py-[0.45rem] text-[0.82rem] font-semibold text-white hover:bg-brand/90 disabled:opacity-50"
+              >
+                {t('Save Scheduler Policy')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

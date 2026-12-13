@@ -1,9 +1,14 @@
 import {
   COMPUTE_CONTRIBUTION_MODES,
   COMPUTE_DIAGNOSTIC_TEMPLATES,
+  COMPUTE_DISTRIBUTION_STRATEGIES,
   COMPUTE_EXECUTION_RUNTIMES,
+  COMPUTE_NETWORK_ACCESS_MODES,
   COMPUTE_PROTECTION_MODES,
+  COMPUTE_SCHEDULING_MODES,
   COMPUTE_WINDOW_CLOSE_POLICIES,
+  COMPUTE_WORKLOAD_CAPABILITIES,
+  COMPUTE_WORKLOAD_CATEGORIES,
 } from '@servix/types';
 import { z } from 'zod';
 
@@ -107,3 +112,112 @@ export const runComputeDiagnosticSchema = z.object({
   confirmProductionExecution: z.boolean().default(false),
 });
 export type RunComputeDiagnosticInput = z.infer<typeof runComputeDiagnosticSchema>;
+
+const sha256Hex = z.string().regex(/^[a-f0-9]{64}$/).meta({ example: 'a'.repeat(64) });
+const imageDigestRegex = z.string().regex(/^sha256:[a-f0-9]{64}$/).meta({ example: 'sha256:' + 'a'.repeat(64) });
+const safeRelPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(512)
+  .refine(
+    (p) => !p.startsWith('/') && !p.includes('\\') && !p.includes('\0') && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..'),
+    { message: 'Relative path cannot be empty, absolute, or contain traversal segments' },
+  )
+  .meta({ example: 'inputs/data.json' });
+
+export const computeWorkloadInputArtifactSchema = z.object({
+  relativePath: safeRelPath,
+  sha256: sha256Hex,
+  sizeBytes: z.number().int().min(0).max(256 * 1024 * 1024).optional(),
+  dataBase64: z.string().max(32 * 1024 * 1024).optional(),
+  format: z.enum(['file', 'tar']).default('file'),
+});
+
+export const computeWorkloadOutputDeclSchema = z.object({
+  relativePath: safeRelPath,
+  required: z.boolean().default(false),
+  maxBytes: z.number().int().min(1).max(256 * 1024 * 1024).optional(),
+});
+
+export const submitComputeWorkloadSchema = z.object({
+  idempotencyKey: z.string().trim().min(6).max(128).meta({ example: 'wl-0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' }).optional(),
+  name: z.string().trim().min(1).max(160),
+  category: z.enum(COMPUTE_WORKLOAD_CATEGORIES).default('general'),
+  runtime: z.enum(COMPUTE_EXECUTION_RUNTIMES).default('docker'),
+  image: z.string().trim().min(1).max(300).refine((img) => !img.includes(':latest') && !img.includes('..'), {
+    message: 'Container image must be explicitly pinned and cannot use mutable :latest tags',
+  }),
+  imageDigest: imageDigestRegex,
+  command: z.array(z.string().max(16384)).max(128).default([]),
+  arguments: z.array(z.string().max(4096)).max(128).default([]),
+  env: z.record(z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/).meta({ example: 'BATCH_INDEX' }), z.string().max(8192)).optional(),
+  secretNames: z.array(z.string().trim().min(1).max(128)).max(16).default([]),
+  inputArtifacts: z.array(computeWorkloadInputArtifactSchema).max(64).default([]),
+  outputDeclarations: z.array(computeWorkloadOutputDeclSchema).max(64).default([]),
+  cpuMillicores: z.number().int().min(50).max(64_000).default(500),
+  memoryBytes: z.number().int().min(16 * 1024 * 1024).max(64 * 1024 ** 3).default(128 * 1024 * 1024),
+  storageBytes: z.number().int().min(1024 * 1024).max(1024 ** 3).default(16 * 1024 * 1024),
+  diskReadBps: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).nullable().optional(),
+  diskWriteBps: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).nullable().optional(),
+  pidsLimit: z.number().int().min(2).max(4096).default(32),
+  requiredArch: z.string().trim().min(1).max(32).nullable().optional(),
+  maxDurationSec: z.number().int().min(2).max(86_400).default(120),
+  priority: z.number().int().min(0).max(100).default(50),
+  capabilities: z.array(z.enum(COMPUTE_WORKLOAD_CAPABILITIES)).min(1).max(13).default(['independently_executable', 'stateless', 'restartable', 'preemptible', 'remotely_executable']),
+  distributionStrategy: z.enum(COMPUTE_DISTRIBUTION_STRATEGIES).default('offload_single'),
+  networkAccess: z.enum(COMPUTE_NETWORK_ACCESS_MODES).default('none'),
+  allowedDestinations: z.array(z.string().trim().min(1).max(128)).max(64).default([]),
+  dependencyIds: z.array(z.string().uuid()).max(32).default([]),
+  maxRetries: z.number().int().min(0).max(5).default(2),
+  targetInstallationId: z.string().trim().min(1).max(128).nullable().optional(),
+  workStealEligible: z.boolean().default(true),
+});
+export type SubmitComputeWorkloadInput = z.infer<typeof submitComputeWorkloadSchema>;
+
+export const submitComputeBatchSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  category: z.enum(COMPUTE_WORKLOAD_CATEGORIES).default('batch'),
+  preserveOrder: z.boolean().default(false),
+  tasks: z.array(submitComputeWorkloadSchema).min(1).max(500),
+});
+export type SubmitComputeBatchInput = z.infer<typeof submitComputeBatchSchema>;
+
+export const updateComputeSchedulerConfigSchema = z.object({
+  mode: z.enum(COMPUTE_SCHEDULING_MODES).optional(),
+  consumptionEnabled: z.boolean().optional(),
+  assistanceEnabled: z.boolean().optional(),
+  workStealingEnabled: z.boolean().optional(),
+  allowedProviders: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
+  cpuOverloadThresholdPct: z.number().min(10).max(99).optional(),
+  memoryOverloadThresholdMb: z.number().int().min(64).max(1_048_576).optional(),
+  cpuPsiOverloadThreshold: z.number().min(1).max(100).optional(),
+  queueBacklogThreshold: z.number().int().min(1).max(1000).optional(),
+  queueWaitThresholdSec: z.number().int().min(1).max(3600).optional(),
+  sustainedSampleCount: z.number().int().min(1).max(20).optional(),
+  cooldownSec: z.number().int().min(5).max(3600).optional(),
+  recoveryHysteresisSec: z.number().int().min(5).max(3600).optional(),
+  maxInboundPerPeer: z.number().int().min(1).max(64).optional(),
+  minEstimatedBenefitMs: z.number().int().min(0).max(600_000).optional(),
+});
+export type UpdateComputeSchedulerConfigInput = z.infer<typeof updateComputeSchedulerConfigSchema>;
+
+export const peerSubmitWorkloadSchema = z.object({
+  workloadId: z.string().uuid(),
+  attemptId: z.string().uuid(),
+  attemptNumber: z.number().int().min(1).max(100),
+  reservationId: z.string().uuid(),
+  originInstallationId: z.string().trim().min(1).max(128),
+  hopCount: z.number().int().min(0).max(1).default(1),
+  spec: submitComputeWorkloadSchema,
+});
+export type PeerSubmitWorkloadInput = z.infer<typeof peerSubmitWorkloadSchema>;
+
+export const peerStealRequestSchema = z.object({
+  requestingInstallationId: z.string().trim().min(1).max(128),
+  maxTasks: z.number().int().min(1).max(10).default(1),
+  availableCpuMillicores: z.number().int().min(50).max(1_024_000),
+  availableMemoryBytes: z.number().int().min(16 * 1024 * 1024).max(16 * 1024 ** 4),
+  supportedRuntimes: z.array(z.enum(COMPUTE_EXECUTION_RUNTIMES)).min(1),
+});
+export type PeerStealRequestInput = z.infer<typeof peerStealRequestSchema>;

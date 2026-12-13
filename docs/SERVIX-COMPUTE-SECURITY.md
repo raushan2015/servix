@@ -38,3 +38,20 @@ License: Apache 2.0
 | 18 | **Unauthorized emergency stop** | Local emergency stop requires `compute:emergency:stop`; remote emergency stop requires explicit `compute:emergency:stop` peer scope + `ComputePeerGrant` + delegated RBAC. |
 | 19 | **Unsafe crash recovery** | Startup reconciliation cleans only Servix-labeled `servix-compute` scopes/containers/temp dirs; never touches unrelated production cgroups/processes; capacity remains blocked until reconciliation succeeds. |
 | 20 | **Unbounded resource consumption** | Hard runtime ceiling (`maxDurationSec`), `pids.max`, `memory.max`, `memory.swap.max=0`, `cpu.max`, `io.max`, and autonomous local protection engine. |
+
+---
+
+## 3. Phase 4 Cooperative Execution Threat Model
+
+| # | Threat Vector | Mitigation & Enforcement Point |
+|---|---|---|
+| 21 | **Cross-peer reservation hijacking** | `authorizeReservation` locks `compute_reservation` (`FOR UPDATE`) and rejects any peer whose `ctx.peer.peerInstallationId !== row.requestingInstallationId` (`403 RESERVATION_OWNERSHIP_DENIED`). |
+| 22 | **Release/reconciliation false-positive cleanup** | `terminateAllocation` & `startupReconcile` require explicit structured host-agent proof (`terminated && remainingPids === 0 && cgroupRemoved && workspaceRemoved && containerRemoved`). Unreachable host-agents keep allocations/reservations in `reconciling`. |
+| 23 | **Mutable / unpinned container supply chain** | `DockerWorkloadDriver.validate` enforces immutable `repository@sha256:<64-hex>` references, `--pull=never` after explicit verification, and blocks bare `:latest` / mutable tags. |
+| 24 | **Container privilege / Docker-socket escape** | Rejects `--privileged`, host bind mounts, `/var/run/docker.sock` mounts, `networkAccess: 'host'`, root UIDs (`--user=65534:65534`), capabilities (`--cap-drop=ALL`), and writable rootfs (`--read-only`). |
+| 25 | **Artifact path traversal & symlink escape** | `safeRelativePath` rejects `..`, control chars, absolute/Windows paths; `tarEntries` rejects non-regular/symlink entries; output collector opens with `O_RDONLY \| O_NOFOLLOW`, validates `nlink === 1` and canonical `realpath`, and enforces workspace storage budgets via kernel `tmpfs` mounts. |
+| 26 | **Unbound / arbitrary host shell execution** | Restricted host executor stays locked to enumerated `ComputeDiagnosticTemplate` values; general workloads run strictly inside isolated Docker (or future KVM/libvirt) sandboxes with bounded args. |
+| 27 | **Phase 2 `full_admin` / Phase 3 `diagnostics:run` privilege creep** | Phase 4 introduces separate workload/scheduling scopes (`compute:workloads:submit`, `compute:workloads:execute`, `compute:workloads:read`, `compute:workloads:cancel`, `compute:artifacts:transfer`, `compute:scheduler:manage`, `compute:assistance:request`, `compute:assistance:monitor`) omitted from `CONNECT_FULL_ADMIN_SCOPES` and distinct from `compute:diagnostics:run`. |
+| 28 | **Scheduling loop / workload amplification** | Incoming remote workload attempts reject forwarding (`hopCount >= 1`), per-peer concurrent quotas cap blast radius, and cooldown windows throttle re-dispatch. |
+| 29 | **Secret exfiltration in logs / DB / artifacts** | Secrets live in sealed transport payloads, never persisted plaintext in logs, redacted from `readLogs` output (`[redacted]`), and excluded from cross-tenant queries via `TENANT_DB` + `organizationId`. |
+| 30 | **Network partition split-brain & duplicate side effects** | Attempt-level fencing (`attemptNumber` + `executionAttemptId`), lease expiration enforced locally by destination `host-agent`, `outcome_unknown` state for non-idempotent timed-out workloads until reconciled. |

@@ -111,6 +111,16 @@ export interface DomainEvents {
   'compute.diagnostic_completed': Base & { runId: string; template: string; destinationInstallationId: string; status: string; cleanupStatus: string };
   'compute.emergency_stop_activated': Base & { installationId: string; reason: string; terminatedCount: number };
   'compute.emergency_stop_cleared': Base & { installationId: string };
+  /** Servix Compute Phase 4: workloads, batches, scheduler, overload & cooperative assistance. */
+  'compute.workload_submitted': Base & { workloadId: string; name: string; category: string; runtime: string };
+  'compute.workload_dispatched': Base & { workloadId: string; attemptId: string; destinationInstallationId: string; reservationId: string };
+  'compute.workload_stolen': Base & { workloadId: string; fromInstallationId: string; toInstallationId: string };
+  'compute.workload_completed': Base & { workloadId: string; attemptId?: string; status: string; executionInstallationId?: string };
+  'compute.workload_preempted': Base & { workloadId: string; attemptId: string; reason: string };
+  'compute.workload_cancelled': Base & { workloadId: string; reason: string };
+  'compute.batch_submitted': Base & { batchId: string; name: string; totalTasks: number };
+  'compute.scheduler_updated': Base & { installationId: string; mode: string; consumptionEnabled: boolean; assistanceEnabled: boolean };
+  'compute.overload_state_changed': Base & { installationId: string; previousState: string; nextState: string };
 }
 
 export type EventName = keyof DomainEvents;

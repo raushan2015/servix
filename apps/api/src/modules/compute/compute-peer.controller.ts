@@ -2,6 +2,8 @@ import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   createComputeReservationSchema,
+  peerStealRequestSchema,
+  peerSubmitWorkloadSchema,
   renewComputeReservationSchema,
 } from '@servix/validation';
 import { z } from 'zod';
@@ -14,9 +16,10 @@ import { HandlePeerComputeCapacityCommand } from './peer/commands/handle-peer-ca
 import { HandlePeerComputeReservationCommand } from './reservations/commands/handle-peer-reservation.command.js';
 import { ReleaseComputeReservationCommand } from './reservations/commands/release-reservation.command.js';
 import { RenewComputeReservationCommand } from './reservations/commands/renew-reservation.command.js';
+import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchestrator.service.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
-const sealedBodySchema = z.object({ sealed: z.string().min(16).max(65536) });
+const sealedBodySchema = z.object({ sealed: z.string().min(16).max(32 * 1024 * 1024) });
 type SealedBody = z.infer<typeof sealedBodySchema>;
 
 function unwrapFrame<T>(req: PeerRequest, body: SealedBody, schema: z.ZodType<T>): T {
@@ -35,6 +38,16 @@ function unwrapFrame<T>(req: PeerRequest, body: SealedBody, schema: z.ZodType<T>
     throw problem(400, 'VALIDATION_FAILED', 'Invalid peer compute request payload');
   }
   return parsed.data;
+}
+
+function peerCaller(ctx: NonNullable<PeerRequest['connectPeer']>) {
+  return {
+    orgId: ctx.identity.organizationId,
+    peerId: ctx.peer.id,
+    requestingInstallationId: ctx.peer.peerInstallationId,
+    inboundPermissions: ctx.peer.inboundPermissions,
+    enforcePeerGrant: true as const,
+  };
 }
 
 function wrapFrame(req: PeerRequest, payload: unknown): { sealed: string } {
@@ -57,6 +70,7 @@ export class ComputePeerController {
     private readonly handleReservationCmd: HandlePeerComputeReservationCommand,
     private readonly renewReservationCmd: RenewComputeReservationCommand,
     private readonly releaseReservationCmd: ReleaseComputeReservationCommand,
+    private readonly orchestrator: ComputeWorkloadOrchestratorService,
   ) {}
 
   @Post('capacity')
@@ -86,11 +100,11 @@ export class ComputePeerController {
     @Body(zod(sealedBodySchema)) body: SealedBody,
   ): Promise<{ sealed: string }> {
     const ctx = req.connectPeer!;
-    if (!ctx.peer.inboundPermissions.includes('compute:diagnostics:run')) {
-      throw problem(403, 'PEER_SCOPE_DENIED', 'Peer is not authorized for compute:diagnostics:run');
+    if (!ctx.peer.inboundPermissions.includes('compute:diagnostics:run') && !ctx.peer.inboundPermissions.includes('compute:workloads:execute')) {
+      throw problem(403, 'PEER_SCOPE_DENIED', 'Peer is not authorized to renew compute reservations');
     }
     const frame = unwrapFrame(req, body, renewComputeReservationSchema);
-    const result = await this.renewReservationCmd.execute(id, frame);
+    const result = await this.renewReservationCmd.execute(id, frame, peerCaller(ctx));
     return wrapFrame(req, result);
   }
 
@@ -103,11 +117,61 @@ export class ComputePeerController {
     @Body(zod(sealedBodySchema)) body: SealedBody,
   ): Promise<{ sealed: string }> {
     const ctx = req.connectPeer!;
-    if (!ctx.peer.inboundPermissions.includes('compute:diagnostics:run')) {
-      throw problem(403, 'PEER_SCOPE_DENIED', 'Peer is not authorized for compute:diagnostics:run');
+    if (!ctx.peer.inboundPermissions.includes('compute:diagnostics:run') && !ctx.peer.inboundPermissions.includes('compute:workloads:execute')) {
+      throw problem(403, 'PEER_SCOPE_DENIED', 'Peer is not authorized to release compute reservations');
     }
     unwrapFrame(req, body, z.object({}));
-    const result = await this.releaseReservationCmd.execute(id);
+    const result = await this.releaseReservationCmd.execute(id, peerCaller(ctx));
+    return wrapFrame(req, result);
+  }
+
+  @Post('workloads')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Submit an authenticated cooperative workload attempt to run on this destination server' })
+  async submitWorkload(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
+    const frame = unwrapFrame(req, body, peerSubmitWorkloadSchema);
+    const result = await this.orchestrator.handleIncomingPeerWorkload(req.connectPeer!, frame);
+    return wrapFrame(req, result);
+  }
+
+  @Post('workloads/:id/status')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Inspect status, logs tail, and output manifest of a peer-owned remote workload' })
+  async workloadStatus(
+    @Req() req: PeerRequest,
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    unwrapFrame(req, body, z.object({}));
+    const result = await this.orchestrator.handlePeerWorkloadStatus(req.connectPeer!, id);
+    return wrapFrame(req, result);
+  }
+
+  @Post('workloads/:id/cancel')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cancel a peer-owned remote workload' })
+  async cancelWorkload(
+    @Req() req: PeerRequest,
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const ctx = req.connectPeer!;
+    if (!ctx.peer.inboundPermissions.includes('compute:workloads:cancel') && !ctx.peer.inboundPermissions.includes('compute:workloads:execute')) {
+      throw problem(403, 'PEER_SCOPE_DENIED', 'Peer is not authorized to cancel remote workloads');
+    }
+    unwrapFrame(req, body, z.object({}));
+    const result = await this.orchestrator.cancelWorkload(ctx.identity.organizationId, id, {
+      peerOriginInstallationId: ctx.peer.peerInstallationId,
+    });
+    return wrapFrame(req, result);
+  }
+
+  @Post('steal')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Atomically claim pending work-steal-eligible tasks from an overloaded peer' })
+  async stealWork(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
+    const frame = unwrapFrame(req, body, peerStealRequestSchema);
+    const result = await this.orchestrator.handlePeerStealRequest(req.connectPeer!, frame);
     return wrapFrame(req, result);
   }
 }

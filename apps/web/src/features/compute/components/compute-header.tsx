@@ -15,6 +15,9 @@ import { useEmergencyStopCompute } from '../api/actions/use-emergency-stop';
 const COMPUTE_TABS = [
   { href: '/compute', labelKey: tk('Overview') },
   { href: '/compute/nodes', labelKey: tk('Nodes') },
+  { href: '/compute/workloads', labelKey: tk('Workloads') },
+  { href: '/compute/cooperation', labelKey: tk('Cooperation') },
+  { href: '/compute/scheduler', labelKey: tk('Scheduler') },
   { href: '/compute/policies', labelKey: tk('Resource Policies') },
   { href: '/compute/protection', labelKey: tk('Protection') },
   { href: '/compute/allocations', labelKey: tk('Allocations') },

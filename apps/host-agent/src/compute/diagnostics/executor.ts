@@ -7,7 +7,9 @@ import type {
   ComputeExecutionRuntime,
 } from '@servix/types';
 import { read, readNum } from '../../fs-util.js';
-import { hostCmd } from '../../host-cmd.js';
+import { allocationKey, pathAbsent } from '../isolation/workspace.js';
+import { containerCgroup, discoverContainers, inspectContainer, removeContainer } from '../runtime/docker-inspect.js';
+import { WorkloadLaunchFence, unverified, type CleanupVerificationResult, type ManagedWorkloadExecutor, type WorkloadStopReason } from '../runtime/registry.js';
 import { detectComputeCapabilities } from '../capabilities/detect.js';
 import {
   ComputeCgroupManager,
@@ -78,52 +80,103 @@ interface ActiveExecution {
  * Restricted diagnostic workload executor.
  * Strictly executes predefined, bounded Node.js verification tasks — never arbitrary commands or scripts.
  */
-export class ComputeDiagnosticExecutor {
+export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
+  private readonly launchFence = new WorkloadLaunchFence();
+  fence(ids: string[]) { this.launchFence.add(ids); }
+  readonly runtimeKind = 'diagnostic';
+  private readonly pending = new Map<string, { run: Promise<DiagnosticRunResult>; reason?: WorkloadStopReason }>();
+  private readonly proofs = new Map<string, CleanupVerificationResult>();
   private readonly active = new Map<string, ActiveExecution>();
 
   constructor(private readonly cgroups: ComputeCgroupManager) {}
 
   activeCount(): number {
-    return this.active.size;
+    return new Set([...this.active.keys(), ...this.pending.keys()]).size;
   }
 
-  listActive(): { runId: string; allocationId: string; runtime: ComputeExecutionRuntime; cgroupPath: string | null }[] {
-    return [...this.active.values()].map((a) => ({
-      runId: a.runId,
-      allocationId: a.allocationId,
-      runtime: a.runtime,
-      cgroupPath: a.cgroupPath,
-    }));
+  listActive() {
+    return [...new Set([...this.active.keys(), ...this.pending.keys()])].map(allocationId => ({ allocationId }));
   }
 
-  /** Cancel or forcefully terminate one running diagnostic workload and verify cleanup. */
-  async terminateExecution(allocationId: string, reason: 'user' | 'emergency_stop' | 'protection'): Promise<boolean> {
-    const exec = this.active.get(allocationId);
-    if (!exec) return true;
-    exec.cancelledBy = reason;
-    if (exec.child && !exec.child.killed) {
-      exec.child.kill('SIGTERM');
+  private async cleanup(exec: ActiveExecution): Promise<CleanupVerificationResult> {
+    try {
+      if (exec.child && exec.child.exitCode === null && exec.child.signalCode === null) exec.child.kill('SIGKILL');
+      let containerRemoved = true;
+      if (exec.containerId) {
+        const info = await inspectContainer(exec.containerId, exec.allocationId);
+        if (info) exec.cgroupPath = containerCgroup(info, this.cgroups);
+        containerRemoved = await removeContainer(exec.containerId, exec.allocationId);
+      }
+      const cg = await this.cgroups.killAndRemoveAllocation(exec);
+      const cgroupRemoved = !exec.cgroupPath || await pathAbsent(exec.cgroupPath);
+      const terminated = cg.killed && (!exec.child?.pid || exec.child.exitCode !== null || exec.child.signalCode !== null);
+      const workspaceRemoved = terminated && containerRemoved && await removeIsolatedWorkspace(exec.tempDir);
+      const ok = terminated && !cg.remainingPids && cgroupRemoved && workspaceRemoved && containerRemoved;
+      return { allocationId: exec.allocationId, ok, terminated, remainingPids: cg.remainingPids,
+        cgroupRemoved, workspaceRemoved, containerRemoved, error: ok ? null : 'Diagnostic cleanup incomplete' };
+    } catch (e) { return unverified(exec.allocationId, String(e)); }
+  }
+
+  async terminateExecution(id: string, reason: WorkloadStopReason): Promise<CleanupVerificationResult> {
+    allocationKey(id);
+    this.fence([id]);
+    const pending = this.pending.get(id);
+    if (pending) pending.reason = reason;
+    const exec = this.active.get(id);
+    if (exec) {
+      exec.cancelledBy = reason;
+      exec.child?.kill('SIGKILL');
+      if (exec.systemdUnit || exec.cgroupPath) {
+        try { await this.cgroups.killAndRemoveAllocation(exec); }
+        catch (error) { return unverified(id, String(error)); }
+      }
     }
-    if (exec.containerId) {
-      await hostCmd(['docker', 'rm', '-f', exec.containerId], 5_000).catch(() => undefined);
+    if (pending) await pending.run.catch(() => undefined);
+    const residual = this.active.get(id);
+    if (residual) {
+      const proof = await this.cleanup(residual);
+      this.proofs.set(id, proof);
+      if (proof.ok) this.active.delete(id);
+      return proof;
     }
-    await this.cgroups.killAndRemoveAllocation({
-      cgroupPath: exec.cgroupPath,
-      systemdUnit: exec.systemdUnit,
-    });
-    return true;
+    return this.proofs.get(id) ?? unverified(id, 'No diagnostic cleanup evidence; reconcile host inventory');
   }
 
-  /** Terminate all active diagnostic workloads immediately (used by Emergency Stop & Protection Critical). */
-  async terminateAll(reason: 'emergency_stop' | 'protection'): Promise<number> {
-    const ids = [...this.active.keys()];
-    for (const id of ids) {
-      await this.terminateExecution(id, reason);
-    }
-    return ids.length;
+  async terminateAll(reason: WorkloadStopReason): Promise<number> {
+    const results = await Promise.all(this.listActive().map(item => this.terminateExecution(item.allocationId, reason)));
+    return results.filter(result => result.ok).length;
   }
 
-  async runDiagnostic(req: DiagnosticRunRequest): Promise<DiagnosticRunResult> {
+  async reconcile(roots: string[]) {
+    const results: CleanupVerificationResult[] = [];
+    for (const { id, info } of await discoverContainers('servix-compute-diag-', this.cgroups)) {
+      if (this.pending.has(id) || this.active.has(id)) continue;
+      const dir = info.Mounts.find(m => m.Destination === '/workspace' && m.Type === 'bind')?.Source;
+      if (!dir || !roots.some(root => join(root, 'workspaces', 'alloc-' + id) === dir)) {
+        results.push(unverified(id, 'Diagnostic workspace is outside known approved roots'));
+        continue;
+      }
+      const exec: ActiveExecution = { allocationId: id, runId: id, runtime: 'docker', containerId: info.Id,
+        cgroupPath: containerCgroup(info, this.cgroups), tempDir: dir, systemdUnit: null, child: null, cancelledBy: 'protection' };
+      this.active.set(id, exec);
+      results.push(await this.terminateExecution(id, 'protection'));
+    }
+    return results;
+  }
+
+  runDiagnostic(req: DiagnosticRunRequest): Promise<DiagnosticRunResult> {
+    const id = allocationKey(req.allocationId);
+    if (this.launchFence.has(id) || this.active.has(id) || this.pending.has(id) || this.proofs.has(id)) throw new Error('Allocation already used');
+    const run = this.execute(req).finally(() => this.pending.delete(id));
+    this.pending.set(id, { run });
+    return run;
+  }
+
+  private assertRunning(id: string) {
+    if (this.pending.get(id)?.reason) throw new Error('Diagnostic terminated before launch');
+  }
+
+  private async execute(req: DiagnosticRunRequest): Promise<DiagnosticRunResult> {
     if (req.template === 'reservation_contention_verify') {
       throw new Error('reservation_contention_verify is orchestrated at the API reservation layer');
     }
@@ -159,6 +212,8 @@ export class ComputeDiagnosticExecutor {
       const removed = await removeIsolatedWorkspace(tempDir);
       const liveManaged = await this.cgroups.listManagedAllocations();
       const passed = removed && !liveManaged.some((m) => m.allocationId === req.allocationId);
+      this.proofs.set(req.allocationId, { ok: passed, allocationId: req.allocationId, terminated: true, remainingPids: 0,
+        cgroupRemoved: passed, workspaceRemoved: removed, containerRemoved: true });
       logs.push(`Verified workspace removal=${removed}, active managed cgroups=${liveManaged.length}`);
       return {
         allocationId: req.allocationId,
@@ -225,6 +280,7 @@ export class ComputeDiagnosticExecutor {
     let runError: string | null = null;
     let finalCleanupStatus: ComputeCleanupStatus = 'pending';
     try {
+      this.assertRunning(req.allocationId);
       const workerCode = buildPredefinedWorkerCode(req.template, {
         durationSec,
         memoryBytes: memMax,
@@ -234,12 +290,11 @@ export class ComputeDiagnosticExecutor {
       });
 
       if (req.runtime === 'docker') {
-        const cname = `servix-compute-diag-${req.allocationId.slice(0, 12)}`;
+        const cname = `servix-compute-diag-${req.allocationId}`;
         containerId = cname;
         execRecord.containerId = cname;
         const dockerArgs = [
           'run',
-          '--rm',
           '--name',
           cname,
           '--label',
@@ -268,6 +323,7 @@ export class ComputeDiagnosticExecutor {
           workerCode,
         ];
         logs.push(`Starting hardened Docker diagnostic container ${cname}`);
+        this.assertRunning(req.allocationId);
         child = spawn('docker', dockerArgs, {
           stdio: ['ignore', 'pipe', 'pipe'],
           env: { PATH: process.env.PATH ?? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' },
@@ -282,7 +338,7 @@ export class ComputeDiagnosticExecutor {
           diskWriteBps: req.diskWriteBps,
         };
       } else if (caps.cgroupHierarchy === 'systemd_slice') {
-        systemdUnit = `servix-compute-${req.allocationId.slice(0, 16)}.scope`;
+        systemdUnit = `servix-compute-${req.allocationId}.scope`;
         cgroupPath = `/sys/fs/cgroup/servix.slice/${this.cgroups.systemdSliceName}/${systemdUnit}`;
         execRecord.systemdUnit = systemdUnit;
         execRecord.cgroupPath = cgroupPath;
@@ -320,6 +376,7 @@ export class ComputeDiagnosticExecutor {
         await writeFile(scriptFile, workerCode, { mode: 0o644 });
 
         logs.push(`Starting systemd transient scope ${systemdUnit} under ${this.cgroups.systemdSliceName}`);
+        this.assertRunning(req.allocationId);
         child = spawn(
           'systemd-run',
           [...sdProps, '--', process.execPath, scriptFile],
@@ -360,6 +417,7 @@ export class ComputeDiagnosticExecutor {
         await writeFile(scriptFile, workerCode, { mode: 0o644 });
 
         logs.push(`Starting cgroupfs v2 isolated process in ${cgroupPath}`);
+        this.assertRunning(req.allocationId);
         child = spawn(process.execPath, [scriptFile], {
           cwd: tempDir,
           uid: isRoot ? 65534 : undefined,
@@ -367,8 +425,10 @@ export class ComputeDiagnosticExecutor {
           stdio: ['pipe', 'pipe', 'pipe'],
           env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: tempDir, SERVIX_WAIT_GO: '1' },
         });
+        execRecord.child = child;
         if (child.pid) {
           await writeFile(`${cgroupPath}/cgroup.procs`, `${child.pid}\n`);
+          this.assertRunning(req.allocationId);
           child.stdin?.write('GO\n');
           child.stdin?.end();
         }
@@ -453,15 +513,12 @@ export class ComputeDiagnosticExecutor {
     } catch (err) {
       runError = err instanceof Error ? err.message : String(err);
     } finally {
-      if (containerId) {
-        await hostCmd(['docker', 'rm', '-f', containerId], 5_000).catch(() => undefined);
-      }
-      const cgCleanup = await this.cgroups.killAndRemoveAllocation({ cgroupPath, systemdUnit });
-      const dirRemoved = await removeIsolatedWorkspace(tempDir);
-      this.active.delete(req.allocationId);
-      logs.push(`Cleanup: cgroupRemoved=${cgCleanup.killed}, remainingPids=${cgCleanup.remainingPids}, workspaceRemoved=${dirRemoved}`);
-
-      finalCleanupStatus = cgCleanup.killed && dirRemoved ? 'verified' : 'partial';
+      const proof = await this.cleanup(execRecord);
+      this.proofs.set(req.allocationId, proof);
+      if (this.proofs.size > 4096) this.proofs.delete(this.proofs.keys().next().value!);
+      if (proof.ok) this.active.delete(req.allocationId);
+      logs.push(`Cleanup: cgroupRemoved=${proof.cgroupRemoved}, remainingPids=${proof.remainingPids}, workspaceRemoved=${proof.workspaceRemoved}`);
+      finalCleanupStatus = proof.ok ? 'verified' : 'partial';
     }
 
     const wallMs = Math.max(1, Date.now() - startedMs);
@@ -655,7 +712,7 @@ async function waitGo() {
       buf += d;
       if (buf.includes('GO')) resolve();
     });
-    setTimeout(resolve, 2000);
+    process.stdin.on('end', () => { if (!buf.includes('GO')) process.exit(1); });
   });
 }
 

@@ -30,12 +30,12 @@ export const createConnectionRequestSchema = z.object({
   password: z.string().min(1).max(200).optional(),
   twoFactorCode: z.string().trim().min(4).max(32).optional(),
   pairingCode: z.string().trim().min(6).max(64).optional(),
-  requestedScopes: z.array(connectScopeSchema).min(1).max(40).default([...DEFAULT_READ_SCOPES]),
+  requestedScopes: z.array(connectScopeSchema).min(1).max(100).default([...DEFAULT_READ_SCOPES]),
 });
 export type CreateConnectionRequestInput = z.infer<typeof createConnectionRequestSchema>;
 
 export const acceptConnectionRequestSchema = z.object({
-  grantedScopes: z.array(connectScopeSchema).min(1).max(40).default([...DEFAULT_READ_SCOPES]),
+  grantedScopes: z.array(connectScopeSchema).min(1).max(100).default([...DEFAULT_READ_SCOPES]),
   delegatedUserId: z.string().uuid().optional(),
 });
 export type AcceptConnectionRequestInput = z.infer<typeof acceptConnectionRequestSchema>;
@@ -44,7 +44,7 @@ export const updateConnectPeerSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
   roleLabel: roleLabelSchema.nullable().optional(),
   customRoleLabel: z.string().trim().max(40).nullable().optional(),
-  inboundPermissions: z.array(connectScopeSchema).max(40).optional(),
+  inboundPermissions: z.array(connectScopeSchema).max(100).optional(),
   delegatedUserId: z.string().uuid().nullable().optional(),
   allowedUserIds: z.array(z.string().uuid()).max(200).optional(),
 });
@@ -52,14 +52,14 @@ export type UpdateConnectPeerInput = z.infer<typeof updateConnectPeerSchema>;
 
 export const createPermissionRequestSchema = z.object({
   accessLevel: accessLevelSchema,
-  requestedScopes: z.array(connectScopeSchema).min(1).max(40),
+  requestedScopes: z.array(connectScopeSchema).min(1).max(100),
   reason: z.string().trim().max(500).optional(),
 });
 export type CreatePermissionRequestInput = z.infer<typeof createPermissionRequestSchema>;
 
 export const decidePermissionRequestSchema = z.object({
   decision: z.enum(['approve', 'partial', 'reject']),
-  grantedScopes: z.array(connectScopeSchema).max(40).optional(),
+  grantedScopes: z.array(connectScopeSchema).max(100).optional(),
   delegatedUserId: z.string().uuid().optional(),
   note: z.string().trim().max(500).optional(),
 });
@@ -129,7 +129,7 @@ export type PeerCancelRequestInput = z.infer<typeof peerCancelRequestSchema>;
 export const peerPermissionRequestFrameSchema = z.object({
   remoteRequestId: z.string().uuid(),
   requestedAccessLevel: accessLevelSchema,
-  requestedScopes: z.array(connectScopeSchema).min(1).max(40),
+  requestedScopes: z.array(connectScopeSchema).min(1).max(100),
   reason: z.string().max(500).nullable().optional(),
   originUserId: z.string().uuid().optional(),
   originUserEmail: z.string().max(320).optional(),
@@ -142,7 +142,7 @@ export const peerPermissionDecisionFrameSchema = z.object({
   remoteRequestId: z.string().uuid(),
   status: z.enum(['approved', 'partially_approved', 'rejected']),
   approvedAccessLevel: accessLevelSchema.nullable().optional(),
-  grantedScopes: z.array(connectScopeSchema).max(40),
+  grantedScopes: z.array(connectScopeSchema).max(100),
   decisionNote: z.string().max(500).nullable().optional(),
   decidedAt: z.string().min(10).max(64),
 });
@@ -159,7 +159,7 @@ export const peerPermissionPollFrameSchema = z.object({
 export type PeerPermissionPollFrameInput = z.infer<typeof peerPermissionPollFrameSchema>;
 
 export const peerPermissionsSyncFrameSchema = z.object({
-  grantedScopes: z.array(connectScopeSchema).max(40),
+  grantedScopes: z.array(connectScopeSchema).max(100),
   accessLevel: accessLevelSchema.optional(),
 });
 export type PeerPermissionsSyncFrameInput = z.infer<typeof peerPermissionsSyncFrameSchema>;

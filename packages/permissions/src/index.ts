@@ -43,6 +43,17 @@ export const PERMISSIONS = [
   'compute:protection:read',
   'compute:protection:manage',
   'compute:emergency:stop',
+  /**
+   * Servix Compute Phase 4: general-purpose cooperative workloads, artifacts, scheduler & assistance.
+   */
+  'compute:workloads:submit',
+  'compute:workloads:execute',
+  'compute:workloads:read',
+  'compute:workloads:cancel',
+  'compute:artifacts:transfer',
+  'compute:scheduler:manage',
+  'compute:assistance:request',
+  'compute:assistance:monitor',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -66,6 +77,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'compute:capacity:read',
     'compute:reservations:read',
     'compute:protection:read',
+    'compute:workloads:read',
+    'compute:assistance:monitor',
   ],
   viewer: [
     'systems:read',
@@ -74,6 +87,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'compute:inventory:read',
     'compute:capacity:read',
     'compute:protection:read',
+    'compute:workloads:read',
+    'compute:assistance:monitor',
   ],
 };
 

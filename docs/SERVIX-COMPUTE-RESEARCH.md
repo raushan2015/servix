@@ -171,3 +171,51 @@ Before implementing Servix Compute Phase 3, eight reference open-source systems 
 | **libvirt** | LGPL-2.1+ | Capability detection & future VM isolation blueprint (`cputune`, `memtune`) | Auto-creating VMs during Phase 3 |
 | **Ray** | Apache 2.0 | Normalized logical resource accounting | Logical-only enforcement without OS cgroups |
 | **Incus** | Apache 2.0 | Optional future runtime capability detection | Installing/requiring `incusd` daemon |
+
+---
+
+## 4. Phase 4 Cooperative Execution & Scheduling Research Addendum
+
+Before building **Servix Compute Phase 4** (General-Purpose Cooperative Distributed Execution & Automatic Scheduling), we performed deeper source-level analysis across six distributed execution and live-migration ecosystems:
+
+### 4.1 HTCondor (`htcondor/htcondor`, Apache 2.0) — Matchmaking, Leases, Eviction & Shadows
+- **Source & Docs Inspected:** `src/condor_schedd.V6/`, `src/condor_starter.V6.1/`, `src/condor_shadow.V6.1/`, `src/condor_startd.V6/`.
+- **Core Mechanisms:**
+  - `condor_schedd` queues submitted jobs locally (`Idle`), while execution endpoints (`condor_startd`) retain final authority to accept or reject claims regardless of stale advertisements.
+  - **Claim Lease Heartbeats (`JobLeaseDuration`):** Submitters periodically renew claims. If connectivity drops past `JobLeaseDuration`, `condor_startd` evicts the starter independently, guaranteeing resources do not leak under partitions.
+  - **Shadow/Starter Split & Outcome Uncertainty:** If the network fails while a remote job finishes or runs, outcomes are reconciled before re-submitting non-idempotent side-effecting jobs.
+- **Servix Design Adopted:**
+  - Destination-owned `ComputeReservation` leases with PostgreSQL `FOR UPDATE` locking + transactional ownership verification (`authorizeReservation`), plus local `maxDurationSec` timers in `host-agent` independent of API connectivity.
+  - Explicit `outcome_unknown` / `reconciling` states so timed-out network RPCs never assume zero remote side effects.
+
+### 4.2 Dask Distributed (`dask/distributed`, BSD-3-Clause) — Work Stealing, Occupancy & Transfer Cost
+- **Source & Docs Inspected:** `distributed/stealing.py` (`WorkStealing`), `distributed/scheduler.py` (`TaskState`), `distributed/worker_state_machine.py`.
+- **Core Mechanisms:**
+  - **Worker Occupancy (`combined_occupancy`):** Estimates backlog duration divided by worker concurrency, distinguishing saturated nodes (`occupancy > threshold` with queued tasks) from idle nodes.
+  - **Transactional Work Stealing Handshake:** Before stealing, the scheduler sends a steal probe to the overloaded owner. If the task is still **pending/queued** (not yet `executing`), ownership atomically transitions to the thief worker. If execution has already begun, the steal request is **refused** to avoid duplicate side effects.
+  - **Profitability / Cost Multipliers:** Exponential cost multipliers prevent moving fast/tiny tasks whose network input-transfer cost exceeds local queue wait + execution time, relaxing multipliers only as backlog urgency grows.
+- **Servix Design Adopted:**
+  - Safe pending-task work stealing (`work_steal_eligible`) strictly restricted to unstarted `queued` / `scheduled` tasks claimed inside a PostgreSQL transaction (`UPDATE ... WHERE state IN ('queued','scheduling')` / `FOR UPDATE SKIP LOCKED`), forbidding preemption/steal races against already-started runs.
+  - Transfer-vs-compute benefit estimator in the Cooperative Scheduler (`estimatedTransferMs` + `estimatedQueueWaitMs` vs `estimatedRemoteBenefitMs`).
+
+### 4.3 Ray (`ray-project/ray`, Apache 2.0) — Task Dependencies, Lineage & Object Recovery
+- **Source & Docs Inspected:** `src/ray/core_worker/task_manager.cc`, `src/ray/raylet/`, `src/ray/core_worker/object_recovery_manager.cc`.
+- **Core Mechanisms:**
+  - `TaskManager` tracks explicit input object dependencies (`ObjectRef`), retries, and deterministic lineage; `Raylet` requires input dependencies to be fetched locally into the object store before scheduling onto worker slots.
+- **Servix Design Adopted & Boundaries:**
+  - DAG acyclic dependency edges (`ComputeWorkloadDependency`) validated via topological DFS before queueing (rejecting cycles cleanly).
+  - Input/output artifacts addressed by SHA-256 content hash (`<approvedRoot>/cache/sha256/<digest>`) staged read-only prior to container start.
+  - **Rejected for non-pure workloads:** Automatic silent lineage re-execution across arbitrary external side effects; Servix requires `idempotent` / `restartable` / `stateless` capabilities before retrying automatically and quarantines `outcome_unknown` workloads with side effects unless reconciled.
+
+### 4.4 HashiCorp Nomad (`hashicorp/nomad`, BSL 1.1) — Conceptual Reference Only
+- **Source & Docs Inspected:** `command/agent/allocator/`, `client/allocrunner/`, task driver interfaces (`plugins/drivers`).
+- **Conceptual Adoption (zero code copied due to BSL 1.1):** Modular `ComputeRuntimeDriver` lifecycle (`validate -> prepare -> start -> getStatus -> readLogs -> cancel -> terminate -> collectResults -> inspectResources -> cleanup -> reconcile`) paired with strict OS readback verification before declaring a workload running or resources released.
+
+### 4.5 Docker/Moby & libvirt (`moby/moby`, `libvirt/libvirt`)
+- Reused `host-agent` Docker socket & cgroup v2 integration (`DockerWorkloadDriver`) with pinned `@sha256:<digest>` images, `65534:65534` user namespace UID, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--read-only` rootfs, read-only input mounts, bounded `tmpfs` `/workspace/outputs` + `/workspace/tmp` quotas, and kernel cgroup readback (`cpu.max`, `memory.max`, `memory.swap.max`, `pids.max`).
+- Kept KVM/libvirt modular driver slot ready (`kvm_libvirt` capability detection) while deferring automated untrusted VM guest image orchestration unless explicitly enabled with approved disk images.
+
+### 4.6 Future Migration References: CRIU, Incus & Popcorn Linux
+- **CRIU (`checkpoint-restore/criu`, GPL-2.0):** Enables process/container freeze-and-restore on **homogeneous kernels, ABIs, and ISAs**, but cannot checkpoint arbitrary `io_uring`, live hardware bindings, or differing kernel/CPU architectures cleanly.
+- **Incus (`lxc/incus`, Apache 2.0):** Candidate optional system-container / VM runtime backend beyond Phase 4 without forcing an extra host daemon today.
+- **Popcorn Linux (`popcornlinux.org` + H-Container / `CRIU-RTX`):** Compiler-assisted heterogeneous-ISA state transformation (`x86_64 <-> ARM64`) requiring custom toolchains and kernels—explicitly **out of scope** for Phase 4; Servix instead requires explicit `arch` matching (`node.arch === workload.requiredArch`) and architectural compatibility checks during candidate selection.

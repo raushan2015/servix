@@ -52,42 +52,85 @@ export class ActivateComputeEmergencyStopCommand {
       },
     });
 
-    // 3. Instruct host-agent to terminate all active diagnostic workloads & zero cgroup limits
+    // 3. Instruct host-agent to terminate all active workloads & zero cgroup limits
     let terminatedCount = 0;
+    let hostConfirmed = false;
     try {
-      const res = await this.hostAgent.post<{ terminatedCount?: number }>('/v1/compute/emergency-stop', {
+      const res = await this.hostAgent.post<{ terminatedCount?: number; snapshot?: { activeWorkloadCount?: number } }>('/v1/compute/emergency-stop', {
         reason: input.reason,
       });
       terminatedCount = res.terminatedCount ?? 0;
+      hostConfirmed = (res.snapshot?.activeWorkloadCount ?? 0) === 0;
     } catch {
-      // Host-agent unreachable; DB policy still enforces immediate rejection
+      hostConfirmed = false;
     }
 
-    // 4. Reconcile allocations and release verified reservations
-    await this.prisma.computeAllocation.updateMany({
+    // 4. Reconcile allocations only if host-agent confirmed zero surviving active workloads
+    if (hostConfirmed) {
+      await this.prisma.computeAllocation.updateMany({
+        where: {
+          organizationId: orgId,
+          installationId: policy.installationId,
+          state: { in: ['preparing', 'running', 'stopping', 'reconciling'] },
+        },
+        data: {
+          state: 'terminated',
+          cleanupStatus: 'verified',
+          cleanupDetail: `Emergency stop: ${input.reason}`,
+          endedAt: now,
+          cleanedUpAt: now,
+        },
+      });
+
+      await this.prisma.computeReservation.updateMany({
+        where: {
+          organizationId: orgId,
+          destinationInstallationId: policy.installationId,
+          state: 'reconciling',
+        },
+        data: {
+          state: 'revoked',
+          releasedAt: now,
+        },
+      });
+    } else {
+      await this.prisma.computeAllocation.updateMany({
+        where: {
+          organizationId: orgId,
+          installationId: policy.installationId,
+          state: { in: ['preparing', 'running', 'stopping'] },
+        },
+        data: {
+          state: 'reconciling',
+          cleanupStatus: 'failed',
+          cleanupDetail: `Emergency stop initiated but host confirmation pending: ${input.reason}`,
+        },
+      });
+    }
+
+    // 5. Mark active workloads/attempts on this host as preempted so origin peers may retry eligible work
+    await this.prisma.computeExecutionAttempt.updateMany({
       where: {
         organizationId: orgId,
-        installationId: policy.installationId,
-        state: { in: ['preparing', 'running', 'stopping', 'reconciling'] },
+        executionInstallationId: policy.installationId,
+        state: { in: ['preparing', 'running', 'collecting_results'] },
       },
       data: {
-        state: 'terminated',
-        cleanupStatus: 'verified',
-        cleanupDetail: `Emergency stop: ${input.reason}`,
+        state: 'preempted',
+        failureReason: `Emergency stop: ${input.reason}`,
         endedAt: now,
-        cleanedUpAt: now,
       },
     });
-
-    await this.prisma.computeReservation.updateMany({
+    await this.prisma.computeWorkload.updateMany({
       where: {
         organizationId: orgId,
-        destinationInstallationId: policy.installationId,
-        state: 'reconciling',
+        executionInstallationId: policy.installationId,
+        state: { in: ['preparing', 'running', 'collecting_results'] },
       },
       data: {
-        state: 'revoked',
-        releasedAt: now,
+        state: 'preempted',
+        failureReason: `Emergency stop: ${input.reason}`,
+        completedAt: now,
       },
     });
 

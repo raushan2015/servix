@@ -36,6 +36,15 @@ const TENANT_MODELS = new Set<string>([
   'ComputeAllocation',
   'ComputeProtectionEvent',
   'ComputeDiagnosticRun',
+  'ComputeSchedulerConfig',
+  'ComputeWorkloadBatch',
+  'ComputeWorkload',
+  'ComputeWorkloadDependency',
+  'ComputeExecutionAttempt',
+  'ComputeArtifact',
+  'ComputeWorkloadEvent',
+  'ComputeSchedulingDecision',
+  'ComputeAssistanceSession',
 ] satisfies Prisma.ModelName[]);
 
 type AnyArgs = Record<string, unknown>;
