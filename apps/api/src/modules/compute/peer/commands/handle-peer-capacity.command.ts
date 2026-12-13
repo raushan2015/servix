@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ComputeCapacityAdvertisement } from '@servix/types';
+import type { ComputeCapacityAdvertisement, ComputeOverloadDimension } from '@servix/types';
 import { PrismaService } from '../../../../core/database/prisma.service.js';
 import { problem } from '../../../../core/errors/problem.js';
 import type { AuthenticatedPeerContext } from '../../../connect/shared/peer-auth.guard.js';
@@ -22,6 +22,44 @@ export class HandlePeerComputeCapacityCommand {
     const adv = await this.policyService.refreshLocalSnapshot(ctx.identity.organizationId);
     const grant = await this.prisma.computePeerGrant.findUnique({ where: { peerId: ctx.peer.id } });
 
+    let cooperationStatus: ComputeCapacityAdvertisement['cooperationStatus'];
+    const canSeeQueue =
+      ctx.peer.inboundPermissions.includes('compute:assistance:request') ||
+      ctx.peer.inboundPermissions.includes('compute:assistance:monitor');
+    if (canSeeQueue) {
+      const [schedCfg, stealableQueued] = await Promise.all([
+        this.prisma.computeSchedulerConfig.findUnique({ where: { organizationId: ctx.identity.organizationId } }),
+        this.prisma.computeWorkload.findMany({
+          where: {
+            organizationId: ctx.identity.organizationId,
+            originInstallationId: ctx.identity.installationId,
+            hopCount: 0,
+            workStealEligible: true,
+            state: 'queued',
+            distributionStrategy: { not: 'local_only' },
+            dataLocality: { not: 'strict_local' },
+          },
+          select: { createdAt: true },
+          orderBy: { createdAt: 'asc' },
+          take: 256,
+        }),
+      ]);
+      const oldestWait = stealableQueued[0]
+        ? Math.max(0, Math.round((Date.now() - stealableQueued[0].createdAt.getTime()) / 1000))
+        : 0;
+      cooperationStatus = {
+        overloaded:
+          schedCfg?.currentOverloadState === 'overloaded' ||
+          schedCfg?.currentOverloadState === 'requesting_assistance',
+        overloadDimensions: [] as ComputeOverloadDimension[],
+        stealableQueuedCount:
+          schedCfg && schedCfg.workStealingEnabled && schedCfg.consumptionEnabled && schedCfg.mode !== 'disabled'
+            ? stealableQueued.length
+            : 0,
+        oldestQueueWaitSec: oldestWait,
+      };
+    }
+
     if (!grant || !grant.enabled) {
       const reasonCodes = [...new Set([...adv.reasonCodes, 'PEER_NOT_AUTHORIZED' as const])];
       return {
@@ -37,6 +75,7 @@ export class HandlePeerComputeCapacityCommand {
           reasonCodes,
         },
         reasonCodes,
+        ...(cooperationStatus ? { cooperationStatus } : {}),
       };
     }
 
@@ -65,6 +104,7 @@ export class HandlePeerComputeCapacityCommand {
         eligibleStorageBytes: eligibleStorage,
         eligible: adv.capacity.eligible && eligibleCpu > 0 && eligibleMem > 0,
       },
+      ...(cooperationStatus ? { cooperationStatus } : {}),
     };
   }
 }

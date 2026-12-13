@@ -120,6 +120,7 @@ export interface DomainEvents {
   'compute.workload_cancelled': Base & { workloadId: string; reason: string };
   'compute.batch_submitted': Base & { batchId: string; name: string; totalTasks: number };
   'compute.scheduler_updated': Base & { installationId: string; mode: string; consumptionEnabled: boolean; assistanceEnabled: boolean };
+  'compute.sharing_toggled': Base & { installationId: string; enabled: boolean; drainAction: 'drain' | 'reclaim' };
   'compute.overload_state_changed': Base & { installationId: string; previousState: string; nextState: string };
 }
 

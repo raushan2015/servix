@@ -794,6 +794,13 @@ model ComputeContributionPolicy {
   ioPressureThresholdPct     Float        @default(30)
   recoveryStabilizationSec   Int          @default(30)
   criticalServices           String[]     @default(["servix-api", "servix-host-agent"])
+  allowImagePull             Boolean      @default(false)
+  approvedRegistries         String[]     @default([])
+  approvedImagePatterns      String[]     @default([])
+  maxImageCacheBytes         BigInt       @default(4294967296)
+  maxConcurrentImagePulls    Int          @default(1)
+  maxArtifactCacheBytes      BigInt       @default(2147483648)
+  maxPeerTransferBps         BigInt?
   emergencyStopActive        Boolean      @default(false)
   emergencyStopReason        String?
   emergencyStopAt            DateTime?
@@ -1010,6 +1017,7 @@ model ComputeSchedulerConfig {
   id                        String       @id @default(uuid(7))
   organizationId            String       @unique
   installationId            String       @unique
+  resourceSharingEnabled    Boolean      @default(false)
   /// disabled | manual | automatic_assistance | balanced_execution | local_preferred
   mode                      String       @default("disabled")
   consumptionEnabled        Boolean      @default(false)
@@ -1019,6 +1027,11 @@ model ComputeSchedulerConfig {
   cpuOverloadThresholdPct   Float        @default(80)
   memoryOverloadThresholdMb Int          @default(1024)
   cpuPsiOverloadThreshold   Float        @default(25)
+  memoryPsiOverloadThreshold Float       @default(15)
+  ioPsiOverloadThreshold    Float        @default(25)
+  networkUtilizationThresholdPct Float   @default(85)
+  diskLatencyThresholdMs    Float        @default(50)
+  minStorageFreePct         Float        @default(10)
   queueBacklogThreshold     Int          @default(3)
   queueWaitThresholdSec     Int          @default(15)
   sustainedSampleCount      Int          @default(2)
@@ -1026,6 +1039,7 @@ model ComputeSchedulerConfig {
   recoveryHysteresisSec     Int          @default(30)
   maxInboundPerPeer         Int          @default(4)
   minEstimatedBenefitMs     Int          @default(500)
+  minEstimatedImprovementPct Float       @default(10)
   /// normal | elevated_demand | overloaded | requesting_assistance | receiving_assistance | recovering
   currentOverloadState      String       @default("normal")
   overloadSince             DateTime?
@@ -1094,17 +1108,26 @@ model ComputeWorkload {
   maxDurationSec                 Int                         @default(120)
   priority                       Int                         @default(50)
   capabilities                   String[]                    @default([])
-  distributionStrategy           String                      @default("offload_single")
+  distributionStrategy           String                      @default("local_only")
   networkAccess                  String                      @default("none")
   allowedDestinations            String[]                    @default([])
-  maxRetries                     Int                         @default(2)
+  maxRetries                     Int                         @default(0)
   retryCount                     Int                         @default(0)
   /// submitted | validating | queued | scheduling | reserving | transferring | preparing | running | collecting_results | completed | failed | cancel_requested | cancelled | preempted | retrying | reconciling | outcome_unknown
   state                          String                      @default("submitted")
   failureReason                  String?
-  workStealEligible              Boolean                     @default(true)
+  workStealEligible              Boolean                     @default(false)
   hopCount                       Int                         @default(0)
   allowForwarding                Boolean                     @default(false)
+  sideEffects                    String                      @default("unknown")
+  idempotent                     Boolean                     @default(false)
+  duplicateExecutionTolerant    Boolean                     @default(false)
+  stateOwnership                 String                      @default("external_stateful")
+  checkpointSupport              String                      @default("none")
+  preemptionBehavior             String                      @default("none")
+  dataLocality                   String                      @default("strict_local")
+  claimVersion                   Int                         @default(0)
+  activeAttemptId                String?
   remoteOriginPeerInstallationId String?
   secretNames                    String[]                    @default([])
   outputManifest                 Json                        @default("[]")
@@ -1187,9 +1210,12 @@ model ComputeArtifact {
   relativePath   String
   sha256         String
   sizeBytes      BigInt
-  format         String          @default("file")
-  storageRef     String?
-  createdAt      DateTime        @default(now())
+  format           String          @default("file")
+  storageRef       String?
+  transferMode     String          @default("inline")
+  transferStatus   String          @default("complete")
+  bytesTransferred BigInt          @default(0)
+  createdAt        DateTime        @default(now())
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   workload       ComputeWorkload @relation(fields: [workloadId], references: [id], onDelete: Cascade)
 

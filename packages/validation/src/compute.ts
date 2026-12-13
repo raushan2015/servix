@@ -1,11 +1,16 @@
 import {
+  COMPUTE_CHECKPOINT_SUPPORT,
   COMPUTE_CONTRIBUTION_MODES,
+  COMPUTE_DATA_LOCALITY_MODES,
   COMPUTE_DIAGNOSTIC_TEMPLATES,
   COMPUTE_DISTRIBUTION_STRATEGIES,
   COMPUTE_EXECUTION_RUNTIMES,
   COMPUTE_NETWORK_ACCESS_MODES,
+  COMPUTE_PREEMPTION_BEHAVIORS,
   COMPUTE_PROTECTION_MODES,
   COMPUTE_SCHEDULING_MODES,
+  COMPUTE_SIDE_EFFECT_MODES,
+  COMPUTE_STATE_OWNERSHIP,
   COMPUTE_WINDOW_CLOSE_POLICIES,
   COMPUTE_WORKLOAD_CAPABILITIES,
   COMPUTE_WORKLOAD_CATEGORIES,
@@ -61,6 +66,19 @@ export const updateComputePolicySchema = z.object({
     .array(z.string().trim().regex(/^[A-Za-z0-9_.@-]{1,128}$/).meta({ example: 'postgresql.service' }))
     .max(32)
     .optional(),
+  allowImagePull: z.boolean().optional(),
+  approvedRegistries: z
+    .array(z.string().trim().regex(/^[a-z0-9][a-z0-9.-]{0,127}(?::\d{1,5})?$/i).meta({ example: 'docker.io' }))
+    .max(32)
+    .optional(),
+  approvedImagePatterns: z
+    .array(z.string().trim().regex(/^[a-z0-9][a-z0-9._:/-]{0,199}\*?$/i).meta({ example: 'library/alpine' }))
+    .max(64)
+    .optional(),
+  maxImageCacheBytes: z.number().int().min(64 * 1024 * 1024).max(1024 * 1024 ** 3).optional(),
+  maxConcurrentImagePulls: z.number().int().min(1).max(8).optional(),
+  maxArtifactCacheBytes: z.number().int().min(64 * 1024 * 1024).max(1024 * 1024 ** 3).optional(),
+  maxPeerTransferBps: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).nullable().optional(),
 });
 export type UpdateComputePolicyInput = z.infer<typeof updateComputePolicySchema>;
 
@@ -129,15 +147,16 @@ const safeRelPath = z
 export const computeWorkloadInputArtifactSchema = z.object({
   relativePath: safeRelPath,
   sha256: sha256Hex,
-  sizeBytes: z.number().int().min(0).max(256 * 1024 * 1024).optional(),
+  sizeBytes: z.number().int().min(0).max(2 * 1024 ** 3).optional(),
   dataBase64: z.string().max(32 * 1024 * 1024).optional(),
   format: z.enum(['file', 'tar']).default('file'),
+  transferMode: z.enum(['inline', 'stream', 'cached']).default('inline'),
 });
 
 export const computeWorkloadOutputDeclSchema = z.object({
   relativePath: safeRelPath,
   required: z.boolean().default(false),
-  maxBytes: z.number().int().min(1).max(256 * 1024 * 1024).optional(),
+  maxBytes: z.number().int().min(1).max(2 * 1024 ** 3).optional(),
 });
 
 export const submitComputeWorkloadSchema = z.object({
@@ -157,21 +176,32 @@ export const submitComputeWorkloadSchema = z.object({
   outputDeclarations: z.array(computeWorkloadOutputDeclSchema).max(64).default([]),
   cpuMillicores: z.number().int().min(50).max(64_000).default(500),
   memoryBytes: z.number().int().min(16 * 1024 * 1024).max(64 * 1024 ** 3).default(128 * 1024 * 1024),
-  storageBytes: z.number().int().min(1024 * 1024).max(1024 ** 3).default(16 * 1024 * 1024),
+  storageBytes: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).default(16 * 1024 * 1024),
   diskReadBps: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).nullable().optional(),
   diskWriteBps: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).nullable().optional(),
   pidsLimit: z.number().int().min(2).max(4096).default(32),
   requiredArch: z.string().trim().min(1).max(32).nullable().optional(),
   maxDurationSec: z.number().int().min(2).max(86_400).default(120),
   priority: z.number().int().min(0).max(100).default(50),
-  capabilities: z.array(z.enum(COMPUTE_WORKLOAD_CAPABILITIES)).min(1).max(13).default(['independently_executable', 'stateless', 'restartable', 'preemptible', 'remotely_executable']),
-  distributionStrategy: z.enum(COMPUTE_DISTRIBUTION_STRATEGIES).default('offload_single'),
+  capabilities: z
+    .array(z.enum(COMPUTE_WORKLOAD_CAPABILITIES))
+    .min(1)
+    .max(13)
+    .default(['local_only', 'non_preemptible', 'stateful']),
+  distributionStrategy: z.enum(COMPUTE_DISTRIBUTION_STRATEGIES).default('local_only'),
   networkAccess: z.enum(COMPUTE_NETWORK_ACCESS_MODES).default('none'),
   allowedDestinations: z.array(z.string().trim().min(1).max(128)).max(64).default([]),
   dependencyIds: z.array(z.string().uuid()).max(32).default([]),
-  maxRetries: z.number().int().min(0).max(5).default(2),
+  maxRetries: z.number().int().min(0).max(5).default(0),
   targetInstallationId: z.string().trim().min(1).max(128).nullable().optional(),
-  workStealEligible: z.boolean().default(true),
+  workStealEligible: z.boolean().default(false),
+  sideEffects: z.enum(COMPUTE_SIDE_EFFECT_MODES).default('unknown'),
+  idempotent: z.boolean().default(false),
+  duplicateExecutionTolerant: z.boolean().default(false),
+  stateOwnership: z.enum(COMPUTE_STATE_OWNERSHIP).default('external_stateful'),
+  checkpointSupport: z.enum(COMPUTE_CHECKPOINT_SUPPORT).default('none'),
+  preemptionBehavior: z.enum(COMPUTE_PREEMPTION_BEHAVIORS).default('none'),
+  dataLocality: z.enum(COMPUTE_DATA_LOCALITY_MODES).default('strict_local'),
 });
 export type SubmitComputeWorkloadInput = z.infer<typeof submitComputeWorkloadSchema>;
 
@@ -183,7 +213,15 @@ export const submitComputeBatchSchema = z.object({
 });
 export type SubmitComputeBatchInput = z.infer<typeof submitComputeBatchSchema>;
 
+export const toggleResourceSharingSchema = z.object({
+  resourceSharingEnabled: z.boolean(),
+  drainAction: z.enum(['drain', 'reclaim']).default('drain'),
+});
+export type ToggleResourceSharingInput = z.infer<typeof toggleResourceSharingSchema>;
+
 export const updateComputeSchedulerConfigSchema = z.object({
+  resourceSharingEnabled: z.boolean().optional(),
+  drainAction: z.enum(['drain', 'reclaim']).optional(),
   mode: z.enum(COMPUTE_SCHEDULING_MODES).optional(),
   consumptionEnabled: z.boolean().optional(),
   assistanceEnabled: z.boolean().optional(),
@@ -192,6 +230,11 @@ export const updateComputeSchedulerConfigSchema = z.object({
   cpuOverloadThresholdPct: z.number().min(10).max(99).optional(),
   memoryOverloadThresholdMb: z.number().int().min(64).max(1_048_576).optional(),
   cpuPsiOverloadThreshold: z.number().min(1).max(100).optional(),
+  memoryPsiOverloadThreshold: z.number().min(1).max(100).optional(),
+  ioPsiOverloadThreshold: z.number().min(1).max(100).optional(),
+  networkUtilizationThresholdPct: z.number().min(5).max(100).optional(),
+  diskLatencyThresholdMs: z.number().min(1).max(10_000).optional(),
+  minStorageFreePct: z.number().min(1).max(80).optional(),
   queueBacklogThreshold: z.number().int().min(1).max(1000).optional(),
   queueWaitThresholdSec: z.number().int().min(1).max(3600).optional(),
   sustainedSampleCount: z.number().int().min(1).max(20).optional(),
@@ -199,6 +242,7 @@ export const updateComputeSchedulerConfigSchema = z.object({
   recoveryHysteresisSec: z.number().int().min(5).max(3600).optional(),
   maxInboundPerPeer: z.number().int().min(1).max(64).optional(),
   minEstimatedBenefitMs: z.number().int().min(0).max(600_000).optional(),
+  minEstimatedImprovementPct: z.number().min(0).max(95).optional(),
 });
 export type UpdateComputeSchedulerConfigInput = z.infer<typeof updateComputeSchedulerConfigSchema>;
 
@@ -214,10 +258,12 @@ export const peerSubmitWorkloadSchema = z.object({
 export type PeerSubmitWorkloadInput = z.infer<typeof peerSubmitWorkloadSchema>;
 
 export const peerStealRequestSchema = z.object({
-  requestingInstallationId: z.string().trim().min(1).max(128),
+  requestingInstallationId: z.string().trim().min(1).max(128).optional(),
   maxTasks: z.number().int().min(1).max(10).default(1),
   availableCpuMillicores: z.number().int().min(50).max(1_024_000),
   availableMemoryBytes: z.number().int().min(16 * 1024 * 1024).max(16 * 1024 ** 4),
+  availableStorageBytes: z.number().int().min(0).max(1024 * 1024 ** 4).optional(),
+  arch: z.string().trim().min(1).max(32).optional(),
   supportedRuntimes: z.array(z.enum(COMPUTE_EXECUTION_RUNTIMES)).min(1),
 });
 export type PeerStealRequestInput = z.infer<typeof peerStealRequestSchema>;

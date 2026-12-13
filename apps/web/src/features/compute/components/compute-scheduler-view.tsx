@@ -4,6 +4,7 @@ import type { ComputeSchedulerConfigView, ComputeSchedulingMode } from '@servix/
 import { useState } from 'react';
 import { useMe } from '@/features/profile/api/queries';
 import { t, tk } from '@/lib/i18n';
+import { useToggleResourceSharing } from '../api/actions/use-toggle-sharing';
 import { useTriggerComputeRebalance } from '../api/actions/use-trigger-rebalance';
 import { useUpdateComputeScheduler } from '../api/actions/use-update-scheduler';
 import { useComputeOverload, useComputeSchedulerConfig } from '../api/queries';
@@ -23,6 +24,7 @@ export function ComputeSchedulerView() {
   const cfgQ = useComputeSchedulerConfig();
   const overloadQ = useComputeOverload();
   const updateMut = useUpdateComputeScheduler();
+  const toggleMut = useToggleResourceSharing();
   const rebalanceMut = useTriggerComputeRebalance();
   const [draft, setDraft] = useState<Partial<ComputeSchedulerConfigView>>({});
   const [err, setErr] = useState<string | null>(null);
@@ -44,11 +46,16 @@ export function ComputeSchedulerView() {
         cpuPsiOverloadThreshold: cfg.cpuPsiOverloadThreshold,
         queueBacklogThreshold: cfg.queueBacklogThreshold,
         queueWaitThresholdSec: cfg.queueWaitThresholdSec,
+        ioPsiOverloadThreshold: cfg.ioPsiOverloadThreshold,
+        diskLatencyThresholdMs: cfg.diskLatencyThresholdMs,
+        networkUtilizationThresholdPct: cfg.networkUtilizationThresholdPct,
+        minStorageFreePct: cfg.minStorageFreePct,
         sustainedSampleCount: cfg.sustainedSampleCount,
         cooldownSec: cfg.cooldownSec,
         recoveryHysteresisSec: cfg.recoveryHysteresisSec,
         maxInboundPerPeer: cfg.maxInboundPerPeer,
         minEstimatedBenefitMs: cfg.minEstimatedBenefitMs,
+        minEstimatedImprovementPct: cfg.minEstimatedImprovementPct,
       },
       {
         onSuccess: () => setDraft({}),
@@ -64,13 +71,53 @@ export function ComputeSchedulerView() {
         subtitle={t('Configure automatic assistance modes, overload hysteresis thresholds, and safe pending-task work stealing. Consumption and contribution remain independent opt-in controls.')}
       />
 
+      {cfg && (
+        <div className="rounded-card border border-line bg-panel p-[1rem]">
+          <div className="flex flex-wrap items-center justify-between gap-[0.65rem]">
+            <div>
+              <h2 className="text-[0.95rem] font-semibold text-white">{t('Master Resource Sharing Switch')}</h2>
+              <p className="text-[0.78rem] text-ink-2">
+                {cfg.resourceSharingEnabled
+                  ? t('Resource Sharing is ON: incoming & outgoing cooperative execution follow per-peer policies and network-aware benefit gates.')
+                  : t('Resource Sharing is OFF (default): this server operates independently; remote workloads and capacity advertisements are disabled.')}
+              </p>
+            </div>
+            {canManage && (
+              <div className="flex flex-wrap gap-[0.5rem]">
+                <button
+                  type="button"
+                  disabled={toggleMut.isPending}
+                  onClick={() => toggleMut.mutate({ resourceSharingEnabled: !cfg.resourceSharingEnabled, drainAction: 'drain' })}
+                  className={`rounded-[0.4rem] px-[0.85rem] py-[0.4rem] text-[0.8rem] font-semibold text-white disabled:opacity-50 ${
+                    cfg.resourceSharingEnabled ? 'bg-amber hover:bg-amber/90' : 'bg-brand hover:bg-brand/90'
+                  }`}
+                >
+                  {cfg.resourceSharingEnabled ? t('Disable (Graceful Drain)') : t('Enable Resource Sharing')}
+                </button>
+                {cfg.resourceSharingEnabled && (
+                  <button
+                    type="button"
+                    disabled={toggleMut.isPending}
+                    onClick={() => toggleMut.mutate({ resourceSharingEnabled: false, drainAction: 'reclaim' })}
+                    className="rounded-[0.4rem] border border-red/50 bg-red/15 px-[0.85rem] py-[0.4rem] text-[0.8rem] font-semibold text-red hover:bg-red/25 disabled:opacity-50"
+                  >
+                    {t('Disable & Reclaim Now')}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {overload && (
         <div className="rounded-card border border-line bg-panel p-[1rem]">
           <div className="flex flex-wrap items-center justify-between gap-[0.5rem]">
             <div>
-              <h2 className="text-[0.95rem] font-semibold text-white">{t('Autonomous Overload Detector')}</h2>
+              <h2 className="text-[0.95rem] font-semibold text-white">{t('Autonomous Multi-Resource Overload Detector')}</h2>
               <p className="text-[0.78rem] text-ink-2">
                 {t('State')}: <strong className="uppercase text-brand-2">{overload.state}</strong> · {t('Hits')}: {overload.sustainedHits}/{overload.requiredSamples} · {t('Eligible for offload')}: {overload.eligibleForOffloadCount}
+                {overload.overloadDimensions?.length ? ` · ${t('Dimensions')}: ${overload.overloadDimensions.join(', ')}` : ''}
               </p>
             </div>
             {canManage && (
@@ -138,6 +185,22 @@ export function ComputeSchedulerView() {
             <label className="block text-[0.78rem] text-ink-2">
               {t('Min Estimated Benefit (ms)')}
               <input type="number" disabled={!canManage} min={0} max={600000} value={cfg.minEstimatedBenefitMs} onChange={(e) => setDraft({ ...draft, minEstimatedBenefitMs: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Min Expected Improvement (%)')}
+              <input type="number" disabled={!canManage} min={0} max={90} value={cfg.minEstimatedImprovementPct ?? 10} onChange={(e) => setDraft({ ...draft, minEstimatedImprovementPct: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('I/O PSI Overload (%)')}
+              <input type="number" disabled={!canManage} min={1} max={100} value={cfg.ioPsiOverloadThreshold ?? 25} onChange={(e) => setDraft({ ...draft, ioPsiOverloadThreshold: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Disk Latency Overload (ms)')}
+              <input type="number" disabled={!canManage} min={5} max={5000} value={cfg.diskLatencyThresholdMs ?? 50} onChange={(e) => setDraft({ ...draft, diskLatencyThresholdMs: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Network Saturation Cap (%)')}
+              <input type="number" disabled={!canManage} min={10} max={99} value={cfg.networkUtilizationThresholdPct ?? 85} onChange={(e) => setDraft({ ...draft, networkUtilizationThresholdPct: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
             </label>
           </div>
           {err && <p className="mt-[0.5rem] text-[0.8rem] text-red">{err}</p>}

@@ -3,15 +3,32 @@ import type { ConnectIdentity, ConnectPeer } from '@servix/database';
 import type { ComputeCapacityAdvertisement } from '@servix/types';
 import { PrismaService } from '../../../../core/database/prisma.service.js';
 import { PeerClientService } from '../../../connect/shared/peer-client.service.js';
+import { ComputeNetworkMonitorService } from '../../scheduler/network-monitor.service.js';
 
 const MAX_CLOCK_SKEW_MS = 120_000;
 
+export interface PeerCooperationQueueAdvertisement {
+  overloaded: boolean;
+  stealableQueuedCount: number;
+  oldestQueueWaitSec: number;
+  updatedAtMs: number;
+}
+
 @Injectable()
 export class SyncPeerComputeCapacityCommand {
+  private readonly peerQueues = new Map<string, PeerCooperationQueueAdvertisement>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly peerClient: PeerClientService,
+    private readonly networkMonitor: ComputeNetworkMonitorService,
   ) {}
+
+  getPeerQueueStatus(installationId: string): PeerCooperationQueueAdvertisement | null {
+    const entry = this.peerQueues.get(installationId);
+    if (!entry || Date.now() - entry.updatedAtMs > 120_000) return null;
+    return entry;
+  }
 
   async syncOne(identity: ConnectIdentity, peer: ConnectPeer): Promise<ComputeCapacityAdvertisement | null> {
     if (peer.trustStatus !== 'trusted') return null;
@@ -22,6 +39,7 @@ export class SyncPeerComputeCapacityCommand {
       return null;
     }
 
+    const started = performance.now();
     try {
       const { data } = await this.peerClient.callTrustedPeer<ComputeCapacityAdvertisement>({
         identity,
@@ -32,8 +50,23 @@ export class SyncPeerComputeCapacityCommand {
         timeoutMs: 6_000,
       });
 
+      this.networkMonitor.recordTransferMeasurement(peer, {
+        success: Boolean(data),
+        rttMs: Math.round((performance.now() - started) * 10) / 10,
+        source: 'probe',
+      });
+
       if (!data || data.installationId !== peer.peerInstallationId) {
         return null;
+      }
+
+      if (data.cooperationStatus) {
+        this.peerQueues.set(peer.peerInstallationId, {
+          overloaded: data.cooperationStatus.overloaded,
+          stealableQueuedCount: data.cooperationStatus.stealableQueuedCount,
+          oldestQueueWaitSec: data.cooperationStatus.oldestQueueWaitSec,
+          updatedAtMs: Date.now(),
+        });
       }
 
       const snapTsMs = Date.parse(data.snapshotTimestamp);
@@ -140,6 +173,7 @@ export class SyncPeerComputeCapacityCommand {
 
       return data;
     } catch {
+      this.networkMonitor.recordTransferMeasurement(peer, { success: false, source: 'probe' });
       return null;
     }
   }

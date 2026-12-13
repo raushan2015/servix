@@ -4,6 +4,8 @@ import { currentOrgId } from '../../../../core/context/request-context.js';
 import { PrismaService } from '../../../../core/database/prisma.service.js';
 import { TENANT_DB, type TenantDb } from '../../../../core/database/tenant-db.js';
 import { mapAssistanceSession, mapSchedulingDecision } from '../../shared/compute-phase4-mapper.js';
+import { ComputePolicyService } from '../../shared/compute-policy.service.js';
+import { ComputeNetworkMonitorService } from '../network-monitor.service.js';
 import { ComputeSchedulerService } from '../scheduler.service.js';
 
 @Injectable()
@@ -11,18 +13,22 @@ export class GetComputeCooperationSummaryQuery {
   constructor(
     @Inject(TENANT_DB) private readonly db: TenantDb,
     private readonly prisma: PrismaService,
+    private readonly policyService: ComputePolicyService,
+    private readonly networkMonitor: ComputeNetworkMonitorService,
     private readonly scheduler: ComputeSchedulerService,
   ) {}
 
   async run(): Promise<ComputeCooperationSummaryView> {
     const orgId = currentOrgId();
-    const [scheduler, overload, sessions, decisions, identity, peers] = await Promise.all([
+    const [policy, scheduler, overload, sessions, decisions, identity, peers, peerNetworkMetrics] = await Promise.all([
+      this.policyService.ensureLocalPolicy(orgId),
       this.scheduler.getConfig(orgId),
       this.scheduler.evaluateOverload(orgId, { recordTransition: false }),
       this.db.computeAssistanceSession.findMany({ orderBy: { updatedAt: 'desc' }, take: 50 }),
       this.db.computeSchedulingDecision.findMany({ orderBy: { createdAt: 'desc' }, take: 40 }),
       this.db.connectIdentity.findFirst({ select: { installationId: true, displayName: true } }),
       this.prisma.connectPeer.findMany({ select: { peerInstallationId: true, displayName: true } }),
+      this.networkMonitor.listMetricsForOrg(orgId),
     ]);
 
     const workloadIds = [...new Set(decisions.map((d) => d.workloadId).filter((v): v is string => Boolean(v)))];
@@ -58,18 +64,60 @@ export class GetComputeCooperationSummaryQuery {
       }
     }
 
+    const instId = scheduler.installationId;
+    const [localWorkloadsCount, remoteWorkloadsCount, incomingWorkloadsCount, eligibleDistributable, distributedEligibleCount, artifactAgg] = await Promise.all([
+      this.prisma.computeWorkload.count({ where: { organizationId: orgId, originInstallationId: instId, executionInstallationId: instId } }),
+      this.prisma.computeWorkload.count({ where: { organizationId: orgId, originInstallationId: instId, executionInstallationId: { not: instId } } }),
+      this.prisma.computeWorkload.count({ where: { organizationId: orgId, originInstallationId: { not: instId }, executionInstallationId: instId } }),
+      this.prisma.computeWorkload.count({
+        where: {
+          organizationId: orgId,
+          originInstallationId: instId,
+          hopCount: 0,
+          distributionStrategy: { not: 'local_only' },
+          dataLocality: { not: 'strict_local' },
+          capabilities: { has: 'remotely_executable' },
+        },
+      }),
+      this.prisma.computeWorkload.count({
+        where: {
+          organizationId: orgId,
+          originInstallationId: instId,
+          hopCount: 0,
+          distributionStrategy: { not: 'local_only' },
+          executionInstallationId: { not: instId },
+        },
+      }),
+      this.prisma.computeArtifact.aggregate({ where: { organizationId: orgId }, _sum: { sizeBytes: true } }),
+    ]);
+    const distributedEligiblePct = eligibleDistributable > 0
+      ? Math.round((distributedEligibleCount / eligibleDistributable) * 1000) / 10
+      : null;
+
     return {
-      installationId: scheduler.installationId,
+      installationId: instId,
+      resourceSharingEnabled: scheduler.resourceSharingEnabled,
+      contributingResourcesEnabled: policy.enabled && scheduler.resourceSharingEnabled,
+      receivingAssistanceEnabled: scheduler.consumptionEnabled && scheduler.resourceSharingEnabled,
+      autoDistributionEnabled: scheduler.assistanceEnabled && scheduler.resourceSharingEnabled,
+      workStealingEnabled: scheduler.workStealingEnabled && scheduler.resourceSharingEnabled,
       overload,
       scheduler,
       activeRequestingPeers: activeRequestingPeers.size,
       activeProvidingPeers: activeProvidingPeers.size,
+      localWorkloadsCount,
+      remoteWorkloadsCount,
+      incomingWorkloadsCount,
+      outgoingWorkloadsCount: remoteWorkloadsCount,
+      distributedEligiblePct,
+      totalDataTransferredBytes: Number(artifactAgg._sum.sizeBytes ?? 0n),
       totalTasksOffloaded,
       totalTasksExecutedForPeers,
       totalCpuContributedMillicores,
       totalMemoryContributedBytes,
       totalCpuConsumedMillicores,
       totalMemoryConsumedBytes,
+      peerNetworkMetrics,
       sessions: sessions.map((s) => mapAssistanceSession(s, names)),
       recentDecisions: decisions.map((d) => mapSchedulingDecision(d, names, workloadNames)),
     };

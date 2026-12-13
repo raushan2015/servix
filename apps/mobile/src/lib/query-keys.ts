@@ -100,6 +100,7 @@ export function qk(serverId: string) {
       batches: (limit: number) => [serverId, 'compute', 'batches', limit] as const,
       scheduler: [serverId, 'compute', 'scheduler'] as const,
       cooperation: [serverId, 'compute', 'cooperation'] as const,
+      imagePulls: [serverId, 'compute', 'image-pulls'] as const,
     },
   };
 }

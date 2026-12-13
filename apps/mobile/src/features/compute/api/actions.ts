@@ -8,6 +8,7 @@ import type {
 import type {
   RunComputeDiagnosticInput,
   SubmitComputeWorkloadInput,
+  ToggleResourceSharingInput,
   UpdateComputePolicyInput,
   UpdateComputeSchedulerConfigInput,
 } from '@servix/validation';
@@ -153,5 +154,24 @@ export function useMobileRebalanceCompute(serverId: string) {
         remoteActionLabel: 'Rebalance Compute Queue',
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileToggleResourceSharing(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (body: ToggleResourceSharingInput) =>
+      api<ComputeSchedulerConfigView>('/compute/sharing', {
+        method: 'PUT',
+        body: JSON.stringify(body),
+        remoteActionLabel: body.resourceSharingEnabled ? 'Enable Compute Resource Sharing' : 'Disable Compute Resource Sharing',
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: qk(serverId).compute.pool }),
+        qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+      ]);
+    },
   });
 }

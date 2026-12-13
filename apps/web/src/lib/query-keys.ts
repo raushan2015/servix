@@ -240,6 +240,7 @@ export const qk = {
     scheduler: ['compute', 'scheduler'] as const,
     overload: ['compute', 'overload'] as const,
     cooperation: ['compute', 'cooperation'] as const,
+    imagePulls: ['compute', 'image-pulls'] as const,
   },
   scoped: (serverId: string, baseKey: readonly unknown[]) =>
     serverId === 'local' ? baseKey : (['remote', serverId, ...baseKey] as const),

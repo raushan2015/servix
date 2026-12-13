@@ -1,14 +1,22 @@
 'use client';
 
-import type { ComputeWorkloadCategory, ComputeWorkloadView } from '@servix/types';
+import type {
+  ComputeDataLocalityMode,
+  ComputeDistributionStrategy,
+  ComputeSchedulingDryRunView,
+  ComputeSideEffectMode,
+  ComputeWorkloadCategory,
+  ComputeWorkloadView,
+} from '@servix/types';
 import { useState } from 'react';
 import { useMe } from '@/features/profile/api/queries';
 import { t, tk } from '@/lib/i18n';
 import { useCancelComputeWorkload } from '../api/actions/use-cancel-workload';
+import { useDryRunScheduler } from '../api/actions/use-dry-run-scheduler';
 import { useSubmitComputeBatch } from '../api/actions/use-submit-batch';
 import { useSubmitComputeWorkload } from '../api/actions/use-submit-workload';
 import { useTriggerComputeRebalance } from '../api/actions/use-trigger-rebalance';
-import { useComputeBatches, useComputePool, useComputeWorkload, useComputeWorkloads } from '../api/queries';
+import { useComputeBatches, useComputeImagePulls, useComputePool, useComputeWorkload, useComputeWorkloads } from '../api/queries';
 import { formatBytes, formatMillicores } from '../compute-format';
 import { ComputeHeader } from './compute-header';
 
@@ -32,9 +40,11 @@ export function ComputeWorkloadsView() {
   const canCancel = me?.permissions.includes('compute:workloads:cancel') ?? false;
   const workloadsQ = useComputeWorkloads(100);
   const batchesQ = useComputeBatches(20);
+  const pullsQ = useComputeImagePulls();
   const poolQ = useComputePool();
   const submitMut = useSubmitComputeWorkload();
   const submitBatchMut = useSubmitComputeBatch();
+  const dryRunMut = useDryRunScheduler();
   const cancelMut = useCancelComputeWorkload();
   const rebalanceMut = useTriggerComputeRebalance();
 
@@ -52,14 +62,31 @@ export function ComputeWorkloadsView() {
   const [maxDurationSec, setMaxDurationSec] = useState(60);
   const [targetInstall, setTargetInstall] = useState('');
   const [batchCount, setBatchCount] = useState(1);
+  const [strategy, setStrategy] = useState<ComputeDistributionStrategy>('local_only');
+  const [dataLocality, setDataLocality] = useState<ComputeDataLocalityMode>('strict_local');
+  const [sideEffects, setSideEffects] = useState<ComputeSideEffectMode>('none');
+  const [idempotent, setIdempotent] = useState(false);
+  const [preemptible, setPreemptible] = useState(false);
+  const [workStealEligible, setWorkStealEligible] = useState(false);
+  const [dryRunResult, setDryRunResult] = useState<ComputeSchedulingDryRunView | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const handleSubmit = () => {
-    setErr(null);
+  const buildBaseSpec = () => {
     const trimmedDigest = imageDigest.trim();
     const trimmedImage = image.trim();
     const parts = cmdText.trim() ? ['sh', '-c', cmdText] : [];
-    const baseSpec = {
+    const caps: Array<'local_only' | 'remotely_executable' | 'independently_executable' | 'stateless' | 'stateful' | 'restartable' | 'preemptible' | 'non_preemptible'> = [
+      'independently_executable',
+      sideEffects === 'none' ? 'stateless' : 'stateful',
+      preemptible ? 'preemptible' : 'non_preemptible',
+    ];
+    if (strategy === 'local_only' || dataLocality === 'strict_local') {
+      caps.push('local_only');
+    } else {
+      caps.push('remotely_executable');
+    }
+    if (idempotent) caps.push('restartable');
+    return {
       name: name.trim() || `task-${Date.now().toString(36)}`,
       category,
       runtime: 'docker' as const,
@@ -76,15 +103,35 @@ export function ComputeWorkloadsView() {
       pidsLimit: 32,
       maxDurationSec,
       priority: 50,
-      capabilities: ['remotely_executable', 'independently_executable', 'stateless', 'restartable', 'preemptible'] as const,
-      distributionStrategy: 'offload_single' as const,
+      capabilities: caps,
+      distributionStrategy: strategy === 'local_only' || dataLocality === 'strict_local' ? ('local_only' as const) : strategy,
       networkAccess: 'none' as const,
       allowedDestinations: [],
       dependencyIds: [],
-      maxRetries: 2,
+      maxRetries: idempotent ? 2 : 0,
       targetInstallationId: targetInstall || null,
-      workStealEligible: true,
+      workStealEligible: workStealEligible && strategy !== 'local_only' && dataLocality !== 'strict_local',
+      sideEffects,
+      idempotent,
+      duplicateExecutionTolerant: idempotent && sideEffects === 'none',
+      stateOwnership: sideEffects === 'none' ? ('shared_stateless' as const) : ('external_stateful' as const),
+      checkpointSupport: 'none' as const,
+      preemptionBehavior: preemptible && idempotent ? ('terminate_and_retry' as const) : ('none' as const),
+      dataLocality,
     };
+  };
+
+  const handleDryRun = () => {
+    setErr(null);
+    dryRunMut.mutate(buildBaseSpec(), {
+      onSuccess: (r) => setDryRunResult(r),
+      onError: (e) => setErr(e instanceof Error ? e.message : t('Dry-run evaluation failed')),
+    });
+  };
+
+  const handleSubmit = () => {
+    setErr(null);
+    const baseSpec = buildBaseSpec();
 
     if (batchCount > 1) {
       const tasks = Array.from({ length: batchCount }, (_, i) => ({
@@ -188,9 +235,65 @@ export function ComputeWorkloadsView() {
               {t('Max Duration (sec)')}
               <input type="number" min={2} max={3600} value={maxDurationSec} onChange={(e) => setMaxDurationSec(Number(e.target.value))} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
             </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Distribution Strategy')}
+              <select value={strategy} onChange={(e) => setStrategy(e.target.value as ComputeDistributionStrategy)} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white">
+                <option value="local_only">{t('Local Only (Safe Default)')}</option>
+                <option value="offload_single">{t('Remote Offload')}</option>
+                <option value="parallel_batch">{t('Parallel Batch')}</option>
+                <option value="work_stealable">{t('Work-Stealable Queue')}</option>
+              </select>
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Data Locality')}
+              <select value={dataLocality} onChange={(e) => setDataLocality(e.target.value as ComputeDataLocalityMode)} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white">
+                <option value="strict_local">{t('Strict Local')}</option>
+                <option value="prefer_local">{t('Prefer Local')}</option>
+                <option value="any">{t('Any Authorized Node')}</option>
+              </select>
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Side Effects')}
+              <select value={sideEffects} onChange={(e) => setSideEffects(e.target.value as ComputeSideEffectMode)} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white">
+                <option value="none">{t('None (Pure Computation)')}</option>
+                <option value="idempotent">{t('Idempotent External')}</option>
+                <option value="unknown">{t('Unknown / Stateful')}</option>
+              </select>
+            </label>
+            <div className="flex flex-wrap items-center gap-[0.8rem] pt-[1rem] text-[0.78rem] text-ink-2 sm:col-span-2 lg:col-span-4">
+              <label className="flex items-center gap-[0.35rem]">
+                <input type="checkbox" checked={idempotent} onChange={(e) => setIdempotent(e.target.checked)} />
+                {t('Idempotent / Restartable')}
+              </label>
+              <label className="flex items-center gap-[0.35rem]">
+                <input type="checkbox" checked={preemptible} onChange={(e) => setPreemptible(e.target.checked)} />
+                {t('Preemptible')}
+              </label>
+              <label className="flex items-center gap-[0.35rem]">
+                <input type="checkbox" checked={workStealEligible} onChange={(e) => setWorkStealEligible(e.target.checked)} />
+                {t('Eligible for Autonomous Work Stealing')}
+              </label>
+            </div>
           </div>
+          {dryRunResult && (
+            <div className="mt-[0.7rem] rounded-[0.45rem] border border-line bg-[#061325] p-[0.75rem] text-[0.78rem]">
+              <div className="font-semibold text-white">
+                {t('Dry-Run Decision')}: <span className="text-brand-2 uppercase">{dryRunResult.decision}</span>
+                {dryRunResult.recommendedServerName ? ` -> ${dryRunResult.recommendedServerName}` : ''}
+              </div>
+              <p className="mt-[0.2rem] text-ink-2">{dryRunResult.reason}</p>
+            </div>
+          )}
           {err && <p className="mt-[0.5rem] text-[0.8rem] text-red">{err}</p>}
-          <div className="mt-[0.8rem] flex justify-end">
+          <div className="mt-[0.8rem] flex justify-end gap-[0.5rem]">
+            <button
+              type="button"
+              onClick={handleDryRun}
+              disabled={!image.trim() || !imageDigest.trim() || dryRunMut.isPending}
+              className="rounded-[0.45rem] border border-line-strong bg-field px-[0.85rem] py-[0.45rem] text-[0.82rem] text-ink hover:text-white disabled:opacity-50"
+            >
+              {t('Dry-Run Placement')}
+            </button>
             <button
               type="button"
               onClick={handleSubmit}
@@ -199,6 +302,23 @@ export function ComputeWorkloadsView() {
             >
               {batchCount > 1 ? t('Submit Batch') : t('Submit Workload')}
             </button>
+          </div>
+        </div>
+      )}
+
+      {pullsQ.data && pullsQ.data.pulls.length > 0 && (
+        <div className="rounded-card border border-line bg-panel p-[1rem]">
+          <h2 className="text-[0.95rem] font-semibold text-white">{t('Image Preparation & Pull Progress')}</h2>
+          <div className="mt-[0.55rem] space-y-[0.35rem] text-[0.76rem]">
+            {pullsQ.data.pulls.map((p) => (
+              <div key={`${p.digest}-${p.startedAt}`} className="flex flex-wrap items-center justify-between gap-[0.4rem] rounded border border-line bg-[#061325] px-[0.65rem] py-[0.4rem]">
+                <span className="font-mono text-white">{p.repository}@{p.digest.slice(0, 19)}…</span>
+                <span className="text-ink-2">
+                  {p.state} · {p.source}
+                  {p.sizeBytes ? ` (${formatBytes(p.bytesDownloaded)} / ${formatBytes(p.sizeBytes)})` : ''}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -278,12 +398,41 @@ export function ComputeWorkloadsView() {
               <div><span className="text-ink-3">{t('Destination')}:</span> <span className="text-white">{selected.executionServerName ?? selected.executionInstallationId ?? t('Unassigned')}</span></div>
               <div><span className="text-ink-3">{t('Digest')}:</span> <span className="font-mono text-ink-2 break-all">{selected.imageDigest}</span></div>
               <div><span className="text-ink-3">{t('Retries')}:</span> <span className="text-white">{selected.retryCount} / {selected.maxRetries}</span></div>
+              <div><span className="text-ink-3">{t('Safety / Locality')}:</span> <span className="text-white">{selected.sideEffects} · {selected.dataLocality} · {selected.preemptionBehavior}</span></div>
+              <div><span className="text-ink-3">{t('Claim Version')}:</span> <span className="text-white">v{selected.claimVersion}</span></div>
+              {selected.attempts && selected.attempts.length > 0 && (
+                <div>
+                  <div className="font-medium text-ink-2">{t('Execution Attempts & Ownership')}</div>
+                  {selected.attempts.map((a) => (
+                    <div key={a.id} className="mt-[0.15rem] text-[0.72rem] text-ink-3">
+                      #{a.attemptNumber} · {a.executionServerName ?? a.executionInstallationId} · {a.state} ({a.cleanupStatus}{a.fenced ? ' · fenced' : ''})
+                    </div>
+                  ))}
+                </div>
+              )}
+              {selected.artifacts && selected.artifacts.length > 0 && (
+                <div>
+                  <div className="font-medium text-ink-2">{t('Artifact Transfers')} ({selected.artifacts.length})</div>
+                  {selected.artifacts.map((art) => (
+                    <div key={art.id} className="mt-[0.15rem] flex items-center justify-between gap-[0.4rem] font-mono text-[0.72rem] text-ink-3">
+                      <span>{art.direction} · {art.relativePath} ({art.transferMode})</span>
+                      <span>{art.transferStatus} · {formatBytes(art.bytesTransferred)} / {formatBytes(art.sizeBytes)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {selected.failureReason && <div className="text-red">{selected.failureReason}</div>}
               <div>
                 <div className="font-medium text-ink-2">{t('Output Manifest')} ({selected.outputManifest.length})</div>
                 {selected.outputManifest.map((o) => (
-                  <div key={o.relativePath} className="mt-[0.2rem] font-mono text-[0.72rem] text-ink-3">
-                    {o.relativePath} ({formatBytes(o.sizeBytes)}) · {o.sha256.slice(0, 12)}…
+                  <div key={o.relativePath} className="mt-[0.2rem] flex items-center justify-between gap-[0.4rem] font-mono text-[0.72rem] text-ink-3">
+                    <span>{o.relativePath} ({formatBytes(o.sizeBytes)}) · {o.sha256.slice(0, 12)}…</span>
+                    <a
+                      href={`/api/v1/compute/workloads/${encodeURIComponent(selected.id)}/artifacts/${encodeURIComponent(o.sha256)}/download`}
+                      className="text-brand-2 hover:underline"
+                    >
+                      {t('Download')}
+                    </a>
                   </div>
                 ))}
               </div>

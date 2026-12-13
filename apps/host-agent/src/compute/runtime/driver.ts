@@ -3,6 +3,9 @@ import type { CleanupVerificationResult, ManagedWorkloadExecutor } from './regis
 
 export interface WorkloadSpec {
   allocationId: string;
+  reservationId?: string;
+  leaseExpiresAt?: number;
+  leaseSeq?: number;
   image: string;
   imageDigest?: string;
   command?: string[];
@@ -13,6 +16,8 @@ export interface WorkloadSpec {
   cpuMillicores: number;
   memoryBytes: number;
   maxStorageBytes: number;
+  diskReadBps?: number | null;
+  diskWriteBps?: number | null;
   pidsLimit: number;
   maxDurationSec: number;
   maxLogBytes: number;

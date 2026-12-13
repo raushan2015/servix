@@ -663,10 +663,16 @@ async function pairTwoNodes(
 }
 
 describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Security E2E', async () => {
-  const { stdout: imgStdout } = await execAsync('docker', [
+  let { stdout: imgStdout } = await execAsync('docker', [
     'image', 'ls', '--digests', '--filter', 'reference=alpine', '--format', '{{.Repository}}@{{.Digest}}',
   ], { timeout: 10_000 }).catch(() => ({ stdout: '' }));
-  const pinnedAlpine = imgStdout.trim().split('\n').find((l) => /^alpine@sha256:[a-f0-9]{64}$/.test(l)) ?? '';
+  let pinnedAlpine = imgStdout.trim().split('\n').find((l) => /^alpine@sha256:[a-f0-9]{64}$/.test(l)) ?? '';
+  if (!pinnedAlpine) {
+    const pyOut = await execAsync('docker', [
+      'image', 'ls', '--digests', '--filter', 'reference=python', '--format', '{{.Repository}}@{{.Digest}}',
+    ], { timeout: 10_000 }).catch(() => ({ stdout: '' }));
+    pinnedAlpine = pyOut.stdout.trim().split('\n').find((l) => /^python@sha256:[a-f0-9]{64}$/.test(l)) ?? '';
+  }
   const pinnedDigest = pinnedAlpine ? pinnedAlpine.split('@')[1]! : 'sha256:' + 'a'.repeat(64);
 
   let haA: HostAgentHarness | undefined;
@@ -814,7 +820,7 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
       allowedRuntimes: ['docker', 'restricted_host'],
     });
     expect(grantB.status).toBe(200);
-    await nodeB!.client.put('/compute/scheduler', { maxInboundPerPeer: 8 });
+    await nodeB!.client.put('/compute/scheduler', { resourceSharingEnabled: true, maxInboundPerPeer: 8 });
 
     const grantC = await nodeC!.client.put(`/compute/peer-grants/${pairAC.peerOnTarget.id}`, {
       enabled: true,
@@ -822,6 +828,7 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
       allowedRuntimes: ['docker', 'restricted_host'],
     });
     expect(grantC.status).toBe(200);
+    await nodeC!.client.put('/compute/sharing', { resourceSharingEnabled: true });
 
     // 5. Cross-organization isolation check via global test DB client
     const otherOrg = await newCompany('Isolated Co');
@@ -852,10 +859,15 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
         maxDurationSec: 30,
         capabilities: ['local_only', 'independently_executable', 'stateless'] as const,
         distributionStrategy: 'local_only' as const,
+        sideEffects: 'none' as const,
+        idempotent: true,
+        stateOwnership: 'shared_stateless' as const,
+        dataLocality: 'strict_local' as const,
       };
     });
     for (const spec of baselineTasks) {
       const r = await nodeA!.client.post('/compute/workloads', spec);
+      if (r.status !== 200) throw new Error(`baseline post failed (${r.status}): ${JSON.stringify(r.body)}`);
       expect(r.status).toBe(200);
     }
     await eventually(async () => {
@@ -877,6 +889,7 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
     expect(pool.body.contributingNodeCount).toBe(2);
 
     const schedA = await nodeA!.client.put('/compute/scheduler', {
+      resourceSharingEnabled: true,
       mode: 'automatic_assistance',
       consumptionEnabled: true,
       assistanceEnabled: true,
@@ -885,6 +898,7 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
       queueBacklogThreshold: 2,
       sustainedSampleCount: 1,
       minEstimatedBenefitMs: 0,
+      minEstimatedImprovementPct: 0,
     });
     expect(schedA.status).toBe(200);
 
@@ -918,6 +932,12 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
         distributionStrategy: 'parallel_batch' as const,
         maxRetries: 2,
         workStealEligible: true,
+        sideEffects: 'none' as const,
+        idempotent: true,
+        duplicateExecutionTolerant: true,
+        stateOwnership: 'shared_stateless' as const,
+        preemptionBehavior: 'terminate_and_retry' as const,
+        dataLocality: 'any' as const,
       };
     });
     const batchRes = await nodeA!.client.post('/compute/batches', {
@@ -984,6 +1004,12 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
       capabilities: ['remotely_executable', 'independently_executable', 'stateless', 'restartable', 'preemptible'],
       distributionStrategy: 'offload_single',
       maxRetries: 2,
+      sideEffects: 'none',
+      idempotent: true,
+      duplicateExecutionTolerant: true,
+      stateOwnership: 'shared_stateless',
+      preemptionBehavior: 'terminate_and_retry',
+      dataLocality: 'any',
     });
     expect(preemptWl.status).toBe(200);
 
@@ -1033,6 +1059,12 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
       distributionStrategy: 'offload_single',
       targetInstallationId: nodeC!.installationId,
       maxRetries: 0,
+      sideEffects: 'none',
+      idempotent: false,
+      duplicateExecutionTolerant: false,
+      stateOwnership: 'shared_stateless',
+      preemptionBehavior: 'none',
+      dataLocality: 'any',
     });
     expect(dcWl.status).toBe(200);
     await eventually(async () => {
@@ -1098,9 +1130,12 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
     });
     expect(revGrantCompute.status).toBe(200);
     await nodeB!.client.put('/compute/scheduler', {
+      resourceSharingEnabled: true,
       mode: 'manual',
       consumptionEnabled: true,
       assistanceEnabled: true,
+      minEstimatedBenefitMs: 0,
+      minEstimatedImprovementPct: 0,
     });
     const poolB = await nodeB!.client.get('/compute/pool?refresh=1');
     expect(poolB.status).toBe(200);
@@ -1121,6 +1156,12 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
       capabilities: ['remotely_executable', 'independently_executable', 'stateless', 'restartable', 'preemptible'],
       distributionStrategy: 'offload_single',
       targetInstallationId: nodeA!.installationId,
+      sideEffects: 'none',
+      idempotent: true,
+      duplicateExecutionTolerant: true,
+      stateOwnership: 'shared_stateless',
+      preemptionBehavior: 'terminate_and_retry',
+      dataLocality: 'any',
     });
     expect(reverseWl.status).toBe(200);
     await eventually(async () => {

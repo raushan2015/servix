@@ -15,12 +15,21 @@ export function ComputeCooperationView() {
     <section className="lg:col-start-2 lg:col-span-2 lg:row-start-1 flex min-h-0 flex-col gap-[0.9rem] overflow-y-auto pt-[0.35rem] pb-[1rem]">
       <ComputeHeader
         title={t('Cooperation & Peer Assistance')}
-        subtitle={t('Symmetric server-to-server resource sharing metrics, overload status, assistance sessions, and scheduling audit decisions.')}
+        subtitle={t('Symmetric server-to-server resource sharing metrics, peer link quality, overload status, assistance sessions, and network-aware scheduling decisions.')}
       />
 
       {data && (
         <>
-          <div className="grid grid-cols-1 gap-[0.8rem] sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-[0.8rem] sm:grid-cols-2 lg:grid-cols-5">
+            <div className="rounded-card border border-line bg-panel p-[0.9rem]">
+              <div className="text-[0.75rem] text-ink-3">{t('Resource Sharing')}</div>
+              <div className={`mt-[0.25rem] text-[1.1rem] font-semibold uppercase ${data.resourceSharingEnabled ? 'text-green' : 'text-amber'}`}>
+                {data.resourceSharingEnabled ? t('Enabled') : t('Disabled')}
+              </div>
+              <div className="mt-[0.2rem] text-[0.75rem] text-ink-2">
+                {t('Distributed')}: {data.distributedEligiblePct ?? 0}% ({data.localWorkloadsCount ?? 0} {t('local')})
+              </div>
+            </div>
             <div className="rounded-card border border-line bg-panel p-[0.9rem]">
               <div className="text-[0.75rem] text-ink-3">{t('Overload Detector State')}</div>
               <div className="mt-[0.25rem] text-[1.1rem] font-semibold uppercase text-white">{data.overload.state}</div>
@@ -43,9 +52,44 @@ export function ComputeCooperationView() {
               <div className="mt-[0.2rem] text-[0.75rem] text-ink-2">{formatBytes(data.totalMemoryContributedBytes)}</div>
             </div>
             <div className="rounded-card border border-line bg-panel p-[0.9rem]">
-              <div className="text-[0.75rem] text-ink-3">{t('Resources Received')}</div>
-              <div className="mt-[0.25rem] text-[1.05rem] font-semibold text-white">{formatMillicores(data.totalCpuConsumedMillicores)}</div>
-              <div className="mt-[0.2rem] text-[0.75rem] text-ink-2">{formatBytes(data.totalMemoryConsumedBytes)}</div>
+              <div className="text-[0.75rem] text-ink-3">{t('Transferred & Received')}</div>
+              <div className="mt-[0.25rem] text-[1.05rem] font-semibold text-white">{formatBytes(data.totalDataTransferredBytes ?? 0)}</div>
+              <div className="mt-[0.2rem] text-[0.75rem] text-ink-2">
+                {formatMillicores(data.totalCpuConsumedMillicores)} · {formatBytes(data.totalMemoryConsumedBytes)}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-card border border-line bg-panel p-[1rem]">
+            <h2 className="text-[0.95rem] font-semibold text-white">{t('Measured Peer Network Links')}</h2>
+            <div className="mt-[0.6rem] overflow-x-auto">
+              <table className="w-full text-left text-[0.8rem]">
+                <thead>
+                  <tr className="border-b border-line text-ink-3">
+                    <th className="py-[0.45rem] pr-[0.6rem]">{t('Peer Server')}</th>
+                    <th className="py-[0.45rem] pr-[0.6rem]">{t('Link Class')}</th>
+                    <th className="py-[0.45rem] pr-[0.6rem]">{t('RTT / Jitter')}</th>
+                    <th className="py-[0.45rem] pr-[0.6rem]">{t('Loss')}</th>
+                    <th className="py-[0.45rem]">{t('Throughput')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.peerNetworkMetrics ?? []).map((m) => (
+                    <tr key={m.peerInstallationId} className="border-b border-line/50">
+                      <td className="py-[0.45rem] pr-[0.6rem] text-white">{m.displayName}</td>
+                      <td className="py-[0.45rem] pr-[0.6rem] uppercase font-mono text-[0.74rem] text-brand-2">{m.connectionClass}</td>
+                      <td className="py-[0.45rem] pr-[0.6rem] text-ink-2">{m.rttMs ?? '—'} ms (±{m.jitterMs ?? '—'} ms)</td>
+                      <td className="py-[0.45rem] pr-[0.6rem] text-ink-2">{m.packetLossPct ?? '—'}%</td>
+                      <td className="py-[0.45rem] text-ink-2">
+                        {m.throughputBytesPerSec != null ? `${((m.throughputBytesPerSec * 8) / 1e6).toFixed(1)} Mbps` : '—'} ({m.measurementSource})
+                      </td>
+                    </tr>
+                  ))}
+                  {!(data.peerNetworkMetrics ?? []).length && (
+                    <tr><td colSpan={5} className="py-[0.85rem] text-center text-ink-3">{t('No peer link measurements recorded yet.')}</td></tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 

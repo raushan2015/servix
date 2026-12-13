@@ -13462,6 +13462,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/compute/sharing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable or disable the Resource Sharing master switch across incoming and outgoing Compute operations
+         * @description Needs the permission `compute:scheduler:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`).
+         */
+        put: operations["ComputeController_toggleSharing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/scheduler/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate network-aware distribution decision without reserving resources or starting execution
+         * @description Needs the permission `compute:assistance:monitor`. An API key needs full access.
+         */
+        post: operations["ComputeController_dryRunScheduler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/workloads/artifacts/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Stream a large SHA-256 verified input artifact into the local Compute artifact store
+         * @description Needs the permission `compute:workloads:submit`. An API key needs full access.
+         */
+        put: operations["ComputeController_uploadInputArtifact"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/images/pulls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List active and recent Docker image preparations and cache pulls on this node
+         * @description Needs the permission `compute:workloads:read`.
+         */
+        get: operations["ComputeController_getImagePulls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/workloads/{id}/artifacts/{sha256}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream a verified input or output artifact file directly from host-agent or peer CAS
+         * @description Needs the permission `compute:workloads:read`.
+         */
+        get: operations["ComputeController_downloadArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connect/peer/compute/capacity": {
         parameters: {
             query?: never;
@@ -13616,6 +13716,86 @@ export interface paths {
          * @description No sign-in needed.
          */
         post: operations["ComputePeerController_stealWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lightweight bounded peer link latency/throughput probe
+         * @description No sign-in needed.
+         */
+        post: operations["ComputePeerController_probe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/artifacts/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check whether a SHA-256 input artifact is already cached or partially uploaded on peer
+         * @description No sign-in needed.
+         */
+        post: operations["ComputePeerController_artifactHead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/artifacts/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Receive encrypted chunked binary artifact upload directly into destination host-agent CAS
+         * @description No sign-in needed.
+         */
+        put: operations["ComputePeerController_artifactUpload"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connect/peer/compute/artifacts/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream cached output artifact back to authorized origin peer over encrypted channel
+         * @description No sign-in needed.
+         */
+        post: operations["ComputePeerController_artifactDownload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14631,6 +14811,18 @@ export interface components {
             unsupportedControls: string[];
             error: string | null;
         };
+        ComputeArtifactProgressView: {
+            id: string;
+            /** @enum {string} */
+            direction: "output" | "input";
+            relativePath: string;
+            sha256: string;
+            sizeBytes: number;
+            /** @enum {string} */
+            transferMode: "inline" | "stream" | "cached";
+            transferStatus: string;
+            bytesTransferred: number;
+        };
         ComputeAssistanceSessionView: {
             id: string;
             /** @enum {string} */
@@ -14672,6 +14864,12 @@ export interface components {
             supportedRuntimes: ("docker" | "restricted_host" | "kvm_libvirt")[];
             enforcementCapabilities: components["schemas"]["ComputeEnforcementCapabilities"];
             reasonCodes: ("CONTRIBUTION_DISABLED" | "EMERGENCY_STOP_ACTIVE" | "NODE_OFFLINE" | "TELEMETRY_STALE" | "TELEMETRY_UNAVAILABLE" | "PEER_NOT_AUTHORIZED" | "UNSUPPORTED_ENFORCEMENT" | "CRITICAL_PRESSURE" | "CRITICAL_SERVICE_UNHEALTHY" | "SCHEDULE_INACTIVE" | "PROTECTION_CRITICAL" | "PROTECTION_RESTRICTED" | "MAX_WORKLOADS_REACHED" | "ENFORCEMENT_NOT_VERIFIED" | "INSUFFICIENT_CPU" | "INSUFFICIENT_MEMORY" | "INSUFFICIENT_STORAGE")[];
+            cooperationStatus?: {
+                overloaded: boolean;
+                overloadDimensions: ("network" | "storage" | "memory" | "queue" | "cpu" | "io" | "service_health")[];
+                stealableQueuedCount: number;
+                oldestQueueWaitSec: number;
+            };
         };
         ComputeCapacityBreakdown: {
             physicalCpuMillicores: number;
@@ -14737,6 +14935,13 @@ export interface components {
             ioPressureThresholdPct: number;
             recoveryStabilizationSec: number;
             criticalServices: string[];
+            allowImagePull?: boolean;
+            approvedRegistries?: string[];
+            approvedImagePatterns?: string[];
+            maxImageCacheBytes?: number;
+            maxConcurrentImagePulls?: number;
+            maxArtifactCacheBytes?: number;
+            maxPeerTransferBps?: number | null;
             emergencyStopActive: boolean;
             emergencyStopReason: string | null;
             emergencyStopAt: string | null;
@@ -14750,16 +14955,28 @@ export interface components {
         };
         ComputeCooperationSummaryView: {
             installationId: string;
+            resourceSharingEnabled: boolean;
+            contributingResourcesEnabled: boolean;
+            receivingAssistanceEnabled: boolean;
+            autoDistributionEnabled: boolean;
+            workStealingEnabled: boolean;
             overload: components["schemas"]["ComputeOverloadStatusView"];
             scheduler: components["schemas"]["ComputeSchedulerConfigView"];
             activeRequestingPeers: number;
             activeProvidingPeers: number;
+            localWorkloadsCount?: number;
+            remoteWorkloadsCount?: number;
+            incomingWorkloadsCount?: number;
+            outgoingWorkloadsCount?: number;
+            distributedEligiblePct?: number | null;
+            totalDataTransferredBytes?: number;
             totalTasksOffloaded: number;
             totalTasksExecutedForPeers: number;
             totalCpuContributedMillicores: number;
             totalMemoryContributedBytes: number;
             totalCpuConsumedMillicores: number;
             totalMemoryConsumedBytes: number;
+            peerNetworkMetrics?: components["schemas"]["ComputePeerNetworkMetricsView"][];
             sessions: components["schemas"]["ComputeAssistanceSessionView"][];
             recentDecisions: components["schemas"]["ComputeSchedulingDecisionView"][];
         };
@@ -14779,6 +14996,7 @@ export interface components {
             loadAverage: number[] | null;
             temperatureC: number | null;
             frequencyMhz: number | null;
+            runnableTasks?: number | null;
             psiSomeAvg10: number | null;
             psiFullAvg10: number | null;
         };
@@ -14855,6 +15073,29 @@ export interface components {
             runtimeSupported: boolean;
             adminEligible: boolean;
         };
+        ComputeImagePullStatusView: {
+            imageRef: string;
+            repository: string;
+            digest: string;
+            /** @enum {string} */
+            state: "failed" | "cancelled" | "pulling" | "verifying" | "ready";
+            /** @enum {string} */
+            source: "preloaded" | "pulled";
+            bytesDownloaded: number;
+            sizeBytes: number | null;
+            startedAt: string;
+            completedAt: string | null;
+            error: string | null;
+            waiters: number;
+        };
+        ComputeIoInventory: {
+            psiSomeAvg10: number | null;
+            psiFullAvg10: number | null;
+            readBps: number | null;
+            writeBps: number | null;
+            busyPct: number | null;
+            awaitMs: number | null;
+        };
         ComputeMemoryInventory: {
             totalBytes: number;
             availableBytes: number;
@@ -14887,6 +15128,7 @@ export interface components {
             memory: components["schemas"]["ComputeMemoryInventory"];
             storagePools: components["schemas"]["ComputeStoragePoolInventory"][];
             gpus: components["schemas"]["ComputeGpuInventory"][];
+            io?: components["schemas"]["ComputeIoInventory"];
             network: components["schemas"]["ComputeNetworkInventory"];
             capabilities: components["schemas"]["ComputeEnforcementCapabilities"];
             telemetryComplete: boolean;
@@ -14918,6 +15160,7 @@ export interface components {
         };
         ComputeOverloadStatusView: {
             installationId: string;
+            resourceSharingEnabled?: boolean;
             /** @enum {string} */
             state: "normal" | "recovering" | "elevated_demand" | "overloaded" | "requesting_assistance" | "receiving_assistance";
             /** @enum {string} */
@@ -14930,6 +15173,12 @@ export interface components {
             availableMemoryBytes: number | null;
             memoryPressureAvg10: number | null;
             ioPressureAvg10: number | null;
+            diskAwaitMs?: number | null;
+            swapUsedPct?: number | null;
+            storageLowestFreePct?: number | null;
+            networkUtilizationPct?: number | null;
+            unhealthyServices?: string[];
+            overloadDimensions?: ("network" | "storage" | "memory" | "queue" | "cpu" | "io" | "service_health")[];
             queuedCount: number;
             runningCount: number;
             oldestQueueWaitSec: number;
@@ -14939,6 +15188,8 @@ export interface components {
             requiredSamples: number;
             evaluatedAt: string;
         };
+        /** @enum {string} */
+        ComputePeerConnectionClass: "unknown" | "loopback" | "lan" | "vpn" | "internet";
         ComputePeerGrantView: {
             id: string;
             peerId: string;
@@ -14954,6 +15205,19 @@ export interface components {
             revokedAt: string | null;
             createdAt: string;
             updatedAt: string;
+        };
+        ComputePeerNetworkMetricsView: {
+            peerId: string;
+            peerInstallationId: string;
+            displayName: string;
+            connectionClass: components["schemas"]["ComputePeerConnectionClass"];
+            rttMs: number | null;
+            jitterMs: number | null;
+            packetLossPct: number | null;
+            throughputBytesPerSec: number | null;
+            /** @enum {string} */
+            measurementSource: "unavailable" | "measured" | "probe";
+            measuredAt: string | null;
         };
         ComputeProtectionEventView: {
             id: string;
@@ -15038,6 +15302,7 @@ export interface components {
         ComputeSchedulerConfigView: {
             id: string;
             installationId: string;
+            resourceSharingEnabled: boolean;
             /** @enum {string} */
             mode: "manual" | "disabled" | "automatic_assistance" | "balanced_execution" | "local_preferred";
             consumptionEnabled: boolean;
@@ -15047,6 +15312,11 @@ export interface components {
             cpuOverloadThresholdPct: number;
             memoryOverloadThresholdMb: number;
             cpuPsiOverloadThreshold: number;
+            memoryPsiOverloadThreshold?: number;
+            ioPsiOverloadThreshold?: number;
+            networkUtilizationThresholdPct?: number;
+            diskLatencyThresholdMs?: number;
+            minStorageFreePct?: number;
             queueBacklogThreshold: number;
             queueWaitThresholdSec: number;
             sustainedSampleCount: number;
@@ -15054,6 +15324,7 @@ export interface components {
             recoveryHysteresisSec: number;
             maxInboundPerPeer: number;
             minEstimatedBenefitMs: number;
+            minEstimatedImprovementPct?: number;
             /** @enum {string} */
             currentOverloadState: "normal" | "recovering" | "elevated_demand" | "overloaded" | "requesting_assistance" | "receiving_assistance";
             overloadSince: string | null;
@@ -15070,7 +15341,17 @@ export interface components {
             score: number;
             estimatedQueueWaitMs: number;
             estimatedTransferMs: number;
+            estimatedLocalCompletionMs?: number;
+            estimatedRemoteCompletionMs?: number;
             estimatedBenefitMs: number;
+            estimatedImprovementPct?: number;
+            envPrepMs?: number;
+            cachedDependenciesUsed?: boolean;
+            /** @enum {string} */
+            networkClass?: "unknown" | "loopback" | "lan" | "vpn" | "internet";
+            measuredRttMs?: number | null;
+            measuredThroughputBps?: number | null;
+            telemetryMeasured?: boolean;
             rejectionReason: string | null;
         };
         ComputeSchedulingDecisionView: {
@@ -15089,6 +15370,21 @@ export interface components {
             reason: string;
             candidates: components["schemas"]["ComputeSchedulingCandidateView"][];
             createdAt: string;
+        };
+        ComputeSchedulingDryRunView: {
+            evaluatedAt: string;
+            resourceSharingEnabled: boolean;
+            wouldDistribute: boolean;
+            /** @enum {string} */
+            decision: "rejected" | "scheduled_remote" | "scheduled_local" | "deferred";
+            recommendedDestinationInstallationId: string | null;
+            recommendedServerName: string | null;
+            estimatedLocalCompletionMs: number | null;
+            estimatedRemoteCompletionMs: number | null;
+            estimatedImprovementMs: number | null;
+            estimatedImprovementPct: number | null;
+            reason: string;
+            candidates: components["schemas"]["ComputeSchedulingCandidateView"][];
         };
         ComputeStoragePoolInventory: {
             id: string;
@@ -15166,12 +15462,15 @@ export interface components {
             dataBase64?: string;
             /** @enum {string} */
             format?: "file" | "tar";
+            /** @enum {string} */
+            transferMode?: "inline" | "stream" | "cached";
         };
         ComputeWorkloadOutputArtifactView: {
             relativePath: string;
             sha256: string;
             sizeBytes: number;
             dataBase64?: string;
+            storageRef?: string | null;
         };
         ComputeWorkloadOutputDeclaration: {
             relativePath: string;
@@ -15222,6 +15521,20 @@ export interface components {
             workStealEligible: boolean;
             hopCount: number;
             allowForwarding: boolean;
+            /** @enum {string} */
+            sideEffects?: "unknown" | "idempotent" | "none" | "external_state";
+            idempotent?: boolean;
+            duplicateExecutionTolerant?: boolean;
+            /** @enum {string} */
+            stateOwnership?: "shared_stateless" | "origin_owned" | "external_stateful";
+            /** @enum {string} */
+            checkpointSupport?: "application" | "none" | "filesystem";
+            /** @enum {string} */
+            preemptionBehavior?: "none" | "graceful_only" | "terminate_and_retry" | "checkpoint_restart";
+            /** @enum {string} */
+            dataLocality?: "any" | "prefer_local" | "strict_local";
+            claimVersion?: number;
+            activeAttemptId?: string | null;
             secretNames: string[];
             outputManifest: components["schemas"]["ComputeWorkloadOutputArtifactView"][];
             resultSummary: {
@@ -15234,6 +15547,7 @@ export interface components {
             createdAt: string;
             updatedAt: string;
             attempts?: components["schemas"]["ComputeWorkloadAttemptView"][];
+            artifacts?: components["schemas"]["ComputeArtifactProgressView"][];
             allocation?: components["schemas"]["ComputeAllocationView"] | null;
         };
         ConfigDirEntry: {
@@ -92044,6 +92358,13 @@ export interface operations {
                     ioPressureThresholdPct?: number;
                     recoveryStabilizationSec?: number;
                     criticalServices?: string[];
+                    allowImagePull?: boolean;
+                    approvedRegistries?: string[];
+                    approvedImagePatterns?: string[];
+                    maxImageCacheBytes?: number;
+                    maxConcurrentImagePulls?: number;
+                    maxArtifactCacheBytes?: number;
+                    maxPeerTransferBps?: number | null;
                 };
             };
         };
@@ -93677,6 +93998,11 @@ export interface operations {
                          * @enum {string}
                          */
                         format?: "file" | "tar";
+                        /**
+                         * @default inline
+                         * @enum {string}
+                         */
+                        transferMode?: "inline" | "stream" | "cached";
                     }[];
                     /** @default [] */
                     outputDeclarations?: {
@@ -93703,16 +94029,14 @@ export interface operations {
                     priority?: number;
                     /**
                      * @default [
-                     *       "independently_executable",
-                     *       "stateless",
-                     *       "restartable",
-                     *       "preemptible",
-                     *       "remotely_executable"
+                     *       "local_only",
+                     *       "non_preemptible",
+                     *       "stateful"
                      *     ]
                      */
                     capabilities?: ("local_only" | "remotely_executable" | "independently_executable" | "partitionable" | "parallelizable" | "replicable" | "restartable" | "checkpointable" | "migratable" | "stateful" | "stateless" | "preemptible" | "non_preemptible")[];
                     /**
-                     * @default offload_single
+                     * @default local_only
                      * @enum {string}
                      */
                     distributionStrategy?: "local_only" | "offload_single" | "parallel_batch" | "work_steal_eligible" | "replicated";
@@ -93725,11 +94049,40 @@ export interface operations {
                     allowedDestinations?: string[];
                     /** @default [] */
                     dependencyIds?: string[];
-                    /** @default 2 */
+                    /** @default 0 */
                     maxRetries?: number;
                     targetInstallationId?: string | null;
-                    /** @default true */
+                    /** @default false */
                     workStealEligible?: boolean;
+                    /**
+                     * @default unknown
+                     * @enum {string}
+                     */
+                    sideEffects?: "unknown" | "none" | "idempotent" | "external_state";
+                    /** @default false */
+                    idempotent?: boolean;
+                    /** @default false */
+                    duplicateExecutionTolerant?: boolean;
+                    /**
+                     * @default external_stateful
+                     * @enum {string}
+                     */
+                    stateOwnership?: "shared_stateless" | "origin_owned" | "external_stateful";
+                    /**
+                     * @default none
+                     * @enum {string}
+                     */
+                    checkpointSupport?: "none" | "filesystem" | "application";
+                    /**
+                     * @default none
+                     * @enum {string}
+                     */
+                    preemptionBehavior?: "none" | "graceful_only" | "terminate_and_retry" | "checkpoint_restart";
+                    /**
+                     * @default strict_local
+                     * @enum {string}
+                     */
+                    dataLocality?: "any" | "prefer_local" | "strict_local";
                 };
             };
         };
@@ -94204,6 +94557,11 @@ export interface operations {
                              * @enum {string}
                              */
                             format?: "file" | "tar";
+                            /**
+                             * @default inline
+                             * @enum {string}
+                             */
+                            transferMode?: "inline" | "stream" | "cached";
                         }[];
                         /** @default [] */
                         outputDeclarations?: {
@@ -94230,16 +94588,14 @@ export interface operations {
                         priority?: number;
                         /**
                          * @default [
-                         *       "independently_executable",
-                         *       "stateless",
-                         *       "restartable",
-                         *       "preemptible",
-                         *       "remotely_executable"
+                         *       "local_only",
+                         *       "non_preemptible",
+                         *       "stateful"
                          *     ]
                          */
                         capabilities?: ("local_only" | "remotely_executable" | "independently_executable" | "partitionable" | "parallelizable" | "replicable" | "restartable" | "checkpointable" | "migratable" | "stateful" | "stateless" | "preemptible" | "non_preemptible")[];
                         /**
-                         * @default offload_single
+                         * @default local_only
                          * @enum {string}
                          */
                         distributionStrategy?: "local_only" | "offload_single" | "parallel_batch" | "work_steal_eligible" | "replicated";
@@ -94252,11 +94608,40 @@ export interface operations {
                         allowedDestinations?: string[];
                         /** @default [] */
                         dependencyIds?: string[];
-                        /** @default 2 */
+                        /** @default 0 */
                         maxRetries?: number;
                         targetInstallationId?: string | null;
-                        /** @default true */
+                        /** @default false */
                         workStealEligible?: boolean;
+                        /**
+                         * @default unknown
+                         * @enum {string}
+                         */
+                        sideEffects?: "unknown" | "none" | "idempotent" | "external_state";
+                        /** @default false */
+                        idempotent?: boolean;
+                        /** @default false */
+                        duplicateExecutionTolerant?: boolean;
+                        /**
+                         * @default external_stateful
+                         * @enum {string}
+                         */
+                        stateOwnership?: "shared_stateless" | "origin_owned" | "external_stateful";
+                        /**
+                         * @default none
+                         * @enum {string}
+                         */
+                        checkpointSupport?: "none" | "filesystem" | "application";
+                        /**
+                         * @default none
+                         * @enum {string}
+                         */
+                        preemptionBehavior?: "none" | "graceful_only" | "terminate_and_retry" | "checkpoint_restart";
+                        /**
+                         * @default strict_local
+                         * @enum {string}
+                         */
+                        dataLocality?: "any" | "prefer_local" | "strict_local";
                     }[];
                 };
             };
@@ -94448,6 +94833,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    resourceSharingEnabled?: boolean;
+                    /** @enum {string} */
+                    drainAction?: "drain" | "reclaim";
                     /** @enum {string} */
                     mode?: "disabled" | "manual" | "automatic_assistance" | "balanced_execution" | "local_preferred";
                     consumptionEnabled?: boolean;
@@ -94457,6 +94845,11 @@ export interface operations {
                     cpuOverloadThresholdPct?: number;
                     memoryOverloadThresholdMb?: number;
                     cpuPsiOverloadThreshold?: number;
+                    memoryPsiOverloadThreshold?: number;
+                    ioPsiOverloadThreshold?: number;
+                    networkUtilizationThresholdPct?: number;
+                    diskLatencyThresholdMs?: number;
+                    minStorageFreePct?: number;
                     queueBacklogThreshold?: number;
                     queueWaitThresholdSec?: number;
                     sustainedSampleCount?: number;
@@ -94464,6 +94857,7 @@ export interface operations {
                     recoveryHysteresisSec?: number;
                     maxInboundPerPeer?: number;
                     minEstimatedBenefitMs?: number;
+                    minEstimatedImprovementPct?: number;
                 };
             };
         };
@@ -94759,6 +95153,650 @@ export interface operations {
                 };
             };
             /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_toggleSharing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    resourceSharingEnabled: boolean;
+                    /**
+                     * @default drain
+                     * @enum {string}
+                     */
+                    drainAction?: "drain" | "reclaim";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeSchedulerConfigView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_dryRunScheduler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example wl-0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77 */
+                    idempotencyKey?: string;
+                    name: string;
+                    /**
+                     * @default general
+                     * @enum {string}
+                     */
+                    category?: "general" | "batch" | "data_processing" | "image_processing" | "video_encoding" | "scientific" | "application_task" | "ai_inference" | "containerized" | "compilation" | "testing" | "diagnostic";
+                    /**
+                     * @default docker
+                     * @enum {string}
+                     */
+                    runtime?: "restricted_host" | "docker" | "kvm_libvirt";
+                    image: string;
+                    /** @example sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa */
+                    imageDigest: string;
+                    /** @default [] */
+                    command?: string[];
+                    /** @default [] */
+                    arguments?: string[];
+                    env?: {
+                        [key: string]: string;
+                    };
+                    /** @default [] */
+                    secretNames?: string[];
+                    /** @default [] */
+                    inputArtifacts?: {
+                        /** @example inputs/data.json */
+                        relativePath: string;
+                        /** @example aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa */
+                        sha256: string;
+                        sizeBytes?: number;
+                        dataBase64?: string;
+                        /**
+                         * @default file
+                         * @enum {string}
+                         */
+                        format?: "file" | "tar";
+                        /**
+                         * @default inline
+                         * @enum {string}
+                         */
+                        transferMode?: "inline" | "stream" | "cached";
+                    }[];
+                    /** @default [] */
+                    outputDeclarations?: {
+                        /** @example inputs/data.json */
+                        relativePath: string;
+                        /** @default false */
+                        required?: boolean;
+                        maxBytes?: number;
+                    }[];
+                    /** @default 500 */
+                    cpuMillicores?: number;
+                    /** @default 134217728 */
+                    memoryBytes?: number;
+                    /** @default 16777216 */
+                    storageBytes?: number;
+                    diskReadBps?: number | null;
+                    diskWriteBps?: number | null;
+                    /** @default 32 */
+                    pidsLimit?: number;
+                    requiredArch?: string | null;
+                    /** @default 120 */
+                    maxDurationSec?: number;
+                    /** @default 50 */
+                    priority?: number;
+                    /**
+                     * @default [
+                     *       "local_only",
+                     *       "non_preemptible",
+                     *       "stateful"
+                     *     ]
+                     */
+                    capabilities?: ("local_only" | "remotely_executable" | "independently_executable" | "partitionable" | "parallelizable" | "replicable" | "restartable" | "checkpointable" | "migratable" | "stateful" | "stateless" | "preemptible" | "non_preemptible")[];
+                    /**
+                     * @default local_only
+                     * @enum {string}
+                     */
+                    distributionStrategy?: "local_only" | "offload_single" | "parallel_batch" | "work_steal_eligible" | "replicated";
+                    /**
+                     * @default none
+                     * @enum {string}
+                     */
+                    networkAccess?: "none" | "restricted_egress";
+                    /** @default [] */
+                    allowedDestinations?: string[];
+                    /** @default [] */
+                    dependencyIds?: string[];
+                    /** @default 0 */
+                    maxRetries?: number;
+                    targetInstallationId?: string | null;
+                    /** @default false */
+                    workStealEligible?: boolean;
+                    /**
+                     * @default unknown
+                     * @enum {string}
+                     */
+                    sideEffects?: "unknown" | "none" | "idempotent" | "external_state";
+                    /** @default false */
+                    idempotent?: boolean;
+                    /** @default false */
+                    duplicateExecutionTolerant?: boolean;
+                    /**
+                     * @default external_stateful
+                     * @enum {string}
+                     */
+                    stateOwnership?: "shared_stateless" | "origin_owned" | "external_stateful";
+                    /**
+                     * @default none
+                     * @enum {string}
+                     */
+                    checkpointSupport?: "none" | "filesystem" | "application";
+                    /**
+                     * @default none
+                     * @enum {string}
+                     */
+                    preemptionBehavior?: "none" | "graceful_only" | "terminate_and_retry" | "checkpoint_restart";
+                    /**
+                     * @default strict_local
+                     * @enum {string}
+                     */
+                    dataLocality?: "any" | "prefer_local" | "strict_local";
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeSchedulingDryRunView"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_uploadInputArtifact: {
+        parameters: {
+            query: {
+                sha256: string;
+                totalBytes: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sha256: string;
+                        sizeBytes: number;
+                        complete: boolean;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_getImagePulls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pulls: components["schemas"]["ComputeImagePullStatusView"][];
+                    };
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputeController_downloadArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified artifact binary stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -95348,6 +96386,270 @@ export interface operations {
                     "application/json": {
                         sealed: string;
                     };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_probe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sealed: string;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_artifactHead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sealed: string;
+                    };
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_artifactUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sha256: string;
+                        sizeBytes: number;
+                        bytesReceived: number;
+                        complete: boolean;
+                    };
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ComputePeerController_artifactDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sealed: string;
+                };
+            };
+        };
+        responses: {
+            /** @description AEAD encrypted artifact binary stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */

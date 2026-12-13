@@ -4,6 +4,7 @@ import type {
   ComputeContributionPolicyView,
   ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
+  ComputeImagePullStatusView,
   ComputeNodeHardwareInventory,
   ComputeOverloadStatusView,
   ComputePeerGrantView,
@@ -169,5 +170,16 @@ export function useComputeCooperation(enabled = true) {
     queryFn: () => sApi<ComputeCooperationSummaryView>('/compute/cooperation'),
     enabled,
     refetchInterval: 10_000,
+  });
+}
+
+export function useComputeImagePulls(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.imagePulls),
+    queryFn: () => sApi<{ pulls: ComputeImagePullStatusView[] }>('/compute/images/pulls'),
+    enabled,
+    refetchInterval: 3_000,
   });
 }

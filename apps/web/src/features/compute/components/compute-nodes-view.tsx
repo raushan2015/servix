@@ -66,7 +66,13 @@ export function ComputeNodesView() {
                       <div className="flex justify-between">
                         <dt>{t('PSI (CPU / Mem / IO avg10)')}</dt>
                         <dd className="text-white">
-                          {inv.cpu.psiSomeAvg10 ?? '—'}% / {inv.memory.psiSomeAvg10 ?? '—'}% / {inv.cpu.psiFullAvg10 == null ? '—' : `${inv.cpu.psiFullAvg10}%`}
+                          {inv.cpu.psiSomeAvg10 ?? '—'}% / {inv.memory.psiSomeAvg10 ?? '—'}% / {inv.io?.psiSomeAvg10 == null ? '—' : `${inv.io.psiSomeAvg10}%`}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt>{t('Disk Latency / Busy')}</dt>
+                        <dd className="text-white">
+                          {inv.io?.awaitMs == null ? '—' : `${inv.io.awaitMs} ms`} · {inv.io?.busyPct == null ? '—' : `${inv.io.busyPct}%`}
                         </dd>
                       </div>
                     </dl>

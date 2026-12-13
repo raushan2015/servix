@@ -35,6 +35,13 @@ export interface LocalProtectionPolicyConfig {
   recoveryStabilizationSec: number;
   criticalServices: string[];
   approvedStoragePaths: string[];
+  allowImagePull?: boolean;
+  approvedRegistries?: string[];
+  approvedImagePatterns?: string[];
+  maxImageCacheBytes?: number;
+  maxConcurrentImagePulls?: number;
+  maxArtifactCacheBytes?: number;
+  maxPeerTransferBps?: number | null;
   policyRevision: number;
 }
 
@@ -94,6 +101,13 @@ const DEFAULT_POLICY: LocalProtectionPolicyConfig = {
   recoveryStabilizationSec: 30,
   criticalServices: [],
   approvedStoragePaths: ['/var/lib/servix/compute'],
+  allowImagePull: false,
+  approvedRegistries: [],
+  approvedImagePatterns: [],
+  maxImageCacheBytes: 4 * 1024 ** 3,
+  maxConcurrentImagePulls: 1,
+  maxArtifactCacheBytes: 2 * 1024 ** 3,
+  maxPeerTransferBps: null,
   policyRevision: 1,
 };
 
@@ -142,6 +156,7 @@ export class ComputeProtectionEngine {
 
   async init(): Promise<void> {
     await this.loadPersistedState();
+    this.propagateImagePolicy();
     await this.reconcileOnStartup();
     if (this.policy.enabled && !this.policy.emergencyStopActive) {
       this.state = 'normal';
@@ -202,6 +217,17 @@ export class ComputeProtectionEngine {
   }
 
   approvedStorageRoots() { return [...this.policy.approvedStoragePaths]; }
+  maxArtifactCacheBytes() { return this.policy.maxArtifactCacheBytes ?? 2 * 1024 ** 3; }
+
+  private propagateImagePolicy() {
+    this.registry.get('docker')?.updateImagePolicy?.({
+      allowImagePull: Boolean(this.policy.allowImagePull),
+      approvedRegistries: this.policy.approvedRegistries ?? [],
+      approvedImagePatterns: this.policy.approvedImagePatterns ?? [],
+      maxImageCacheBytes: this.policy.maxImageCacheBytes ?? 4 * 1024 ** 3,
+      maxConcurrentImagePulls: this.policy.maxConcurrentImagePulls ?? 1,
+    });
+  }
 
   allowsWorkload(spec: WorkloadSpec) {
     if (this.policy.emergencyStopActive || this.state === 'emergency_stop' || this.state === 'critical') {
@@ -281,6 +307,7 @@ export class ComputeProtectionEngine {
     for (const root of this.policy.approvedStoragePaths) this.recoveryRoots.add(root);
     this.policy = { ...DEFAULT_POLICY, ...next };
     await this.persistState();
+    this.propagateImagePolicy();
 
     if (this.policy.emergencyStopActive) {
       await this.activateEmergencyStop(this.policy.emergencyStopReason ?? 'Emergency stop active in policy');
@@ -368,6 +395,12 @@ export class ComputeProtectionEngine {
     try {
       const now = Date.now();
       this.evaluatedAt = new Date(now).toISOString();
+
+      // Autonomous destination lease enforcement even when API / Postgres / Redis are down
+      const expiredReaped = await this.registry.enforceExpiredLeases().catch(() => 0);
+      if (expiredReaped > 0) {
+        this.recordEvent('lease_expired_reaped', this.state, this.state, `Autonomously terminated ${expiredReaped} lease-expired workload(s)`, { expiredReaped });
+      }
 
       const cgroupDir = await this.cgroups.resolveParentCgroupDir();
       const shared = await this.inventory.sampleSharedUsage(cgroupDir);

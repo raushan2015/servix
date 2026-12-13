@@ -1,5 +1,6 @@
-import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, HttpCode, Param, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import {
   createComputeReservationSchema,
   peerStealRequestSchema,
@@ -16,6 +17,7 @@ import { HandlePeerComputeCapacityCommand } from './peer/commands/handle-peer-ca
 import { HandlePeerComputeReservationCommand } from './reservations/commands/handle-peer-reservation.command.js';
 import { ReleaseComputeReservationCommand } from './reservations/commands/release-reservation.command.js';
 import { RenewComputeReservationCommand } from './reservations/commands/renew-reservation.command.js';
+import { ComputeArtifactTransferService } from './workloads/artifact-transfer.service.js';
 import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchestrator.service.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
@@ -71,6 +73,7 @@ export class ComputePeerController {
     private readonly renewReservationCmd: RenewComputeReservationCommand,
     private readonly releaseReservationCmd: ReleaseComputeReservationCommand,
     private readonly orchestrator: ComputeWorkloadOrchestratorService,
+    private readonly artifactTransfer: ComputeArtifactTransferService,
   ) {}
 
   @Post('capacity')
@@ -173,5 +176,50 @@ export class ComputePeerController {
     const frame = unwrapFrame(req, body, peerStealRequestSchema);
     const result = await this.orchestrator.handlePeerStealRequest(req.connectPeer!, frame);
     return wrapFrame(req, result);
+  }
+
+  @Post('probe')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Lightweight bounded peer link latency/throughput probe' })
+  async probe(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
+    const frame = unwrapFrame(req, body, z.object({ payload: z.string().max(65_536) }));
+    return wrapFrame(req, { echoBytes: frame.payload.length, respondedAt: new Date().toISOString() });
+  }
+
+  @Post('artifacts/head')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Check whether a SHA-256 input artifact is already cached or partially uploaded on peer' })
+  async artifactHead(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
+    const frame = unwrapFrame(
+      req,
+      body,
+      z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), uploadId: z.string().max(96).optional() }),
+    );
+    const res = await this.artifactTransfer.handlePeerArtifactHead(req.connectPeer!, frame.sha256, frame.uploadId);
+    return wrapFrame(req, res);
+  }
+
+  @Put('artifacts/upload')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Receive encrypted chunked binary artifact upload directly into destination host-agent CAS' })
+  async artifactUpload(@Req() req: PeerRequest): Promise<{ sha256: string; sizeBytes: number; bytesReceived: number; complete: boolean }> {
+    return this.artifactTransfer.handlePeerArtifactUpload(req.connectPeer!, req as Request);
+  }
+
+  @Post('artifacts/download')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Stream cached output artifact back to authorized origin peer over encrypted channel' })
+  @ApiOkResponse({ description: 'AEAD encrypted artifact binary stream', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } })
+  async artifactDownload(
+    @Req() req: PeerRequest,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+    @Res() res: Response,
+  ): Promise<void> {
+    const frame = unwrapFrame(
+      req,
+      body,
+      z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).default(0) }),
+    );
+    await this.artifactTransfer.handlePeerArtifactDownload(req.connectPeer!, frame.sha256, frame.offset, res);
   }
 }

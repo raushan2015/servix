@@ -213,6 +213,13 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
         recoveryStabilizationSec: policy.recoveryStabilizationSec,
         criticalServices: policy.criticalServices,
         approvedStoragePaths: policy.approvedStoragePaths,
+        allowImagePull: policy.allowImagePull,
+        approvedRegistries: policy.approvedRegistries,
+        approvedImagePatterns: policy.approvedImagePatterns,
+        maxImageCacheBytes: Number(policy.maxImageCacheBytes),
+        maxConcurrentImagePulls: policy.maxConcurrentImagePulls,
+        maxArtifactCacheBytes: Number(policy.maxArtifactCacheBytes),
+        maxPeerTransferBps: policy.maxPeerTransferBps == null ? null : Number(policy.maxPeerTransferBps),
         policyRevision: policy.policyRevision,
       });
 
@@ -313,10 +320,11 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
     const policyRow = await this.ensureLocalPolicy(orgId);
     const policy = mapPolicy(policyRow);
 
-    const [liveInv, prot, committed] = await Promise.all([
+    const [liveInv, prot, committed, schedCfg] = await Promise.all([
       this.fetchLocalInventory(policy.approvedStoragePaths),
       this.getLocalHostProtection(),
       this.getCommittedResources(orgId, identity.installationId),
+      this.prisma.computeSchedulerConfig.findUnique({ where: { organizationId: orgId }, select: { resourceSharingEnabled: true } }),
     ]);
 
     const cachedInvRow = liveInv
@@ -360,16 +368,19 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
       });
     }
 
+    const masterSharingOn = Boolean(schedCfg?.resourceSharingEnabled);
+    const effectiveContributionEnabled = policy.enabled && masterSharingOn;
+
     const protectionState: ComputeProtectionState = policy.emergencyStopActive
       ? 'emergency_stop'
-      : !policy.enabled
+      : !effectiveContributionEnabled
         ? 'disabled'
         : prot.snapshot?.state ?? 'normal';
 
     const capacity = calculateCapacityBreakdown({
       policy: {
-        enabled: policy.enabled,
-        mode: policy.mode,
+        enabled: effectiveContributionEnabled,
+        mode: effectiveContributionEnabled ? policy.mode : 'disabled',
         maxCpuMillicores: policy.maxCpuMillicores,
         maxMemoryBytes: policy.maxMemoryBytes,
         maxStorageBytes: policy.maxStorageBytes,
@@ -397,9 +408,20 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
       if (!inventory) return false;
       if (r === 'restricted_host') return inventory.capabilities.restrictedHostSupported;
       if (r === 'docker') return inventory.capabilities.dockerIsolationSupported;
-      if (r === 'kvm_libvirt') return inventory.capabilities.kvmAvailable && inventory.capabilities.libvirtAvailable;
+      // kvm_libvirt workload driver is not registered in Phase 4.1; never advertise until functional.
       return false;
     });
+    const capabilitiesWithDriverCheck = inventory?.capabilities
+      ? {
+          ...inventory.capabilities,
+          unsupportedReasons:
+            inventory.capabilities.kvmAvailable &&
+            inventory.capabilities.libvirtAvailable &&
+            !inventory.capabilities.unsupportedReasons.includes('kvm_libvirt_driver_not_registered')
+              ? [...inventory.capabilities.unsupportedReasons, 'kvm_libvirt_driver_not_registered']
+              : inventory.capabilities.unsupportedReasons,
+        }
+      : emptyCapabilitiesFallback();
 
     await this.prisma.computeCapacitySnapshot.upsert({
       where: { organizationId_installationId: { organizationId: orgId, installationId: identity.installationId } },
@@ -410,8 +432,8 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
         ttlSec,
         expiresAt: new Date(now.getTime() + ttlSec * 1000),
         policyRevision: policy.policyRevision,
-        contributionEnabled: policy.enabled,
-        contributionMode: policy.mode,
+        contributionEnabled: effectiveContributionEnabled,
+        contributionMode: effectiveContributionEnabled ? policy.mode : 'disabled',
         protectionState,
         capacity: JSON.parse(JSON.stringify(capacity)),
         supportedRuntimes,
@@ -426,8 +448,8 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
         ttlSec,
         expiresAt: new Date(now.getTime() + ttlSec * 1000),
         policyRevision: policy.policyRevision,
-        contributionEnabled: policy.enabled,
-        contributionMode: policy.mode,
+        contributionEnabled: effectiveContributionEnabled,
+        contributionMode: effectiveContributionEnabled ? policy.mode : 'disabled',
         protectionState,
         capacity: JSON.parse(JSON.stringify(capacity)),
         supportedRuntimes,
@@ -440,18 +462,18 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
       serverName: identity.displayName,
       roleLabel: identity.roleLabel as ComputeCapacityAdvertisement['roleLabel'],
       customRoleLabel: identity.customRoleLabel,
-      computeProtocolVersion: '1.0',
+      computeProtocolVersion: '2.0',
       snapshotSequence: this.snapshotSequence,
       snapshotTimestamp: now.toISOString(),
       ttlSec,
       policyRevision: policy.policyRevision,
-      contributionEnabled: policy.enabled,
-      contributionMode: policy.mode,
+      contributionEnabled: effectiveContributionEnabled,
+      contributionMode: effectiveContributionEnabled ? policy.mode : 'disabled',
       protectionState,
       inventory: inventory ?? emptyInventoryFallback(),
       capacity,
       supportedRuntimes,
-      enforcementCapabilities: inventory?.capabilities ?? emptyCapabilitiesFallback(),
+      enforcementCapabilities: capabilitiesWithDriverCheck,
       reasonCodes: capacity.reasonCodes,
     };
   }
@@ -498,6 +520,14 @@ function emptyInventoryFallback(osName = 'Linux'): ComputeNodeHardwareInventory 
     },
     storagePools: [],
     gpus: [],
+    io: {
+      psiSomeAvg10: null,
+      psiFullAvg10: null,
+      readBps: null,
+      writeBps: null,
+      busyPct: null,
+      awaitMs: null,
+    },
     network: {
       iface: null,
       linkSpeedMbps: null,

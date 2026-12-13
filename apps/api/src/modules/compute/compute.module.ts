@@ -28,8 +28,10 @@ import { UpdateComputeSchedulerConfigCommand } from './scheduler/commands/update
 import { GetComputeCooperationSummaryQuery } from './scheduler/queries/get-cooperation-summary.query.js';
 import { GetComputeOverloadStatusQuery } from './scheduler/queries/get-overload-status.query.js';
 import { GetComputeSchedulerConfigQuery } from './scheduler/queries/get-scheduler-config.query.js';
+import { ComputeNetworkMonitorService } from './scheduler/network-monitor.service.js';
 import { ComputeSchedulerService } from './scheduler/scheduler.service.js';
 import { ComputePolicyService } from './shared/compute-policy.service.js';
+import { ComputeArtifactTransferService } from './workloads/artifact-transfer.service.js';
 import { CancelComputeWorkloadCommand } from './workloads/commands/cancel-workload.command.js';
 import { SubmitComputeBatchCommand } from './workloads/commands/submit-batch.command.js';
 import { SubmitComputeWorkloadCommand } from './workloads/commands/submit-workload.command.js';
@@ -64,6 +66,8 @@ import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchest
     ListComputeDiagnosticsQuery,
     RunComputeDiagnosticCommand,
     CancelComputeDiagnosticCommand,
+    ComputeNetworkMonitorService,
+    ComputeArtifactTransferService,
     ComputeSchedulerService,
     ComputeWorkloadOrchestratorService,
     ListComputeWorkloadsQuery,

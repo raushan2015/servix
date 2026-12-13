@@ -23,6 +23,14 @@ export interface ManagedWorkloadExecutor {
   terminateAll(reason: WorkloadStopReason): Promise<number>;
   fence?(allocationIds: string[]): void;
   reconcile?(approvedRoots: string[]): Promise<CleanupVerificationResult[]>;
+  enforceExpiredLeases?(): Promise<number>;
+  updateImagePolicy?(policy: {
+    allowImagePull?: boolean;
+    approvedRegistries?: string[];
+    approvedImagePatterns?: string[];
+    maxImageCacheBytes?: number;
+    maxConcurrentImagePulls?: number;
+  }): void;
 }
 
 /** Retain cancellation decisions beyond the maximum lifetime of an in-flight launch request. */
@@ -70,5 +78,10 @@ export class ComputeWorkloadRegistry {
     const results = [];
     for (const driver of this.drivers.values()) results.push(...await driver.reconcile?.(roots) ?? []);
     return results;
+  }
+
+  async enforceExpiredLeases(): Promise<number> {
+    const counts = await Promise.all([...this.drivers.values()].map(d => d.enforceExpiredLeases?.() ?? Promise.resolve(0)));
+    return counts.reduce((s, n) => s + n, 0);
   }
 }

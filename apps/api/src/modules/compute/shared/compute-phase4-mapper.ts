@@ -1,5 +1,6 @@
 import type {
   ComputeAllocation,
+  ComputeArtifact,
   ComputeAssistanceSession,
   ComputeExecutionAttempt,
   ComputeSchedulerConfig,
@@ -8,6 +9,7 @@ import type {
   ComputeWorkloadBatch,
 } from '@servix/database';
 import type {
+  ComputeArtifactProgressView,
   ComputeAssistanceSessionView,
   ComputeCleanupStatus,
   ComputeDistributionStrategy,
@@ -34,6 +36,7 @@ export function mapSchedulerConfig(row: ComputeSchedulerConfig): ComputeSchedule
   return {
     id: row.id,
     installationId: row.installationId,
+    resourceSharingEnabled: row.resourceSharingEnabled,
     mode: row.mode as ComputeSchedulingMode,
     consumptionEnabled: row.consumptionEnabled,
     assistanceEnabled: row.assistanceEnabled,
@@ -42,6 +45,11 @@ export function mapSchedulerConfig(row: ComputeSchedulerConfig): ComputeSchedule
     cpuOverloadThresholdPct: row.cpuOverloadThresholdPct,
     memoryOverloadThresholdMb: row.memoryOverloadThresholdMb,
     cpuPsiOverloadThreshold: row.cpuPsiOverloadThreshold,
+    memoryPsiOverloadThreshold: row.memoryPsiOverloadThreshold,
+    ioPsiOverloadThreshold: row.ioPsiOverloadThreshold,
+    networkUtilizationThresholdPct: row.networkUtilizationThresholdPct,
+    diskLatencyThresholdMs: row.diskLatencyThresholdMs,
+    minStorageFreePct: row.minStorageFreePct,
     queueBacklogThreshold: row.queueBacklogThreshold,
     queueWaitThresholdSec: row.queueWaitThresholdSec,
     sustainedSampleCount: row.sustainedSampleCount,
@@ -49,6 +57,7 @@ export function mapSchedulerConfig(row: ComputeSchedulerConfig): ComputeSchedule
     recoveryHysteresisSec: row.recoveryHysteresisSec,
     maxInboundPerPeer: row.maxInboundPerPeer,
     minEstimatedBenefitMs: row.minEstimatedBenefitMs,
+    minEstimatedImprovementPct: row.minEstimatedImprovementPct,
     currentOverloadState: row.currentOverloadState as ComputeOverloadState,
     overloadSince: row.overloadSince ? row.overloadSince.toISOString() : null,
     lastAssistanceAt: row.lastAssistanceAt ? row.lastAssistanceAt.toISOString() : null,
@@ -90,6 +99,7 @@ export function mapWorkload(
   row: ComputeWorkload & {
     attempts?: ComputeExecutionAttempt[];
     dependencies?: Array<{ dependsOnWorkloadId: string }>;
+    artifacts?: ComputeArtifact[];
   },
   names?: Map<string, string>,
   allocation?: ComputeAllocation | null,
@@ -133,6 +143,15 @@ export function mapWorkload(
     workStealEligible: row.workStealEligible,
     hopCount: row.hopCount,
     allowForwarding: row.allowForwarding,
+    sideEffects: (row.sideEffects as ComputeWorkloadView['sideEffects']) ?? 'unknown',
+    idempotent: row.idempotent,
+    duplicateExecutionTolerant: row.duplicateExecutionTolerant,
+    stateOwnership: (row.stateOwnership as ComputeWorkloadView['stateOwnership']) ?? 'external_stateful',
+    checkpointSupport: (row.checkpointSupport as ComputeWorkloadView['checkpointSupport']) ?? 'none',
+    preemptionBehavior: (row.preemptionBehavior as ComputeWorkloadView['preemptionBehavior']) ?? 'none',
+    dataLocality: (row.dataLocality as ComputeWorkloadView['dataLocality']) ?? 'strict_local',
+    claimVersion: row.claimVersion,
+    activeAttemptId: row.activeAttemptId,
     secretNames: row.secretNames,
     outputManifest: (Array.isArray(row.outputManifest) ? row.outputManifest : []) as unknown as ComputeWorkloadOutputArtifactView[],
     resultSummary: (row.resultSummary as Record<string, unknown> | null) ?? null,
@@ -143,6 +162,18 @@ export function mapWorkload(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     attempts: row.attempts?.map((a) => mapAttempt(a, names)),
+    artifacts: row.artifacts?.map(
+      (a): ComputeArtifactProgressView => ({
+        id: a.id,
+        direction: a.direction as 'input' | 'output',
+        relativePath: a.relativePath,
+        sha256: a.sha256,
+        sizeBytes: Number(a.sizeBytes),
+        transferMode: (a.transferMode as ComputeArtifactProgressView['transferMode']) ?? 'inline',
+        transferStatus: a.transferStatus,
+        bytesTransferred: Number(a.bytesTransferred),
+      }),
+    ),
     allocation: allocation ? mapAllocation(allocation) : undefined,
   };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertOctagon, Cpu } from 'lucide-react';
+import { AlertOctagon, Cpu, Power } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
@@ -11,6 +11,8 @@ import { ServerRoleBadge } from '@/features/connect/components/remote-banner';
 import { useMe } from '@/features/profile/api/queries';
 import { t, tk } from '@/lib/i18n';
 import { useEmergencyStopCompute } from '../api/actions/use-emergency-stop';
+import { useToggleResourceSharing } from '../api/actions/use-toggle-sharing';
+import { useComputeSchedulerConfig } from '../api/queries';
 
 const COMPUTE_TABS = [
   { href: '/compute', labelKey: tk('Overview') },
@@ -38,8 +40,14 @@ export function ComputeHeader({
   const { activeServer, isRemote } = useActiveServer();
   const me = useMe().data;
   const canEmergencyStop = me?.permissions.includes('compute:emergency:stop') ?? false;
+  const canManageSched = me?.permissions.includes('compute:scheduler:manage') ?? false;
   const stopMut = useEmergencyStopCompute();
+  const schedQ = useComputeSchedulerConfig(!poolWide);
+  const toggleMut = useToggleResourceSharing();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [disableDialog, setDisableDialog] = useState(false);
+
+  const sharingEnabled = schedQ.data?.resourceSharingEnabled ?? false;
 
   const scopeLabel = poolWide
     ? t('Compute Overview — All Authorized Nodes')
@@ -66,15 +74,47 @@ export function ComputeHeader({
       />
 
       {!poolWide && (
-        <div className="flex flex-wrap items-center gap-[0.55rem] rounded-[0.45rem] border border-line bg-[#071528] px-[0.8rem] py-[0.45rem] text-[0.8rem] text-ink-2">
-          <Cpu className="h-[0.9rem] w-[0.9rem] text-brand-2" />
-          <span>{t('Target server')}:</span>
-          <strong className="text-white">{activeServer.name}</strong>
-          <ServerRoleBadge roleLabel={activeServer.roleLabel} customRoleLabel={activeServer.customRoleLabel} compact />
-          {isRemote && (
-            <span className="text-[0.75rem] text-brand-2">
-              {t('(Remote server selected via global switcher — policies remain owned by this destination server)')}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-[0.65rem] rounded-[0.45rem] border border-line bg-[#071528] px-[0.8rem] py-[0.55rem] text-[0.8rem] text-ink-2">
+          <div className="flex flex-wrap items-center gap-[0.55rem]">
+            <Cpu className="h-[0.9rem] w-[0.9rem] text-brand-2" />
+            <span>{t('Target server')}:</span>
+            <strong className="text-white">{activeServer.name}</strong>
+            <ServerRoleBadge roleLabel={activeServer.roleLabel} customRoleLabel={activeServer.customRoleLabel} compact />
+            {isRemote && (
+              <span className="text-[0.75rem] text-brand-2">
+                {t('(Remote server selected via global switcher — policies remain owned by this destination server)')}
+              </span>
+            )}
+          </div>
+          {schedQ.data && (
+            <div className="flex items-center gap-[0.55rem]">
+              <span className={`rounded-[0.35rem] border px-[0.5rem] py-[0.18rem] text-[0.74rem] font-semibold ${
+                sharingEnabled ? 'border-green/45 bg-green/15 text-green' : 'border-line bg-white/5 text-ink-3'
+              }`}>
+                {sharingEnabled ? t('Resource Sharing: ON') : t('Resource Sharing: OFF')}
+              </span>
+              {canManageSched && (
+                <button
+                  type="button"
+                  disabled={toggleMut.isPending}
+                  onClick={() => {
+                    if (sharingEnabled) {
+                      setDisableDialog(true);
+                    } else {
+                      toggleMut.mutate({ resourceSharingEnabled: true, drainAction: 'drain' });
+                    }
+                  }}
+                  className={`flex items-center gap-[0.35rem] rounded-[0.4rem] border px-[0.65rem] py-[0.22rem] text-[0.76rem] font-medium transition-colors disabled:opacity-50 ${
+                    sharingEnabled
+                      ? 'border-amber/50 bg-amber/15 text-amber hover:bg-amber/25'
+                      : 'border-brand/50 bg-brand/15 text-brand-2 hover:bg-brand/25'
+                  }`}
+                >
+                  <Power className="h-[0.8rem] w-[0.8rem]" />
+                  {sharingEnabled ? t('Disable Sharing') : t('Enable Resource Sharing')}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -97,6 +137,16 @@ export function ComputeHeader({
           );
         })}
       </nav>
+
+      {disableDialog && (
+        <ConfirmDialog
+          onClose={() => setDisableDialog(false)}
+          title={t('Disable Cooperative Resource Sharing')}
+          body={t('Stopping resource sharing rejects all new incoming peer workloads and stops outgoing offloading while preserving ordinary local execution. Reclaim active shared workloads immediately or let them finish cleanly?')}
+          confirm={t('Disable & Reclaim Active')}
+          onConfirm={() => toggleMut.mutateAsync({ resourceSharingEnabled: false, drainAction: 'reclaim' })}
+        />
+      )}
 
       {confirmOpen && (
         <ConfirmDialog

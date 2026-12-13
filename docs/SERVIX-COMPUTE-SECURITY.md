@@ -55,3 +55,17 @@ License: Apache 2.0
 | 28 | **Scheduling loop / workload amplification** | Incoming remote workload attempts reject forwarding (`hopCount >= 1`), per-peer concurrent quotas cap blast radius, and cooldown windows throttle re-dispatch. |
 | 29 | **Secret exfiltration in logs / DB / artifacts** | Secrets live in sealed transport payloads, never persisted plaintext in logs, redacted from `readLogs` output (`[redacted]`), and excluded from cross-tenant queries via `TENANT_DB` + `organizationId`. |
 | 30 | **Network partition split-brain & duplicate side effects** | Attempt-level fencing (`attemptNumber` + `executionAttemptId`), lease expiration enforced locally by destination `host-agent`, `outcome_unknown` state for non-idempotent timed-out workloads until reconciled. |
+
+---
+
+## 4. Phase 4.1 Hardening Threat Model
+
+| # | Threat Vector | Mitigation & Enforcement Point |
+|---|---|---|
+| 31 | **Accidental resource exposure on install/restart** | `resourceSharingEnabled` defaults to `false` in `ComputeSchedulerConfig`, persists across restarts, overrides all incoming/outgoing sharing, and blocks remote capacity/reservations when disabled. |
+| 32 | **Unsafe default retry/offload of stateful workloads** | Conservative workload defaults (`local_only`, `maxRetries: 0`, `workStealEligible: false`, `sideEffects: 'unknown'`, `dataLocality: 'strict_local'`); blocks automatic retry on `outcome_unknown` without `duplicateExecutionTolerant`. |
+| 33 | **Peer identity spoofing during pull work stealing** | `handlePeerStealRequest` binds strictly to `ctx.peer.peerInstallationId` (rejects mismatched `requestingInstallationId` with `403 PEER_IDENTITY_MISMATCH`) and validates `dependencies`, `requiredArch`, and `allowedDestinations` atomically. |
+| 34 | **Unbounded image pulls / unapproved registries** | `DockerImagePreparer` defaults `allowImagePull: false`, validates immutable `@sha256` digests, restricts registries & patterns to destination policy allowlists, deduplicates pulls, and bounds cache disk usage. |
+| 35 | **Orphaned workloads if destination API/DB crashes** | Host-agent persists `leaseExpiresAt`, `hardDeadlineAt`, and `leaseSeq` in workload markers, enforces monotonic lease renewals, and runs autonomous `enforceExpiredLeases()` inside `ComputeProtectionEngine.evaluateOnce()`. |
+| 36 | **Replay or zombie completion from fenced attempts** | Re-submitting terminal/active workloads to peers returns `409 WORKLOAD_ALREADY_EXECUTED`; `finalizeSuccess` runs `FOR UPDATE`, verifies `!att.fenced && wl.activeAttemptId === attemptId`, and ignores stale results. |
+| 37 | **Artifact transfer exhaustion / cache poisoning** | Chunked CAS streaming checks exact SHA-256 before promoting partial uploads (`O_NOFOLLOW`, path traversal rejection, `maxArtifactCacheBytes` LRU pruning, `maxPeerTransferBps` pacing). |

@@ -28,17 +28,23 @@ import { CreateComputeReservationCommand } from '../reservations/commands/create
 import { ReleaseComputeReservationCommand } from '../reservations/commands/release-reservation.command.js';
 import { RenewComputeReservationCommand } from '../reservations/commands/renew-reservation.command.js';
 import { lockReservation } from '../reservations/reservation-access.js';
+import { SyncPeerComputeCapacityCommand } from '../peer/commands/sync-peer-capacity.command.js';
+import { ComputeNetworkMonitorService } from '../scheduler/network-monitor.service.js';
 import { ComputeSchedulerService } from '../scheduler/scheduler.service.js';
 import { mapWorkload } from '../shared/compute-phase4-mapper.js';
 import { ComputePolicyService } from '../shared/compute-policy.service.js';
+import { ComputeArtifactTransferService } from './artifact-transfer.service.js';
 import {
+  assertValidWorkloadTransition,
+  canRetryAfterUnknownOutcome,
   isRemoteExecutionEligible,
+  isWorkloadRetrySafe,
   validateAcyclicDependencyGraph,
   validateWorkloadDefinition,
 } from './shared/workload-validator.js';
 
 interface HostCollectResultsResponse {
-  files: Array<{ relativePath: string; sha256: string; sizeBytes: number; dataBase64?: string }>;
+  files: Array<{ relativePath: string; sha256: string; sizeBytes: number; dataBase64?: string; storageRef?: string }>;
 }
 
 const TERMINAL_STATES = new Set<ComputeWorkloadState>(['completed', 'failed', 'cancelled']);
@@ -48,8 +54,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
   private readonly log = new Logger('ServixComputeWorkloads');
   private loopTimer?: NodeJS.Timeout;
   private balancing = false;
+  private stealing = false;
   private readonly inFlightExecutions = new Set<string>();
   private readonly peerBackoffUntil = new Map<string, number>();
+  private readonly stealCooldownUntil = new Map<string, number>();
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -57,6 +65,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     private readonly identityService: ConnectIdentityService,
     private readonly policyService: ComputePolicyService,
     private readonly scheduler: ComputeSchedulerService,
+    private readonly syncPeer: SyncPeerComputeCapacityCommand,
+    private readonly networkMonitor: ComputeNetworkMonitorService,
+    private readonly artifactTransfer: ComputeArtifactTransferService,
     private readonly createReservation: CreateComputeReservationCommand,
     private readonly renewReservation: RenewComputeReservationCommand,
     private readonly releaseReservation: ReleaseComputeReservationCommand,
@@ -67,11 +78,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
   ) {}
 
   onApplicationBootstrap() {
-    if (this.env.NODE_ENV === 'test') return;
+    const forceLoop = process.env.SERVIX_COMPUTE_AUTONOMOUS_LOOP === 'true';
+    if (this.env.NODE_ENV === 'test' && !forceLoop) return;
     void this.reconcileWorkloadsOnStartup().catch((e) => this.log.warn(`Startup workload reconciliation skipped: ${String(e)}`));
+    const rawInterval = Number(process.env.SERVIX_COMPUTE_LOOP_MS ?? 3_000);
+    const intervalMs = Number.isFinite(rawInterval) ? Math.min(30_000, Math.max(250, rawInterval)) : 3_000;
     this.loopTimer = setInterval(() => {
-      void this.rebalanceLocalOrg().catch(() => undefined);
-    }, 5_000);
+      void this.autonomousTick().catch(() => undefined);
+    }, intervalMs);
     this.loopTimer.unref();
   }
 
@@ -79,10 +93,12 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     clearInterval(this.loopTimer);
   }
 
-  private async rebalanceLocalOrg(): Promise<void> {
+  private async autonomousTick(): Promise<void> {
     const identity = await this.identityService.getHostIdentity();
     if (!identity) return;
-    await this.rebalance(identity.organizationId, { trigger: 'overload', refreshPeers: false });
+    const orgId = identity.organizationId;
+    await this.rebalance(orgId, { trigger: 'overload', refreshPeers: true });
+    await this.attemptWorkStealing(orgId);
   }
 
   async reconcileWorkloadsOnStartup(): Promise<void> {
@@ -220,6 +236,13 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           workStealEligible: input.workStealEligible,
           hopCount: 0,
           allowForwarding: false,
+          sideEffects: input.sideEffects,
+          idempotent: input.idempotent,
+          duplicateExecutionTolerant: input.duplicateExecutionTolerant,
+          stateOwnership: input.stateOwnership,
+          checkpointSupport: input.checkpointSupport,
+          preemptionBehavior: input.preemptionBehavior,
+          dataLocality: input.dataLocality,
           secretNames,
           queuedAt: new Date(),
         },
@@ -246,6 +269,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             sha256: a.sha256,
             sizeBytes: BigInt(a.dataBase64 ? Math.floor((a.dataBase64.length * 3) / 4) : (a.sizeBytes ?? 0)),
             format: a.format ?? 'file',
+            transferMode: a.transferMode ?? 'inline',
+            transferStatus: a.dataBase64 ? 'complete' : 'pending',
           })),
         });
       }
@@ -450,9 +475,15 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${wl.id} FOR UPDATE`;
             const fresh = await tx.computeWorkload.findUnique({ where: { id: wl.id } });
             if (!fresh || fresh.state !== 'queued') return false;
+            assertValidWorkloadTransition(fresh.state as ComputeWorkloadState, 'preparing');
             await tx.computeWorkload.update({
               where: { id: wl.id },
-              data: { state: 'preparing', executionInstallationId: identity.installationId, startedAt: fresh.startedAt ?? new Date() },
+              data: {
+                state: 'preparing',
+                executionInstallationId: identity.installationId,
+                claimVersion: { increment: 1 },
+                startedAt: fresh.startedAt ?? new Date(),
+              },
             });
             return true;
           });
@@ -466,7 +497,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           inFlightByInstall.set(identity.installationId, cur);
           void this.executeLocalAttempt(orgId, wl.id).catch((e) => this.log.error(`Local execution error for ${wl.id}: ${String(e)}`));
         } else {
-          if (cfg.mode === 'disabled') {
+          if (!cfg.resourceSharingEnabled || cfg.mode === 'disabled') {
             deferred++;
             continue;
           }
@@ -480,9 +511,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${wl.id} FOR UPDATE`;
             const fresh = await tx.computeWorkload.findUnique({ where: { id: wl.id } });
             if (!fresh || fresh.state !== 'queued') return false;
+            assertValidWorkloadTransition(fresh.state as ComputeWorkloadState, 'scheduling');
             await tx.computeWorkload.update({
               where: { id: wl.id },
-              data: { state: 'scheduling', executionInstallationId: targetId },
+              data: {
+                state: 'scheduling',
+                executionInstallationId: targetId,
+                claimVersion: { increment: 1 },
+              },
             });
             return true;
           });
@@ -589,6 +625,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             startedAt: new Date(),
           },
         });
+        await tx.computeWorkload.update({
+          where: { id: wl.id },
+          data: { activeAttemptId: attempt.id },
+        });
         return { alloc, attempt };
       });
       allocationId = setup.alloc.id;
@@ -608,10 +648,16 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         sha256: string;
         dataBase64?: string;
         format?: 'file' | 'tar';
+        transferMode?: 'inline' | 'stream' | 'cached';
       }>;
 
+      const leaseSecs = Math.min(600, Math.max(45, wl.maxDurationSec + 30));
+      let leaseSeq = 1;
       await this.hostAgent.post('/v1/compute/workloads/prepare', {
         allocationId,
+        reservationId,
+        leaseExpiresAt: Date.now() + leaseSecs * 1000,
+        leaseSeq,
         image: wl.image,
         imageDigest: wl.imageDigest,
         command: wl.command,
@@ -622,6 +668,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         cpuMillicores: wl.cpuMillicores,
         memoryBytes: Number(wl.memoryBytes),
         maxStorageBytes: Number(wl.storageBytes),
+        diskReadBps: wl.diskReadBps == null ? null : Number(wl.diskReadBps),
+        diskWriteBps: wl.diskWriteBps == null ? null : Number(wl.diskWriteBps),
         pidsLimit: wl.pidsLimit,
         maxDurationSec: wl.maxDurationSec,
         maxLogBytes: 65_536,
@@ -630,6 +678,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           sha256: a.sha256,
           dataBase64: a.dataBase64,
           format: a.format ?? 'file',
+          transferMode: a.transferMode ?? 'inline',
         })),
       });
 
@@ -666,7 +715,15 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
         if (Date.now() - lastRenewMs > 20_000) {
           lastRenewMs = Date.now();
-          await this.renewReservation.execute(reservationId, { leaseSeconds: 120 }).catch(() => undefined);
+          const renewed = await this.renewReservation.execute(reservationId, { leaseSeconds: 120 }).catch(() => null);
+          if (renewed) {
+            leaseSeq += 1;
+            await this.hostAgent.post('/v1/compute/workloads/renew-lease', {
+              allocationId,
+              leaseExpiresAt: Date.parse(renewed.expiresAt),
+              leaseSeq,
+            }).catch(() => undefined);
+          }
         }
 
         try {
@@ -699,7 +756,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           .post<HostCollectResultsResponse>('/v1/compute/workloads/collect-results', {
             allocationId,
             includeContent: true,
-            maxBytes: 1_500_000,
+            maxBytes: 64 * 1024,
           })
           .catch(() => ({ files: [] }));
         outputFiles = collected.files;
@@ -835,6 +892,21 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       }
 
       const transferStart = Date.now();
+      const rawInputs = (Array.isArray(wl.inputArtifacts) ? wl.inputArtifacts : []) as PeerSubmitWorkloadInput['spec']['inputArtifacts'];
+      const staged = await this.artifactTransfer.stageInputsOnPeer({
+        orgId,
+        workloadId: wl.id,
+        identity,
+        peer,
+        reservationId,
+        inputs: rawInputs,
+      });
+
+      await this.prisma.computeWorkload.update({
+        where: { id: wl.id },
+        data: { activeAttemptId: attemptId },
+      });
+
       await this.peerClient.callTrustedPeer({
         identity,
         peer,
@@ -858,7 +930,11 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             arguments: (Array.isArray(wl.arguments) ? wl.arguments : []) as string[],
             env,
             secretNames: wl.secretNames,
-            inputArtifacts: (Array.isArray(wl.inputArtifacts) ? wl.inputArtifacts : []) as PeerSubmitWorkloadInput['spec']['inputArtifacts'],
+            inputArtifacts: staged.inputs.map((a) => ({
+              ...a,
+              format: a.format ?? ('file' as const),
+              transferMode: a.transferMode ?? ('inline' as const),
+            })),
             outputDeclarations: (Array.isArray(wl.outputDeclarations) ? wl.outputDeclarations : []) as PeerSubmitWorkloadInput['spec']['outputDeclarations'],
             cpuMillicores: wl.cpuMillicores,
             memoryBytes: Number(wl.memoryBytes),
@@ -876,6 +952,13 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             dependencyIds: [],
             maxRetries: 0,
             workStealEligible: false,
+            sideEffects: (wl.sideEffects as PeerSubmitWorkloadInput['spec']['sideEffects']) ?? 'unknown',
+            idempotent: wl.idempotent,
+            duplicateExecutionTolerant: wl.duplicateExecutionTolerant,
+            stateOwnership: (wl.stateOwnership as PeerSubmitWorkloadInput['spec']['stateOwnership']) ?? 'external_stateful',
+            checkpointSupport: (wl.checkpointSupport as PeerSubmitWorkloadInput['spec']['checkpointSupport']) ?? 'none',
+            preemptionBehavior: (wl.preemptionBehavior as PeerSubmitWorkloadInput['spec']['preemptionBehavior']) ?? 'none',
+            dataLocality: 'prefer_local',
           },
         } satisfies PeerSubmitWorkloadInput,
         timeoutMs: 25_000,
@@ -965,10 +1048,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             break;
           }
         } catch {
-          // Network interruption while already submitted -> Outcome unknown! Do not duplicate!
+          // Network interruption while already submitted -> Outcome unknown! Fence & do not duplicate!
           await this.prisma.computeExecutionAttempt.update({
             where: { id: attemptId },
-            data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', failureReason: 'Lost peer connectivity during remote execution' },
+            data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', fenced: true, failureReason: 'Lost peer connectivity during remote execution' },
           });
           await this.prisma.computeWorkload.update({
             where: { id: wl.id },
@@ -994,7 +1077,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       if (!remoteOutcome) {
         await this.prisma.computeExecutionAttempt.update({
           where: { id: attemptId },
-          data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', failureReason: 'Timed out polling remote execution' },
+          data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', fenced: true, failureReason: 'Timed out polling remote execution' },
         });
         await this.prisma.computeWorkload.update({
           where: { id: wl.id },
@@ -1145,6 +1228,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         });
         if (!st.data) continue;
         if (st.data.state === 'completed') {
+          await this.prisma.computeExecutionAttempt.update({ where: { id: att.id }, data: { fenced: false, outcomeCertainty: 'known' } });
           await this.finalizeSuccess(orgId, wl.id, att.id, {
             exitCode: st.data.exitCode ?? 0,
             cleanupStatus: 'verified',
@@ -1158,6 +1242,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           await this.handleAttemptInterruption(orgId, wl, st.data.failureReason ?? 'Preempted remotely', {
             attemptId: att.id,
             preempted: true,
+            outcomeUnknown: !canRetryAfterUnknownOutcome(wl),
             cleanupStatus: 'verified',
             logs: st.data.logsTail ?? '',
           });
@@ -1187,7 +1272,13 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     }
     validateWorkloadDefinition(input.spec);
 
-    const cfg = await this.scheduler.ensureConfig(orgId);
+    const [cfg, policy] = await Promise.all([
+      this.scheduler.ensureConfig(orgId),
+      this.policyService.ensureLocalPolicy(orgId),
+    ]);
+    if (!cfg.resourceSharingEnabled || !policy.enabled || policy.emergencyStopActive) {
+      throw problem(403, 'RESOURCE_SHARING_DISABLED', 'Destination server has disabled resource sharing or contribution');
+    }
     const activeFromPeer = await this.prisma.computeWorkload.count({
       where: {
         organizationId: orgId,
@@ -1211,14 +1302,30 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         throw conflict('RESERVATION_NOT_READY', `Reservation state "${resv.state}" cannot start workload`);
       }
 
+      await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${input.workloadId} FOR UPDATE`;
       const existing = await tx.computeWorkload.findUnique({ where: { id: input.workloadId } });
-      if (existing && (existing.state === 'preempted' || existing.state === 'failed')) {
+      if (existing) {
+        if (['completed', 'cancelled', 'preparing', 'transferring', 'running', 'collecting_results'].includes(existing.state)) {
+          throw conflict('WORKLOAD_ALREADY_EXECUTED', `Replay denied: workload is already in state "${existing.state}"`);
+        }
+        if (existing.state !== 'preempted' && existing.state !== 'failed') {
+          throw conflict('WORKLOAD_STATE_INVALID', `Cannot restart workload in state "${existing.state}"`);
+        }
+        if (existing.remoteOriginPeerInstallationId && existing.remoteOriginPeerInstallationId !== ctx.peer.peerInstallationId) {
+          throw problem(403, 'WORKLOAD_OWNERSHIP_DENIED', 'Workload belongs to another peer');
+        }
+        assertValidWorkloadTransition(existing.state as ComputeWorkloadState, 'preparing');
+        await tx.computeExecutionAttempt.updateMany({
+          where: { workloadId: existing.id, fenced: false },
+          data: { fenced: true },
+        });
         await tx.computeWorkload.update({
           where: { id: existing.id },
           data: {
             state: 'preparing',
             failureReason: null,
             completedAt: null,
+            claimVersion: { increment: 1 },
             cpuMillicores: resv.cpuMillicores,
             memoryBytes: resv.memoryBytes,
             storageBytes: resv.storageBytes,
@@ -1227,7 +1334,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             pidsLimit: resv.pidsLimit,
           },
         });
-      } else if (!existing) {
+      } else {
         await tx.computeWorkload.create({
           data: {
             id: input.workloadId,
@@ -1264,6 +1371,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             workStealEligible: false,
             hopCount: 1,
             allowForwarding: false,
+            sideEffects: input.spec.sideEffects ?? 'unknown',
+            idempotent: input.spec.idempotent ?? false,
+            duplicateExecutionTolerant: input.spec.duplicateExecutionTolerant ?? false,
+            stateOwnership: input.spec.stateOwnership ?? 'external_stateful',
+            checkpointSupport: input.spec.checkpointSupport ?? 'none',
+            preemptionBehavior: input.spec.preemptionBehavior ?? 'none',
+            dataLocality: 'strict_local',
+            claimVersion: 1,
             remoteOriginPeerInstallationId: ctx.peer.peerInstallationId,
             secretNames: input.spec.secretNames,
             queuedAt: new Date(),
@@ -1362,7 +1477,21 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         return;
       }
 
-      if (status.state === 'running' || status.state === 'preparing' || status.state === 'starting' || status.state === 'prepared') {
+      if (status.state === 'running' || status.state === 'starting') {
+        return;
+      }
+      if (status.state === 'preparing' || status.state === 'prepared' || status.state === 'preparing_env') {
+        await this.hostAgent.post('/v1/compute/workloads/terminate', { allocationId: att.allocationId }).catch(() => undefined);
+        const relPrep = att.reservationId ? await this.releaseReservation.executeInternal(att.reservationId, orgId).catch(() => null) : null;
+        const cleanupPrep = (relPrep?.allocation?.cleanupStatus as ComputeCleanupStatus | undefined) ?? 'verified';
+        await this.markFinalWorkloadState(
+          orgId,
+          wl.id,
+          att.id,
+          'failed',
+          'Execution aborted during preparation by API restart prior to container start',
+          { cleanupStatus: cleanupPrep },
+        );
         return;
       }
 
@@ -1376,7 +1505,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           .post<HostCollectResultsResponse>('/v1/compute/workloads/collect-results', {
             allocationId: att.allocationId,
             includeContent: true,
-            maxBytes: 1_500_000,
+            maxBytes: 64 * 1024,
           })
           .catch(() => ({ files: [] }));
         outputFiles = collected.files;
@@ -1450,19 +1579,34 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     return mapWorkload(updated);
   }
 
-  /** Atomic pending-task work stealing endpoint for authorized idle brother peers. */
+  /** Atomic pending-task work stealing endpoint bound to authenticated peer identity. */
   async handlePeerStealRequest(ctx: AuthenticatedPeerContext, input: PeerStealRequestInput) {
     if (!ctx.peer.inboundPermissions.includes('compute:assistance:request')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:assistance:request permission');
     }
+    const authenticatedPeerInstallId = ctx.peer.peerInstallationId;
+    if (input.requestingInstallationId && input.requestingInstallationId !== authenticatedPeerInstallId) {
+      throw problem(403, 'PEER_IDENTITY_MISMATCH', 'Supplied requestingInstallationId does not match authenticated peer identity');
+    }
+
     const orgId = ctx.identity.organizationId;
     const cfg = await this.scheduler.ensureConfig(orgId);
-    if (!cfg.workStealingEnabled || !cfg.consumptionEnabled || cfg.mode === 'disabled') {
+    if (!cfg.resourceSharingEnabled || !cfg.workStealingEnabled || !cfg.consumptionEnabled || cfg.mode === 'disabled') {
+      return { claimed: [] };
+    }
+    if (cfg.allowedProviders.length > 0 && !cfg.allowedProviders.includes(authenticatedPeerInstallId)) {
       return { claimed: [] };
     }
 
+    const peerInv = await this.prisma.computeNodeInventory.findUnique({
+      where: { organizationId_installationId: { organizationId: orgId, installationId: authenticatedPeerInstallId } },
+      select: { arch: true },
+    });
+    const peerArch = input.arch ?? peerInv?.arch ?? null;
+
     const overload = await this.scheduler.evaluateOverload(orgId);
     if (overload.queuedCount === 0) return { claimed: [] };
+    if (cfg.mode === 'automatic_assistance' && overload.state === 'normal') return { claimed: [] };
 
     const claimed = await this.prisma.$transaction(async (tx) => {
       const eligible = await tx.$queryRaw<Array<{ id: string }>>`
@@ -1473,22 +1617,46 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           AND "workStealEligible" = true
           AND state = 'queued'
           AND "distributionStrategy" <> 'local_only'
+          AND "dataLocality" <> 'strict_local'
           AND "cpuMillicores" <= ${input.availableCpuMillicores}
           AND "memoryBytes" <= ${BigInt(input.availableMemoryBytes)}
         ORDER BY priority DESC, "createdAt" ASC
-        LIMIT ${input.maxTasks}
+        LIMIT ${Math.min(10, input.maxTasks * 3)}
         FOR UPDATE SKIP LOCKED
       `;
       if (!eligible.length) return [];
 
       const out: Array<{ id: string; spec: Record<string, unknown> }> = [];
       for (const { id } of eligible) {
-        const wl = await tx.computeWorkload.findUnique({ where: { id } });
-        if (!wl || !input.supportedRuntimes.includes(wl.runtime as 'docker' | 'restricted_host' | 'kvm_libvirt')) continue;
-        if (!isRemoteExecutionEligible(wl.capabilities, wl.distributionStrategy, wl.hopCount)) continue;
+        if (out.length >= input.maxTasks) break;
+        const wl = await tx.computeWorkload.findUnique({
+          where: { id },
+          include: { dependencies: { include: { dependsOnWorkload: { select: { id: true, state: true } } } } },
+        });
+        if (!wl) continue;
+        if (wl.dependencies.some((d) => d.dependsOnWorkload.state !== 'completed')) continue;
+        if (wl.executionInstallationId && wl.executionInstallationId !== authenticatedPeerInstallId) continue;
+        if (wl.allowedDestinations.length > 0 && !wl.allowedDestinations.includes(authenticatedPeerInstallId)) continue;
+        if (wl.requiredArch && peerArch && wl.requiredArch !== peerArch) continue;
+        if (wl.requiredArch && !peerArch) continue;
+        if (input.availableStorageBytes != null && Number(wl.storageBytes) > input.availableStorageBytes) continue;
+        if (!input.supportedRuntimes.includes(wl.runtime as 'docker' | 'restricted_host' | 'kvm_libvirt')) continue;
+        if (
+          !isRemoteExecutionEligible(wl.capabilities, wl.distributionStrategy, wl.hopCount, {
+            dataLocality: wl.dataLocality,
+            sideEffects: wl.sideEffects,
+            idempotent: wl.idempotent,
+          })
+        ) {
+          continue;
+        }
         await tx.computeWorkload.update({
           where: { id },
-          data: { state: 'scheduling', executionInstallationId: input.requestingInstallationId },
+          data: {
+            state: 'scheduling',
+            executionInstallationId: authenticatedPeerInstallId,
+            claimVersion: { increment: 1 },
+          },
         });
         await tx.computeWorkloadEvent.create({
           data: {
@@ -1497,8 +1665,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             eventType: 'work_stolen',
             previousState: 'queued',
             nextState: 'scheduling',
-            actorInstallationId: input.requestingInstallationId,
-            detail: `Pending task atomically claimed by ${ctx.peer.displayName} via work stealing`,
+            actorInstallationId: authenticatedPeerInstallId,
+            detail: `Pending task atomically claimed by authenticated peer ${ctx.peer.displayName} via work stealing`,
           },
         });
         out.push({ id, spec: { name: wl.name, cpuMillicores: wl.cpuMillicores, memoryBytes: Number(wl.memoryBytes) } });
@@ -1512,11 +1680,110 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         actor: currentActor(),
         workloadId: item.id,
         fromInstallationId: ctx.identity.installationId,
-        toInstallationId: input.requestingInstallationId,
+        toInstallationId: authenticatedPeerInstallId,
       });
       void this.executeRemoteAttempt(orgId, item.id, ctx.peer.id).catch(() => undefined);
     }
     return { claimed: claimed.map((c) => c.id) };
+  }
+
+  /**
+   * Autonomous pull-based work stealing initiator.
+   * When this node has idle verified contribution capacity and is healthy/normal,
+   * poll authorized peers advertising queued excess work and request bounded pending tasks.
+   */
+  async attemptWorkStealing(orgId: string): Promise<{ stolenCount: number; attemptedPeers: number }> {
+    if (this.stealing) return { stolenCount: 0, attemptedPeers: 0 };
+    this.stealing = true;
+    try {
+      const cfg = await this.scheduler.ensureConfig(orgId);
+      if (!cfg.resourceSharingEnabled || !cfg.workStealingEnabled) {
+        return { stolenCount: 0, attemptedPeers: 0 };
+      }
+
+      const policy = await this.policyService.ensureLocalPolicy(orgId);
+      if (!policy.enabled || policy.emergencyStopActive || policy.mode === 'disabled') {
+        return { stolenCount: 0, attemptedPeers: 0 };
+      }
+
+      const overload = await this.scheduler.evaluateOverload(orgId, { recordTransition: false });
+      if (overload.state !== 'normal' || overload.queuedCount > 0) {
+        return { stolenCount: 0, attemptedPeers: 0 };
+      }
+
+      const localAdv = await this.policyService.refreshLocalSnapshot(orgId).catch(() => null);
+      if (!localAdv || !localAdv.capacity.eligible) {
+        return { stolenCount: 0, attemptedPeers: 0 };
+      }
+      const freeSlots = localAdv.capacity.maxConcurrentWorkloads - localAdv.capacity.activeWorkloadsCount;
+      if (freeSlots <= 0 || localAdv.capacity.eligibleCpuMillicores < 100 || localAdv.capacity.eligibleMemoryBytes < 32 * 1024 * 1024) {
+        return { stolenCount: 0, attemptedPeers: 0 };
+      }
+      const supportedRuntimes = localAdv.supportedRuntimes.filter((r) => r === 'docker');
+      if (!supportedRuntimes.length) return { stolenCount: 0, attemptedPeers: 0 };
+
+      const identity = await this.identityService.ensureIdentity(orgId);
+      const peers = await this.prisma.connectPeer.findMany({
+        where: { organizationId: orgId, trustStatus: 'trusted', availabilityStatus: 'online' },
+        orderBy: { lastLatencyMs: 'asc' },
+      });
+
+      const nowMs = Date.now();
+      let stolenCount = 0;
+      let attemptedPeers = 0;
+
+      for (const peer of peers) {
+        if (!peer.outboundPermissions.includes('compute:assistance:request') && !peer.outboundPermissions.includes('compute:capacity:read')) {
+          continue;
+        }
+        const cooldown = this.stealCooldownUntil.get(peer.peerInstallationId) ?? 0;
+        if (cooldown > nowMs) continue;
+
+        let queueInfo = this.syncPeer.getPeerQueueStatus(peer.peerInstallationId);
+        if (!queueInfo) {
+          const synced = await this.syncPeer.syncOne(identity, peer).catch(() => null);
+          queueInfo = synced?.cooperationStatus
+            ? {
+                overloaded: synced.cooperationStatus.overloaded,
+                stealableQueuedCount: synced.cooperationStatus.stealableQueuedCount,
+                oldestQueueWaitSec: synced.cooperationStatus.oldestQueueWaitSec,
+                updatedAtMs: Date.now(),
+              }
+            : null;
+        }
+        if (!queueInfo || (!queueInfo.overloaded && queueInfo.stealableQueuedCount <= 0)) {
+          continue;
+        }
+
+        attemptedPeers++;
+        try {
+          const res = await this.peerClient.callTrustedPeer<{ claimed: string[] }>({
+            identity,
+            peer,
+            method: 'POST',
+            path: '/api/v1/connect/peer/compute/steal',
+            body: {
+              requestingInstallationId: identity.installationId,
+              maxTasks: Math.min(2, freeSlots),
+              availableCpuMillicores: localAdv.capacity.eligibleCpuMillicores,
+              availableMemoryBytes: localAdv.capacity.eligibleMemoryBytes,
+              availableStorageBytes: localAdv.capacity.eligibleStorageBytes,
+              arch: localAdv.inventory.arch,
+              supportedRuntimes,
+            },
+            timeoutMs: 6_000,
+          });
+          const count = res.data?.claimed?.length ?? 0;
+          stolenCount += count;
+          this.stealCooldownUntil.set(peer.peerInstallationId, Date.now() + (count > 0 ? 750 : 2500));
+        } catch {
+          this.stealCooldownUntil.set(peer.peerInstallationId, Date.now() + 5000);
+        }
+      }
+      return { stolenCount, attemptedPeers };
+    } finally {
+      this.stealing = false;
+    }
   }
 
   private async finalizeSuccess(
@@ -1533,61 +1800,89 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     },
   ) {
     const now = new Date();
-    const manifestNoData = res.outputFiles.map(({ relativePath, sha256, sizeBytes }) => ({ relativePath, sha256, sizeBytes }));
+    const manifestNoData = res.outputFiles.map(({ relativePath, sha256, sizeBytes, storageRef }) => ({
+      relativePath,
+      sha256,
+      sizeBytes,
+      ...(storageRef ? { storageRef } : {}),
+    }));
 
-    await this.prisma.computeExecutionAttempt.update({
-      where: { id: attemptId },
-      data: {
-        state: 'completed',
-        exitCode: res.exitCode,
-        cleanupStatus: res.cleanupStatus,
-        logs: res.logs.slice(-8192),
-        outputManifest: JSON.parse(JSON.stringify(manifestNoData)),
-        endedAt: now,
-      },
-    });
-    if (res.outputFiles.length > 0) {
-      await this.prisma.computeArtifact.createMany({
-        data: res.outputFiles.map((f) => ({
+    const accepted = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${workloadId} FOR UPDATE`;
+      const [wl, att] = await Promise.all([
+        tx.computeWorkload.findUnique({ where: { id: workloadId } }),
+        tx.computeExecutionAttempt.findUnique({ where: { id: attemptId } }),
+      ]);
+      if (!wl || !att || att.fenced) return false;
+      if (TERMINAL_STATES.has(wl.state as ComputeWorkloadState)) return false;
+      if (wl.activeAttemptId && wl.activeAttemptId !== attemptId) return false;
+
+      await tx.computeExecutionAttempt.update({
+        where: { id: attemptId },
+        data: {
+          state: 'completed',
+          exitCode: res.exitCode,
+          cleanupStatus: res.cleanupStatus,
+          logs: res.logs.slice(-8192),
+          outputManifest: JSON.parse(JSON.stringify(manifestNoData)),
+          endedAt: now,
+        },
+      });
+      if (res.outputFiles.length > 0) {
+        await tx.computeArtifact.createMany({
+          data: res.outputFiles.map((f) => ({
+            organizationId: orgId,
+            workloadId,
+            direction: 'output',
+            relativePath: f.relativePath,
+            sha256: f.sha256,
+            sizeBytes: BigInt(f.sizeBytes),
+            format: 'file',
+            transferMode: f.dataBase64 ? 'inline' : 'stream',
+            transferStatus: 'complete',
+            bytesTransferred: BigInt(f.sizeBytes),
+            storageRef: f.dataBase64 ? `inline:${f.dataBase64}` : (f.storageRef ?? null),
+          })),
+        });
+      }
+      await tx.computeWorkload.update({
+        where: { id: workloadId },
+        data: {
+          state: 'completed',
+          outputManifest: JSON.parse(JSON.stringify(manifestNoData)),
+          resultSummary: {
+            exitCode: res.exitCode,
+            outputCount: res.outputFiles.length,
+            totalOutputBytes: res.outputFiles.reduce((s, f) => s + f.sizeBytes, 0),
+            outputsInline: res.outputFiles
+              .filter((f) => f.dataBase64 && f.dataBase64.length <= 88_000)
+              .map((f) => ({ relativePath: f.relativePath, sha256: f.sha256, dataBase64: f.dataBase64 })),
+          },
+          logsTail: res.logs.slice(-4096),
+          failureReason: null,
+          completedAt: now,
+        },
+      });
+      await tx.computeWorkloadEvent.create({
+        data: {
           organizationId: orgId,
           workloadId,
-          direction: 'output',
-          relativePath: f.relativePath,
-          sha256: f.sha256,
-          sizeBytes: BigInt(f.sizeBytes),
-          format: 'file',
-          storageRef: f.dataBase64 ? `inline:${f.dataBase64}` : null,
-        })),
-      });
-    }
-    await this.prisma.computeWorkload.update({
-      where: { id: workloadId },
-      data: {
-        state: 'completed',
-        outputManifest: JSON.parse(JSON.stringify(manifestNoData)),
-        resultSummary: {
-          exitCode: res.exitCode,
-          outputCount: res.outputFiles.length,
-          totalOutputBytes: res.outputFiles.reduce((s, f) => s + f.sizeBytes, 0),
-          outputsInline: res.outputFiles.filter((f) => f.dataBase64).map((f) => ({ relativePath: f.relativePath, sha256: f.sha256, dataBase64: f.dataBase64 })),
+          attemptId,
+          eventType: 'completed',
+          previousState: 'running',
+          nextState: 'completed',
+          actorInstallationId: res.actorInstallationId,
+          detail: `Workload completed with exit 0 and ${res.outputFiles.length} verified output(s)`,
         },
-        logsTail: res.logs.slice(-4096),
-        failureReason: null,
-        completedAt: now,
-      },
+      });
+      return true;
     });
-    await this.prisma.computeWorkloadEvent.create({
-      data: {
-        organizationId: orgId,
-        workloadId,
-        attemptId,
-        eventType: 'completed',
-        previousState: 'running',
-        nextState: 'completed',
-        actorInstallationId: res.actorInstallationId,
-        detail: `Workload completed with exit 0 and ${res.outputFiles.length} verified output(s)`,
-      },
-    });
+
+    if (!accepted) {
+      this.log.warn(`Ignored fenced or stale completion result for workload ${workloadId} attempt ${attemptId}`);
+      return;
+    }
+
     await this.refreshBatchSummary(orgId, res.batchId);
     if (res.batchId) {
       void this.rebalance(orgId, { trigger: 'overload', refreshPeers: false, maxDispatch: 50 }).catch(() => undefined);
@@ -1606,7 +1901,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     orgId: string,
     workloadId: string,
     attemptId: string | undefined,
-    state: 'failed' | 'cancelled' | 'preempted',
+    state: 'failed' | 'cancelled' | 'preempted' | 'outcome_unknown',
     reason: string,
     extra?: { cleanupStatus?: ComputeCleanupStatus; logs?: string },
   ) {
@@ -1615,7 +1910,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       await this.prisma.computeExecutionAttempt.update({
         where: { id: attemptId },
         data: {
-          state,
+          state: state === 'outcome_unknown' ? 'failed' : state,
+          fenced: true,
           failureReason: reason,
           cleanupStatus: extra?.cleanupStatus ?? 'verified',
           logs: extra?.logs?.slice(-8192) ?? undefined,
@@ -1629,7 +1925,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         state,
         failureReason: reason,
         logsTail: extra?.logs?.slice(-4096) ?? undefined,
-        completedAt: now,
+        completedAt: state === 'outcome_unknown' ? null : now,
       },
     });
     await this.refreshBatchSummary(orgId, wl.batchId);
@@ -1639,7 +1935,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     orgId: string,
     wl: ComputeWorkload,
     reason: string,
-    extra?: { attemptId?: string; preempted?: boolean; exitCode?: number | null; cleanupStatus?: ComputeCleanupStatus; logs?: string },
+    extra?: {
+      attemptId?: string;
+      preempted?: boolean;
+      outcomeUnknown?: boolean;
+      exitCode?: number | null;
+      cleanupStatus?: ComputeCleanupStatus;
+      logs?: string;
+    },
   ) {
     const now = new Date();
     if (extra?.attemptId) {
@@ -1647,6 +1950,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         where: { id: extra.attemptId },
         data: {
           state: extra.preempted ? 'preempted' : 'failed',
+          fenced: true,
           exitCode: extra.exitCode ?? null,
           cleanupStatus: extra.cleanupStatus ?? 'verified',
           logs: extra.logs?.slice(-8192) ?? undefined,
@@ -1656,10 +1960,11 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       }).catch(() => undefined);
     }
 
+    const retrySafe = isWorkloadRetrySafe(wl) && (!extra?.outcomeUnknown || canRetryAfterUnknownOutcome(wl));
     const canRetry =
       wl.hopCount === 0 &&
       wl.retryCount < wl.maxRetries &&
-      (wl.capabilities.includes('restartable') || wl.capabilities.includes('stateless'));
+      retrySafe;
 
     if (canRetry) {
       await this.prisma.computeWorkload.update({
@@ -1668,6 +1973,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           state: 'queued',
           retryCount: { increment: 1 },
           executionInstallationId: null,
+          activeAttemptId: null,
+          claimVersion: { increment: 1 },
           failureReason: reason,
           logsTail: extra?.logs?.slice(-4096) ?? undefined,
         },
@@ -1701,7 +2008,12 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       return;
     }
 
-    await this.markFinalWorkloadState(orgId, wl.id, undefined, extra?.preempted ? 'preempted' : 'failed', reason, extra);
+    const finalState = extra?.outcomeUnknown
+      ? 'outcome_unknown'
+      : extra?.preempted
+        ? 'preempted'
+        : 'failed';
+    await this.markFinalWorkloadState(orgId, wl.id, undefined, finalState, reason, extra);
     if (wl.batchId) {
       void this.rebalance(orgId, { trigger: 'overload', refreshPeers: false, maxDispatch: 50 }).catch(() => undefined);
     }

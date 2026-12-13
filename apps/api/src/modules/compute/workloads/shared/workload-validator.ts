@@ -1,4 +1,12 @@
-import type { ComputeWorkloadCapability, ComputeWorkloadState } from '@servix/types';
+import type {
+  ComputeCheckpointSupport,
+  ComputeDataLocalityMode,
+  ComputePreemptionBehavior,
+  ComputeSideEffectMode,
+  ComputeStateOwnership,
+  ComputeWorkloadCapability,
+  ComputeWorkloadState,
+} from '@servix/types';
 import type { SubmitComputeWorkloadInput } from '@servix/validation';
 import { badRequest } from '../../../../core/errors/problem.js';
 
@@ -6,17 +14,17 @@ export const WORKLOAD_STATE_TRANSITIONS: Record<ComputeWorkloadState, readonly C
   submitted: ['validating', 'cancel_requested', 'cancelled', 'failed'],
   validating: ['queued', 'failed', 'cancelled'],
   queued: ['scheduling', 'preparing', 'running', 'cancel_requested', 'cancelled', 'failed'],
-  scheduling: ['queued', 'reserving', 'preparing', 'running', 'cancel_requested', 'cancelled', 'failed'],
+  scheduling: ['queued', 'reserving', 'transferring', 'preparing', 'running', 'retrying', 'cancel_requested', 'cancelled', 'failed'],
   reserving: ['transferring', 'preparing', 'queued', 'retrying', 'cancel_requested', 'cancelled', 'failed'],
-  transferring: ['preparing', 'retrying', 'cancel_requested', 'cancelled', 'failed', 'outcome_unknown'],
-  preparing: ['running', 'preempted', 'retrying', 'cancel_requested', 'cancelled', 'failed', 'reconciling'],
-  running: ['collecting_results', 'preempted', 'cancel_requested', 'cancelled', 'failed', 'reconciling', 'outcome_unknown'],
+  transferring: ['preparing', 'running', 'queued', 'retrying', 'cancel_requested', 'cancelled', 'failed', 'outcome_unknown'],
+  preparing: ['running', 'queued', 'preempted', 'retrying', 'cancel_requested', 'cancelled', 'failed', 'reconciling'],
+  running: ['collecting_results', 'completed', 'preempted', 'cancel_requested', 'cancelled', 'failed', 'reconciling', 'outcome_unknown'],
   collecting_results: ['completed', 'failed', 'preempted', 'reconciling', 'outcome_unknown'],
   completed: [],
-  failed: ['retrying'],
+  failed: ['retrying', 'queued', 'preparing'],
   cancel_requested: ['cancelled', 'reconciling', 'failed'],
   cancelled: [],
-  preempted: ['retrying', 'queued', 'scheduling', 'cancelled', 'failed'],
+  preempted: ['retrying', 'queued', 'scheduling', 'preparing', 'cancelled', 'failed'],
   retrying: ['queued', 'scheduling', 'failed', 'cancelled'],
   reconciling: ['completed', 'failed', 'cancelled', 'preempted', 'retrying', 'outcome_unknown'],
   outcome_unknown: ['completed', 'failed', 'cancelled', 'preempted', 'retrying'],
@@ -30,13 +38,62 @@ export function assertValidWorkloadTransition(from: ComputeWorkloadState, to: Co
   }
 }
 
+export interface WorkloadSemantics {
+  capabilities: readonly string[];
+  distributionStrategy: string;
+  hopCount: number;
+  sideEffects: ComputeSideEffectMode | string;
+  idempotent: boolean;
+  duplicateExecutionTolerant: boolean;
+  stateOwnership: ComputeStateOwnership | string;
+  checkpointSupport?: ComputeCheckpointSupport | string;
+  preemptionBehavior?: ComputePreemptionBehavior | string;
+  dataLocality: ComputeDataLocalityMode | string;
+}
+
+export function isWorkloadRetrySafe(wl: Pick<WorkloadSemantics, 'capabilities' | 'sideEffects' | 'idempotent' | 'stateOwnership'>): boolean {
+  const retryCap = wl.capabilities.includes('restartable') || wl.capabilities.includes('stateless');
+  if (!retryCap) return false;
+  if (wl.sideEffects === 'none') return true;
+  if (wl.sideEffects === 'idempotent' && wl.idempotent) return true;
+  return false;
+}
+
+export function canRetryAfterUnknownOutcome(
+  wl: Pick<WorkloadSemantics, 'capabilities' | 'sideEffects' | 'idempotent' | 'stateOwnership' | 'duplicateExecutionTolerant'>,
+): boolean {
+  return isWorkloadRetrySafe(wl) && wl.duplicateExecutionTolerant === true;
+}
+
+export function isRemoteExecutionEligible(
+  capabilities: readonly string[],
+  strategy: string,
+  hopCount: number,
+  semantics?: {
+    dataLocality?: string;
+    sideEffects?: string;
+    idempotent?: boolean;
+  },
+): boolean {
+  if (hopCount >= 1) return false;
+  if (strategy === 'local_only') return false;
+  if (semantics?.dataLocality === 'strict_local') return false;
+  return capabilities.includes('remotely_executable') && !capabilities.includes('local_only');
+}
+
 export function validateWorkloadDefinition(input: SubmitComputeWorkloadInput): void {
   if (input.runtime === 'restricted_host') {
     throw badRequest('UNSUPPORTED_WORKLOAD_RUNTIME', 'General-purpose workloads cannot invoke the restricted diagnostic host runtime directly');
   }
+  if (input.runtime === 'kvm_libvirt') {
+    throw badRequest('UNSUPPORTED_WORKLOAD_RUNTIME', 'KVM/libvirt workload execution driver is not registered in this release; select docker');
+  }
   const caps = new Set<ComputeWorkloadCapability>(input.capabilities);
   if (caps.has('preemptible') && caps.has('non_preemptible')) {
     throw badRequest('INVALID_WORKLOAD_CAPABILITIES', 'Workload cannot be both preemptible and non_preemptible');
+  }
+  if (caps.has('stateless') && caps.has('stateful')) {
+    throw badRequest('INVALID_WORKLOAD_CAPABILITIES', 'Workload cannot be both stateless and stateful');
   }
   if (caps.has('local_only') && caps.has('remotely_executable')) {
     throw badRequest('INVALID_WORKLOAD_CAPABILITIES', 'Workload marked local_only cannot also claim remotely_executable');
@@ -44,8 +101,32 @@ export function validateWorkloadDefinition(input: SubmitComputeWorkloadInput): v
   if (caps.has('local_only') && input.distributionStrategy !== 'local_only') {
     throw badRequest('INVALID_WORKLOAD_STRATEGY', 'local_only workloads must use distributionStrategy="local_only"');
   }
-  if (input.distributionStrategy !== 'local_only' && !caps.has('remotely_executable') && !caps.has('local_only')) {
-    throw badRequest('INVALID_WORKLOAD_STRATEGY', 'Non-local distribution strategies require capability "remotely_executable"');
+  if (input.distributionStrategy !== 'local_only' && !caps.has('remotely_executable')) {
+    throw badRequest('INVALID_WORKLOAD_STRATEGY', 'Non-local distribution strategies require explicit capability "remotely_executable"');
+  }
+  if (caps.has('remotely_executable') && input.dataLocality === 'strict_local') {
+    throw badRequest(
+      'INVALID_DATA_LOCALITY',
+      'Remotely executable workloads must explicitly declare dataLocality as "any" or "prefer_local"',
+    );
+  }
+  if (input.workStealEligible && (!caps.has('remotely_executable') || input.distributionStrategy === 'local_only' || input.dataLocality === 'strict_local')) {
+    throw badRequest(
+      'INVALID_WORK_STEAL_DECLARATION',
+      'Work stealing requires remotely_executable capability, non-local distributionStrategy, and non-strict dataLocality',
+    );
+  }
+  if (input.maxRetries > 0 && !isWorkloadRetrySafe(input)) {
+    throw badRequest(
+      'UNSAFE_RETRY_DECLARATION',
+      'Automatic retries (maxRetries > 0) require restartable/stateless capability and sideEffects="none" or idempotent=true',
+    );
+  }
+  if (input.preemptionBehavior === 'terminate_and_retry' && (!caps.has('preemptible') || !isWorkloadRetrySafe(input))) {
+    throw badRequest(
+      'UNSAFE_PREEMPTION_DECLARATION',
+      'preemptionBehavior="terminate_and_retry" requires preemptible capability and retry-safe semantics',
+    );
   }
   const [repo, pinnedDigest] = input.image.split('@');
   if (!repo || (pinnedDigest && pinnedDigest !== input.imageDigest)) {
@@ -61,7 +142,7 @@ export function validateWorkloadDefinition(input: SubmitComputeWorkloadInput): v
 }
 
 /**
- * Reject cyclic task dependency graphs (including self-dependencies) via Kahn / DFS ordering
+ * Reject cyclic task dependency graphs (including self-dependencies) via DFS ordering
  * before persisting any edges.
  */
 export function validateAcyclicDependencyGraph(
@@ -96,10 +177,4 @@ export function validateAcyclicDependencyGraph(
   };
 
   for (const n of nodes) dfs(n);
-}
-
-export function isRemoteExecutionEligible(capabilities: readonly string[], strategy: string, hopCount: number): boolean {
-  if (hopCount >= 1) return false;
-  if (strategy === 'local_only') return false;
-  return capabilities.includes('remotely_executable') && !capabilities.includes('local_only');
 }

@@ -1,5 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import type {
   ComputeAggregatePoolView,
   ComputeCapacityAdvertisement,
@@ -7,6 +8,7 @@ import type {
   ComputeContributionPolicyView,
   ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
+  ComputeImagePullStatusView,
   ComputeNodeHardwareInventory,
   ComputeOverloadStatusView,
   ComputePeerGrantView,
@@ -14,6 +16,7 @@ import type {
   ComputeProtectionStatusView,
   ComputeReservationView,
   ComputeSchedulerConfigView,
+  ComputeSchedulingDryRunView,
   ComputeWorkloadBatchView,
   ComputeWorkloadView,
 } from '@servix/types';
@@ -24,6 +27,7 @@ import {
   runComputeDiagnosticSchema,
   submitComputeBatchSchema,
   submitComputeWorkloadSchema,
+  toggleResourceSharingSchema,
   updateComputePolicySchema,
   updateComputeSchedulerConfigSchema,
   upsertComputePeerGrantSchema,
@@ -33,13 +37,16 @@ import {
   type RunComputeDiagnosticInput,
   type SubmitComputeBatchInput,
   type SubmitComputeWorkloadInput,
+  type ToggleResourceSharingInput,
   type UpdateComputePolicyInput,
   type UpdateComputeSchedulerConfigInput,
   type UpsertComputePeerGrantInput,
 } from '@servix/validation';
 import { z } from 'zod';
+import { currentOrgId } from '../../core/context/request-context.js';
 import { RequireStepUp } from '../../core/auth/step-up.js';
 import { zod } from '../../core/http/zod-validation.pipe.js';
+import { HostAgentClient } from '../../core/host-agent/host-agent.client.js';
 import { RequirePermission } from '../../core/rbac/rbac.js';
 import { GetComputeCapacityQuery } from './capacity/queries/get-capacity.query.js';
 import { GetComputePoolQuery } from './capacity/queries/get-pool.query.js';
@@ -64,6 +71,8 @@ import { UpdateComputeSchedulerConfigCommand } from './scheduler/commands/update
 import { GetComputeCooperationSummaryQuery } from './scheduler/queries/get-cooperation-summary.query.js';
 import { GetComputeOverloadStatusQuery } from './scheduler/queries/get-overload-status.query.js';
 import { GetComputeSchedulerConfigQuery } from './scheduler/queries/get-scheduler-config.query.js';
+import { ComputeSchedulerService } from './scheduler/scheduler.service.js';
+import { ComputeArtifactTransferService } from './workloads/artifact-transfer.service.js';
 import { CancelComputeWorkloadCommand } from './workloads/commands/cancel-workload.command.js';
 import { SubmitComputeBatchCommand } from './workloads/commands/submit-batch.command.js';
 import { SubmitComputeWorkloadCommand } from './workloads/commands/submit-workload.command.js';
@@ -79,6 +88,11 @@ const workloadsQuery = z.object({
   state: z.string().max(40).optional(),
 });
 const poolQuery = z.object({ refresh: z.enum(['0', '1', 'true', 'false']).optional() });
+const sha256Param = z.string().regex(/^[a-f0-9]{64}$/).meta({ example: 'a'.repeat(64) });
+const uploadArtifactQuery = z.object({
+  sha256: sha256Param,
+  totalBytes: z.coerce.number().int().min(1).max(2 * 1024 ** 3),
+});
 
 @ApiTags('Servix Compute')
 @Controller('compute')
@@ -113,6 +127,9 @@ export class ComputeController {
     private readonly getOverloadQ: GetComputeOverloadStatusQuery,
     private readonly getCooperationQ: GetComputeCooperationSummaryQuery,
     private readonly rebalanceCmd: TriggerComputeRebalanceCommand,
+    private readonly schedulerService: ComputeSchedulerService,
+    private readonly artifactTransfer: ComputeArtifactTransferService,
+    private readonly hostAgent: HostAgentClient,
   ) {}
 
   @Get('pool')
@@ -341,5 +358,52 @@ export class ComputeController {
   @ApiOperation({ summary: 'Trigger cooperative scheduling evaluation and queue rebalance' })
   rebalance() {
     return this.rebalanceCmd.execute();
+  }
+
+  @Put('sharing')
+  @RequirePermission('compute:scheduler:manage')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Enable or disable the Resource Sharing master switch across incoming and outgoing Compute operations' })
+  toggleSharing(@Body(zod(toggleResourceSharingSchema)) body: ToggleResourceSharingInput): Promise<ComputeSchedulerConfigView> {
+    return this.schedulerService.toggleResourceSharing(currentOrgId(), body);
+  }
+
+  @Post('scheduler/dry-run')
+  @HttpCode(200)
+  @RequirePermission('compute:assistance:monitor')
+  @ApiOperation({ summary: 'Evaluate network-aware distribution decision without reserving resources or starting execution' })
+  dryRunScheduler(@Body(zod(submitComputeWorkloadSchema)) body: SubmitComputeWorkloadInput): Promise<ComputeSchedulingDryRunView> {
+    return this.schedulerService.dryRunSchedule(currentOrgId(), body);
+  }
+
+  @Put('workloads/artifacts/upload')
+  @RequirePermission('compute:workloads:submit')
+  @ApiOperation({ summary: 'Stream a large SHA-256 verified input artifact into the local Compute artifact store' })
+  uploadInputArtifact(
+    @Query(zod(uploadArtifactQuery)) q: { sha256: string; totalBytes: number },
+    @Req() req: Request,
+  ) {
+    return this.artifactTransfer.stageClientInputToLocalCache(q.sha256, q.totalBytes, req);
+  }
+
+  @Get('images/pulls')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'List active and recent Docker image preparations and cache pulls on this node' })
+  getImagePulls(): Promise<{ pulls: ComputeImagePullStatusView[] }> {
+    return this.hostAgent
+      .get<{ pulls: ComputeImagePullStatusView[] }>('/v1/compute/images/pulls')
+      .catch(() => ({ pulls: [] }));
+  }
+
+  @Get('workloads/:id/artifacts/:sha256/download')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'Stream a verified input or output artifact file directly from host-agent or peer CAS' })
+  @ApiOkResponse({ description: 'Verified artifact binary stream', content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } })
+  downloadArtifact(
+    @Param('id', zod(uuidParam)) id: string,
+    @Param('sha256', zod(sha256Param)) sha256: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.artifactTransfer.downloadArtifactToClient(currentOrgId(), id, sha256, res);
   }
 }

@@ -444,6 +444,13 @@
     "$ref": "#/components/schemas/ComputeReservationView"
    }
   },
+  "ComputeController_dryRunScheduler": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeSchedulingDryRunView"
+   }
+  },
   "ComputeController_emergencyStop": {
    "body": true,
    "contentType": "application/json",
@@ -468,6 +475,24 @@
    "contentType": "application/json",
    "schema": {
     "$ref": "#/components/schemas/ComputeCooperationSummaryView"
+   }
+  },
+  "ComputeController_getImagePulls": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "pulls": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/ComputeImagePullStatusView"
+      }
+     }
+    },
+    "required": [
+     "pulls"
+    ]
    }
   },
   "ComputeController_getOverload": {
@@ -668,6 +693,13 @@
     "$ref": "#/components/schemas/ComputeWorkloadView"
    }
   },
+  "ComputeController_toggleSharing": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeSchedulerConfigView"
+   }
+  },
   "ComputeController_updatePolicy": {
    "body": true,
    "contentType": "application/json",
@@ -682,11 +714,76 @@
     "$ref": "#/components/schemas/ComputeSchedulerConfigView"
    }
   },
+  "ComputeController_uploadInputArtifact": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sha256": {
+      "type": "string"
+     },
+     "sizeBytes": {
+      "type": "number"
+     },
+     "complete": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sha256",
+     "sizeBytes",
+     "complete"
+    ]
+   }
+  },
   "ComputeController_upsertPeerGrant": {
    "body": true,
    "contentType": "application/json",
    "schema": {
     "$ref": "#/components/schemas/ComputePeerGrantView"
+   }
+  },
+  "ComputePeerController_artifactHead": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ComputePeerController_artifactUpload": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sha256": {
+      "type": "string"
+     },
+     "sizeBytes": {
+      "type": "number"
+     },
+     "bytesReceived": {
+      "type": "number"
+     },
+     "complete": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "sha256",
+     "sizeBytes",
+     "bytesReceived",
+     "complete"
+    ]
    }
   },
   "ComputePeerController_cancelWorkload": {
@@ -705,6 +802,21 @@
    }
   },
   "ComputePeerController_capacity": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ComputePeerController_probe": {
    "body": true,
    "contentType": "application/json",
    "schema": {
@@ -13680,6 +13792,54 @@
     "error"
    ]
   },
+  "ComputeArtifactProgressView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "direction": {
+     "type": "string",
+     "enum": [
+      "output",
+      "input"
+     ]
+    },
+    "relativePath": {
+     "type": "string"
+    },
+    "sha256": {
+     "type": "string"
+    },
+    "sizeBytes": {
+     "type": "number"
+    },
+    "transferMode": {
+     "type": "string",
+     "enum": [
+      "inline",
+      "stream",
+      "cached"
+     ]
+    },
+    "transferStatus": {
+     "type": "string"
+    },
+    "bytesTransferred": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "id",
+    "direction",
+    "relativePath",
+    "sha256",
+    "sizeBytes",
+    "transferMode",
+    "transferStatus",
+    "bytesTransferred"
+   ]
+  },
   "ComputeAssistanceSessionView": {
    "type": "object",
    "properties": {
@@ -13871,6 +14031,41 @@
        "INSUFFICIENT_STORAGE"
       ]
      }
+    },
+    "cooperationStatus": {
+     "type": "object",
+     "properties": {
+      "overloaded": {
+       "type": "boolean"
+      },
+      "overloadDimensions": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "network",
+         "storage",
+         "memory",
+         "queue",
+         "cpu",
+         "io",
+         "service_health"
+        ]
+       }
+      },
+      "stealableQueuedCount": {
+       "type": "number"
+      },
+      "oldestQueueWaitSec": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "overloaded",
+      "overloadDimensions",
+      "stealableQueuedCount",
+      "oldestQueueWaitSec"
+     ]
     }
    },
    "required": [
@@ -14171,6 +14366,34 @@
       "type": "string"
      }
     },
+    "allowImagePull": {
+     "type": "boolean"
+    },
+    "approvedRegistries": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "approvedImagePatterns": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "maxImageCacheBytes": {
+     "type": "number"
+    },
+    "maxConcurrentImagePulls": {
+     "type": "number"
+    },
+    "maxArtifactCacheBytes": {
+     "type": "number"
+    },
+    "maxPeerTransferBps": {
+     "type": "number",
+     "nullable": true
+    },
     "emergencyStopActive": {
      "type": "boolean"
     },
@@ -14252,6 +14475,21 @@
     "installationId": {
      "type": "string"
     },
+    "resourceSharingEnabled": {
+     "type": "boolean"
+    },
+    "contributingResourcesEnabled": {
+     "type": "boolean"
+    },
+    "receivingAssistanceEnabled": {
+     "type": "boolean"
+    },
+    "autoDistributionEnabled": {
+     "type": "boolean"
+    },
+    "workStealingEnabled": {
+     "type": "boolean"
+    },
     "overload": {
      "$ref": "#/components/schemas/ComputeOverloadStatusView"
     },
@@ -14262,6 +14500,25 @@
      "type": "number"
     },
     "activeProvidingPeers": {
+     "type": "number"
+    },
+    "localWorkloadsCount": {
+     "type": "number"
+    },
+    "remoteWorkloadsCount": {
+     "type": "number"
+    },
+    "incomingWorkloadsCount": {
+     "type": "number"
+    },
+    "outgoingWorkloadsCount": {
+     "type": "number"
+    },
+    "distributedEligiblePct": {
+     "type": "number",
+     "nullable": true
+    },
+    "totalDataTransferredBytes": {
      "type": "number"
     },
     "totalTasksOffloaded": {
@@ -14282,6 +14539,12 @@
     "totalMemoryConsumedBytes": {
      "type": "number"
     },
+    "peerNetworkMetrics": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputePeerNetworkMetricsView"
+     }
+    },
     "sessions": {
      "type": "array",
      "items": {
@@ -14297,6 +14560,11 @@
    },
    "required": [
     "installationId",
+    "resourceSharingEnabled",
+    "contributingResourcesEnabled",
+    "receivingAssistanceEnabled",
+    "autoDistributionEnabled",
+    "workStealingEnabled",
     "overload",
     "scheduler",
     "activeRequestingPeers",
@@ -14371,6 +14639,10 @@
      "nullable": true
     },
     "frequencyMhz": {
+     "type": "number",
+     "nullable": true
+    },
+    "runnableTasks": {
      "type": "number",
      "nullable": true
     },
@@ -14724,6 +14996,108 @@
     "adminEligible"
    ]
   },
+  "ComputeImagePullStatusView": {
+   "type": "object",
+   "properties": {
+    "imageRef": {
+     "type": "string"
+    },
+    "repository": {
+     "type": "string"
+    },
+    "digest": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "failed",
+      "cancelled",
+      "pulling",
+      "verifying",
+      "ready"
+     ]
+    },
+    "source": {
+     "type": "string",
+     "enum": [
+      "preloaded",
+      "pulled"
+     ]
+    },
+    "bytesDownloaded": {
+     "type": "number"
+    },
+    "sizeBytes": {
+     "type": "number",
+     "nullable": true
+    },
+    "startedAt": {
+     "type": "string"
+    },
+    "completedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "error": {
+     "type": "string",
+     "nullable": true
+    },
+    "waiters": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "imageRef",
+    "repository",
+    "digest",
+    "state",
+    "source",
+    "bytesDownloaded",
+    "sizeBytes",
+    "startedAt",
+    "completedAt",
+    "error",
+    "waiters"
+   ]
+  },
+  "ComputeIoInventory": {
+   "type": "object",
+   "properties": {
+    "psiSomeAvg10": {
+     "type": "number",
+     "nullable": true
+    },
+    "psiFullAvg10": {
+     "type": "number",
+     "nullable": true
+    },
+    "readBps": {
+     "type": "number",
+     "nullable": true
+    },
+    "writeBps": {
+     "type": "number",
+     "nullable": true
+    },
+    "busyPct": {
+     "type": "number",
+     "nullable": true
+    },
+    "awaitMs": {
+     "type": "number",
+     "nullable": true
+    }
+   },
+   "required": [
+    "psiSomeAvg10",
+    "psiFullAvg10",
+    "readBps",
+    "writeBps",
+    "busyPct",
+    "awaitMs"
+   ]
+  },
   "ComputeMemoryInventory": {
    "type": "object",
    "properties": {
@@ -14852,6 +15226,9 @@
      "items": {
       "$ref": "#/components/schemas/ComputeGpuInventory"
      }
+    },
+    "io": {
+     "$ref": "#/components/schemas/ComputeIoInventory"
     },
     "network": {
      "$ref": "#/components/schemas/ComputeNetworkInventory"
@@ -15038,6 +15415,9 @@
     "installationId": {
      "type": "string"
     },
+    "resourceSharingEnabled": {
+     "type": "boolean"
+    },
     "state": {
      "type": "string",
      "enum": [
@@ -15088,6 +15468,43 @@
      "type": "number",
      "nullable": true
     },
+    "diskAwaitMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "swapUsedPct": {
+     "type": "number",
+     "nullable": true
+    },
+    "storageLowestFreePct": {
+     "type": "number",
+     "nullable": true
+    },
+    "networkUtilizationPct": {
+     "type": "number",
+     "nullable": true
+    },
+    "unhealthyServices": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "overloadDimensions": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "network",
+       "storage",
+       "memory",
+       "queue",
+       "cpu",
+       "io",
+       "service_health"
+      ]
+     }
+    },
     "queuedCount": {
      "type": "number"
     },
@@ -15136,6 +15553,16 @@
     "sustainedHits",
     "requiredSamples",
     "evaluatedAt"
+   ]
+  },
+  "ComputePeerConnectionClass": {
+   "type": "string",
+   "enum": [
+    "unknown",
+    "loopback",
+    "lan",
+    "vpn",
+    "internet"
    ]
   },
   "ComputePeerGrantView": {
@@ -15215,6 +15642,63 @@
     "revokedAt",
     "createdAt",
     "updatedAt"
+   ]
+  },
+  "ComputePeerNetworkMetricsView": {
+   "type": "object",
+   "properties": {
+    "peerId": {
+     "type": "string"
+    },
+    "peerInstallationId": {
+     "type": "string"
+    },
+    "displayName": {
+     "type": "string"
+    },
+    "connectionClass": {
+     "$ref": "#/components/schemas/ComputePeerConnectionClass"
+    },
+    "rttMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "jitterMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "packetLossPct": {
+     "type": "number",
+     "nullable": true
+    },
+    "throughputBytesPerSec": {
+     "type": "number",
+     "nullable": true
+    },
+    "measurementSource": {
+     "type": "string",
+     "enum": [
+      "unavailable",
+      "measured",
+      "probe"
+     ]
+    },
+    "measuredAt": {
+     "type": "string",
+     "nullable": true
+    }
+   },
+   "required": [
+    "peerId",
+    "peerInstallationId",
+    "displayName",
+    "connectionClass",
+    "rttMs",
+    "jitterMs",
+    "packetLossPct",
+    "throughputBytesPerSec",
+    "measurementSource",
+    "measuredAt"
    ]
   },
   "ComputeProtectionEventView": {
@@ -15582,6 +16066,9 @@
     "installationId": {
      "type": "string"
     },
+    "resourceSharingEnabled": {
+     "type": "boolean"
+    },
     "mode": {
      "type": "string",
      "enum": [
@@ -15616,6 +16103,21 @@
     "cpuPsiOverloadThreshold": {
      "type": "number"
     },
+    "memoryPsiOverloadThreshold": {
+     "type": "number"
+    },
+    "ioPsiOverloadThreshold": {
+     "type": "number"
+    },
+    "networkUtilizationThresholdPct": {
+     "type": "number"
+    },
+    "diskLatencyThresholdMs": {
+     "type": "number"
+    },
+    "minStorageFreePct": {
+     "type": "number"
+    },
     "queueBacklogThreshold": {
      "type": "number"
     },
@@ -15635,6 +16137,9 @@
      "type": "number"
     },
     "minEstimatedBenefitMs": {
+     "type": "number"
+    },
+    "minEstimatedImprovementPct": {
      "type": "number"
     },
     "currentOverloadState": {
@@ -15670,6 +16175,7 @@
    "required": [
     "id",
     "installationId",
+    "resourceSharingEnabled",
     "mode",
     "consumptionEnabled",
     "assistanceEnabled",
@@ -15717,8 +16223,44 @@
     "estimatedTransferMs": {
      "type": "number"
     },
+    "estimatedLocalCompletionMs": {
+     "type": "number"
+    },
+    "estimatedRemoteCompletionMs": {
+     "type": "number"
+    },
     "estimatedBenefitMs": {
      "type": "number"
+    },
+    "estimatedImprovementPct": {
+     "type": "number"
+    },
+    "envPrepMs": {
+     "type": "number"
+    },
+    "cachedDependenciesUsed": {
+     "type": "boolean"
+    },
+    "networkClass": {
+     "type": "string",
+     "enum": [
+      "unknown",
+      "loopback",
+      "lan",
+      "vpn",
+      "internet"
+     ]
+    },
+    "measuredRttMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "measuredThroughputBps": {
+     "type": "number",
+     "nullable": true
+    },
+    "telemetryMeasured": {
+     "type": "boolean"
     },
     "rejectionReason": {
      "type": "string",
@@ -15819,6 +16361,76 @@
     "reason",
     "candidates",
     "createdAt"
+   ]
+  },
+  "ComputeSchedulingDryRunView": {
+   "type": "object",
+   "properties": {
+    "evaluatedAt": {
+     "type": "string"
+    },
+    "resourceSharingEnabled": {
+     "type": "boolean"
+    },
+    "wouldDistribute": {
+     "type": "boolean"
+    },
+    "decision": {
+     "type": "string",
+     "enum": [
+      "rejected",
+      "scheduled_remote",
+      "scheduled_local",
+      "deferred"
+     ]
+    },
+    "recommendedDestinationInstallationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "recommendedServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "estimatedLocalCompletionMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "estimatedRemoteCompletionMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "estimatedImprovementMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "estimatedImprovementPct": {
+     "type": "number",
+     "nullable": true
+    },
+    "reason": {
+     "type": "string"
+    },
+    "candidates": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeSchedulingCandidateView"
+     }
+    }
+   },
+   "required": [
+    "evaluatedAt",
+    "resourceSharingEnabled",
+    "wouldDistribute",
+    "decision",
+    "recommendedDestinationInstallationId",
+    "recommendedServerName",
+    "estimatedLocalCompletionMs",
+    "estimatedRemoteCompletionMs",
+    "estimatedImprovementMs",
+    "estimatedImprovementPct",
+    "reason",
+    "candidates"
    ]
   },
   "ComputeStoragePoolInventory": {
@@ -16138,6 +16750,14 @@
       "file",
       "tar"
      ]
+    },
+    "transferMode": {
+     "type": "string",
+     "enum": [
+      "inline",
+      "stream",
+      "cached"
+     ]
     }
    },
    "required": [
@@ -16159,6 +16779,10 @@
     },
     "dataBase64": {
      "type": "string"
+    },
+    "storageRef": {
+     "type": "string",
+     "nullable": true
     }
    },
    "required": [
@@ -16394,6 +17018,61 @@
     "allowForwarding": {
      "type": "boolean"
     },
+    "sideEffects": {
+     "type": "string",
+     "enum": [
+      "unknown",
+      "idempotent",
+      "none",
+      "external_state"
+     ]
+    },
+    "idempotent": {
+     "type": "boolean"
+    },
+    "duplicateExecutionTolerant": {
+     "type": "boolean"
+    },
+    "stateOwnership": {
+     "type": "string",
+     "enum": [
+      "shared_stateless",
+      "origin_owned",
+      "external_stateful"
+     ]
+    },
+    "checkpointSupport": {
+     "type": "string",
+     "enum": [
+      "application",
+      "none",
+      "filesystem"
+     ]
+    },
+    "preemptionBehavior": {
+     "type": "string",
+     "enum": [
+      "none",
+      "graceful_only",
+      "terminate_and_retry",
+      "checkpoint_restart"
+     ]
+    },
+    "dataLocality": {
+     "type": "string",
+     "enum": [
+      "any",
+      "prefer_local",
+      "strict_local"
+     ]
+    },
+    "claimVersion": {
+     "type": "number"
+    },
+    "activeAttemptId": {
+     "type": "string",
+     "nullable": true
+    },
     "secretNames": {
      "type": "array",
      "items": {
@@ -16437,6 +17116,12 @@
      "type": "array",
      "items": {
       "$ref": "#/components/schemas/ComputeWorkloadAttemptView"
+     }
+    },
+    "artifacts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/ComputeArtifactProgressView"
      }
     },
     "allocation": {

@@ -42,6 +42,10 @@ export function ComputePoliciesView() {
   const [criticalServices, setCriticalServices] = useState('servix-api,servix-host-agent');
   const [scheduleTz, setScheduleTz] = useState('UTC');
   const [allowDocker, setAllowDocker] = useState(false);
+  const [allowImagePull, setAllowImagePull] = useState(false);
+  const [approvedRegistries, setApprovedRegistries] = useState('');
+  const [approvedImagePatterns, setApprovedImagePatterns] = useState('');
+  const [maxArtifactCacheGib, setMaxArtifactCacheGib] = useState(2);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -60,6 +64,10 @@ export function ComputePoliciesView() {
     setCriticalServices(p.criticalServices.join(', '));
     setScheduleTz(p.scheduleTimezone);
     setAllowDocker(p.allowedRuntimes.includes('docker'));
+    setAllowImagePull(Boolean(p.allowImagePull));
+    setApprovedRegistries((p.approvedRegistries ?? []).join(', '));
+    setApprovedImagePatterns((p.approvedImagePatterns ?? []).join(', '));
+    setMaxArtifactCacheGib(Math.max(0.25, Math.round(((p.maxArtifactCacheBytes ?? 2 * GiB) / GiB) * 100) / 100));
   }, [p, activeId]);
 
   const handleSave = () => {
@@ -90,6 +98,10 @@ export function ComputePoliciesView() {
         approvedStoragePaths: storagePaths.length ? storagePaths : ['/var/lib/servix/compute'],
         criticalServices: services,
         scheduleTimezone: scheduleTz || 'UTC',
+        allowImagePull,
+        approvedRegistries: approvedRegistries.split(',').map((s) => s.trim()).filter(Boolean),
+        approvedImagePatterns: approvedImagePatterns.split(',').map((s) => s.trim()).filter(Boolean),
+        maxArtifactCacheBytes: Math.max(64 * MiB, Math.round(maxArtifactCacheGib * GiB)),
       },
       {
         onSuccess: (updated) => {
@@ -309,6 +321,54 @@ export function ComputePoliciesView() {
                   className="h-[0.95rem] w-[0.95rem] accent-brand"
                 />
                 {t('Allow hardened Docker diagnostic runtime (non-root, --network=none, --cap-drop=ALL)')}
+              </label>
+
+              <label className="flex items-center gap-[0.45rem] text-[0.8rem] text-ink sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={allowImagePull}
+                  disabled={!canManage}
+                  onChange={(e) => setAllowImagePull(e.target.checked)}
+                  className="h-[0.95rem] w-[0.95rem] accent-brand"
+                />
+                {t('Allow policy-controlled Docker image pulls for approved registries & patterns')}
+              </label>
+
+              <label className="block text-[0.78rem] text-ink-2">
+                {t('Approved Container Registries (comma-separated)')}
+                <input
+                  type="text"
+                  value={approvedRegistries}
+                  disabled={!canManage}
+                  placeholder="docker.io, ghcr.io"
+                  onChange={(e) => setApprovedRegistries(e.target.value)}
+                  className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.84rem] text-white"
+                />
+              </label>
+
+              <label className="block text-[0.78rem] text-ink-2">
+                {t('Approved Image Patterns (comma-separated)')}
+                <input
+                  type="text"
+                  value={approvedImagePatterns}
+                  disabled={!canManage}
+                  placeholder="library/alpine, myorg/*"
+                  onChange={(e) => setApprovedImagePatterns(e.target.value)}
+                  className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.84rem] text-white"
+                />
+              </label>
+
+              <label className="block text-[0.78rem] text-ink-2">
+                {t('Max Artifact CAS Cache (GiB)')}
+                <input
+                  type="number"
+                  min={0.25}
+                  step={0.5}
+                  value={maxArtifactCacheGib}
+                  disabled={!canManage}
+                  onChange={(e) => setMaxArtifactCacheGib(Number(e.target.value))}
+                  className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.84rem] text-white"
+                />
               </label>
             </div>
 

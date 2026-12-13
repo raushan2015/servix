@@ -22,6 +22,7 @@ import {
   useMobileRebalanceCompute,
   useMobileReleaseComputeReservation,
   useMobileRunComputeDiagnostic,
+  useMobileToggleResourceSharing,
   useMobileUpdateComputePolicy,
   useMobileUpdateComputeScheduler,
 } from './api/actions';
@@ -29,6 +30,7 @@ import {
   useMobileComputeBatches,
   useMobileComputeCooperation,
   useMobileComputeDiagnostics,
+  useMobileComputeImagePulls,
   useMobileComputePolicy,
   useMobileComputePool,
   useMobileComputeProtection,
@@ -104,8 +106,9 @@ export function ComputeView() {
   const poolQ = useMobileComputePool(serverId, tab === 'overview' || tab === 'nodes');
   const workloadsQ = useMobileComputeWorkloads(serverId, 50, tab === 'workloads');
   const batchesQ = useMobileComputeBatches(serverId, 20, tab === 'workloads');
+  const pullsQ = useMobileComputeImagePulls(serverId, tab === 'workloads');
   const coopQ = useMobileComputeCooperation(serverId, tab === 'cooperation');
-  const schedQ = useMobileComputeScheduler(serverId, tab === 'scheduler');
+  const schedQ = useMobileComputeScheduler(serverId, tab === 'scheduler' || tab === 'overview');
   const policyQ = useMobileComputePolicy(serverId, tab === 'policies' || tab === 'protection');
   const protQ = useMobileComputeProtection(serverId, tab === 'protection');
   const reservationsQ = useMobileComputeReservations(serverId, 50, tab === 'allocations');
@@ -119,6 +122,7 @@ export function ComputeView() {
   const runDiagMut = useMobileRunComputeDiagnostic(serverId);
   const cancelWlMut = useMobileCancelComputeWorkload(serverId);
   const updateSchedMut = useMobileUpdateComputeScheduler(serverId);
+  const toggleSharingMut = useMobileToggleResourceSharing(serverId);
   const rebalanceMut = useMobileRebalanceCompute(serverId);
 
   const canManageSched = (!me || hasPermission(me, 'compute:scheduler:manage')) && can('compute:scheduler:manage');
@@ -185,6 +189,28 @@ export function ComputeView() {
       >
         {tab === 'overview' && poolQ.data ? (
           <>
+            {schedQ.data ? (
+              <Section title={t('Resource Sharing Control')}>
+                <Card>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{t('Master Resource Sharing')}</Text>
+                    <Switch
+                      value={schedQ.data.resourceSharingEnabled}
+                      disabled={!canManageSched || toggleSharingMut.isPending}
+                      onValueChange={(v) =>
+                        toggleSharingMut.mutate({ resourceSharingEnabled: v, drainAction: v ? 'drain' : 'reclaim' })
+                      }
+                    />
+                  </View>
+                  <Text style={styles.metaText}>
+                    {schedQ.data.resourceSharingEnabled
+                      ? t('Active on {name}: follows per-peer policies & network-aware gates.', { name: targetName })
+                      : t('Disabled by default: server runs standalone without peer workload exchange.')}
+                  </Text>
+                </Card>
+              </Section>
+            ) : null}
+
             <Section title={t('Infrastructure Resource Pool')}>
               <Card>
                 <Text style={styles.note}>
@@ -422,6 +448,17 @@ export function ComputeView() {
 
         {tab === 'workloads' ? (
           <Section title={t('Workloads & Batches — {name}', { name: targetName })}>
+            {(pullsQ.data?.pulls ?? []).map((p) => (
+              <Card key={`${p.digest}-${p.startedAt}`} style={styles.cardGap}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.cardTitle}>{p.repository}</Text>
+                  <StatusPill label={p.state} tone={p.state === 'ready' ? 'success' : p.state === 'failed' ? 'danger' : 'info'} />
+                </View>
+                <Text style={styles.metaText}>
+                  {p.source} {p.sizeBytes ? `· ${fmtBytes(p.bytesDownloaded)} / ${fmtBytes(p.sizeBytes)}` : ''}
+                </Text>
+              </Card>
+            ))}
             {(batchesQ.data ?? []).map((b) => (
               <Card key={b.id} style={styles.cardGap}>
                 <View style={styles.rowBetween}>
@@ -458,13 +495,26 @@ export function ComputeView() {
           <Section title={t('Peer Assistance — {name}', { name: targetName })}>
             <Card style={styles.cardGap}>
               <View style={styles.rowBetween}>
-                <Text style={styles.cardTitle}>{t('Overload State')}: {coopQ.data.overload.state}</Text>
+                <Text style={styles.cardTitle}>
+                  {t('Sharing')}: {coopQ.data.resourceSharingEnabled ? t('ON') : t('OFF')} · {coopQ.data.overload.state}
+                </Text>
                 <Button label={t('Rebalance')} variant="secondary" onPress={() => rebalanceMut.mutate()} />
               </View>
+              <Text style={styles.metaText}>
+                {t('Distributed')}: {coopQ.data.distributedEligiblePct ?? 0}% · {t('Transferred')}: {fmtBytes(coopQ.data.totalDataTransferredBytes ?? 0)}
+              </Text>
               <Text style={styles.metaText}>
                 {t('Offloaded')}: {coopQ.data.totalTasksOffloaded} · {t('Executed for Peers')}: {coopQ.data.totalTasksExecutedForPeers}
               </Text>
             </Card>
+            {(coopQ.data.peerNetworkMetrics ?? []).map((m) => (
+              <Card key={m.peerInstallationId} style={styles.cardGap}>
+                <Text style={styles.cardTitle}>{m.displayName} ({m.connectionClass.toUpperCase()})</Text>
+                <Text style={styles.metaText}>
+                  RTT: {m.rttMs ?? '—'} ms · Loss: {m.packetLossPct ?? '—'}% · {m.throughputBytesPerSec != null ? `${((m.throughputBytesPerSec * 8) / 1e6).toFixed(1)} Mbps` : '—'}
+                </Text>
+              </Card>
+            ))}
             {coopQ.data.sessions.map((s) => (
               <Card key={s.id} style={styles.cardGap}>
                 <View style={styles.rowBetween}>
@@ -482,6 +532,19 @@ export function ComputeView() {
         {tab === 'scheduler' && schedQ.data ? (
           <Section title={t('Cooperative Scheduler — {name}', { name: targetName })}>
             <Card style={styles.cardGap}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.cardTitle}>{t('Master Resource Sharing')}</Text>
+                <Switch
+                  value={schedQ.data.resourceSharingEnabled}
+                  disabled={!canManageSched || toggleSharingMut.isPending}
+                  onValueChange={(v) =>
+                    toggleSharingMut.mutate({ resourceSharingEnabled: v, drainAction: v ? 'drain' : 'reclaim' })
+                  }
+                />
+              </View>
+              <Text style={styles.metaText}>
+                {t('Min Expected Gain')}: {schedQ.data.minEstimatedImprovementPct ?? 10}% / {schedQ.data.minEstimatedBenefitMs} ms
+              </Text>
               <Text style={styles.cardTitle}>{t('Scheduling Mode')}: {schedQ.data.mode}</Text>
               <View style={styles.statusRow}>
                 {SCHED_MODES.map((m) => (

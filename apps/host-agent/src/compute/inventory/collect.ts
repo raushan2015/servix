@@ -1,6 +1,7 @@
 import { statfs } from 'node:fs/promises';
 import type {
   ComputeGpuInventory,
+  ComputeIoInventory,
   ComputeNodeHardwareInventory,
   ComputeStoragePoolInventory,
 } from '@servix/types';
@@ -80,6 +81,7 @@ const SKIP_FS = new Set([
 async function collectStoragePools(
   approvedPaths: readonly string[],
   diskKinds: Map<string, 'nvme' | 'ssd' | 'hdd' | 'usb' | 'other'>,
+  diskRates: Map<string, { readBps: number | null; writeBps: number | null }>,
   sharedDirBytes: number,
 ): Promise<ComputeStoragePoolInventory[]> {
   const raw = (await read('/proc/1/mountinfo')) ?? '';
@@ -117,6 +119,7 @@ async function collectStoragePools(
       const usedBytes = Math.max(0, (s.blocks - s.bfree) * s.bsize);
       const devBase = sourceDev.replace(/^\/dev\//, '').replace(/p?\d+$/, '');
       const diskKind = diskKinds.get(devBase) ?? 'other';
+      const rates = diskRates.get(devBase);
       const quotaSupported = /\b(prjquota|usrquota|grpquota|quota)\b/.test(mountOpts) || /\b(prjquota|usrquota|grpquota|quota)\b/.test(post);
       const approved = approvedPaths.some((ap) => ap === mountPoint || (mountPoint === '/' ? ap.startsWith('/var/lib/servix') || ap.startsWith('/tmp/servix') : ap.startsWith(`${mountPoint}/`)));
 
@@ -131,8 +134,8 @@ async function collectStoragePools(
         availableBytes,
         usedBytes,
         sharedUsageBytes: approved ? sharedDirBytes : 0,
-        readBps: null,
-        writeBps: null,
+        readBps: rates?.readBps ?? null,
+        writeBps: rates?.writeBps ?? null,
         quotaSupported,
         quotaMechanism: quotaSupported ? `${fsType}-quota` : null,
         approved,
@@ -148,11 +151,89 @@ async function collectStoragePools(
 export class ComputeInventoryCollector {
   private prevSharedCpu: { at: number; usageUsec: number } | null = null;
   private sharedCpuMillicores = 0;
+  private prevDiskStats: {
+    at: number;
+    devices: Map<string, { reads: number; readSectors: number; writes: number; writeSectors: number; ioMs: number; weightedIoMs: number }>;
+  } | null = null;
 
   constructor(
     private readonly overview: Overview,
     private readonly sampler: Sampler,
   ) {}
+
+  private async sampleDiskStats(): Promise<{
+    io: { readBps: number | null; writeBps: number | null; busyPct: number | null; awaitMs: number | null };
+    perDev: Map<string, { readBps: number | null; writeBps: number | null }>;
+  }> {
+    const raw = await read('/proc/diskstats');
+    const perDev = new Map<string, { readBps: number | null; writeBps: number | null }>();
+    if (!raw) {
+      return { io: { readBps: null, writeBps: null, busyPct: null, awaitMs: null }, perDev };
+    }
+    const now = Date.now();
+    const cur = new Map<string, { reads: number; readSectors: number; writes: number; writeSectors: number; ioMs: number; weightedIoMs: number }>();
+    for (const line of raw.split('\n')) {
+      const f = line.trim().split(/\s+/);
+      if (f.length < 14) continue;
+      const name = f[2]!;
+      if (/^(loop|ram|dm-|zram)/.test(name) || /\d+$/.test(name) && !/^nvme\d+n\d+$/.test(name)) continue;
+      cur.set(name, {
+        reads: Number(f[3]) || 0,
+        readSectors: Number(f[5]) || 0,
+        writes: Number(f[7]) || 0,
+        writeSectors: Number(f[9]) || 0,
+        ioMs: Number(f[12]) || 0,
+        weightedIoMs: Number(f[13]) || 0,
+      });
+    }
+    const prev = this.prevDiskStats;
+    this.prevDiskStats = { at: now, devices: cur };
+    if (!prev || now <= prev.at) {
+      return { io: { readBps: null, writeBps: null, busyPct: null, awaitMs: null }, perDev };
+    }
+    const dtMs = now - prev.at;
+    let totalReadBps = 0;
+    let totalWriteBps = 0;
+    let totalOps = 0;
+    let totalWeightedIoMs = 0;
+    let maxBusyPct = 0;
+    let matched = 0;
+    for (const [name, c] of cur) {
+      const p = prev.devices.get(name);
+      if (!p) continue;
+      matched++;
+      const dReadBps = Math.max(0, Math.round(((c.readSectors - p.readSectors) * 512 * 1000) / dtMs));
+      const dWriteBps = Math.max(0, Math.round(((c.writeSectors - p.writeSectors) * 512 * 1000) / dtMs));
+      const dOps = Math.max(0, (c.reads - p.reads) + (c.writes - p.writes));
+      const dIoMs = Math.max(0, c.ioMs - p.ioMs);
+      const dWeighted = Math.max(0, c.weightedIoMs - p.weightedIoMs);
+      perDev.set(name, { readBps: dReadBps, writeBps: dWriteBps });
+      totalReadBps += dReadBps;
+      totalWriteBps += dWriteBps;
+      totalOps += dOps;
+      totalWeightedIoMs += dWeighted;
+      maxBusyPct = Math.max(maxBusyPct, Math.min(100, (dIoMs / dtMs) * 100));
+    }
+    if (matched === 0) {
+      return { io: { readBps: null, writeBps: null, busyPct: null, awaitMs: null }, perDev };
+    }
+    const awaitMs = totalOps > 0 ? Math.round((totalWeightedIoMs / totalOps) * 10) / 10 : 0;
+    return {
+      io: {
+        readBps: totalReadBps,
+        writeBps: totalWriteBps,
+        busyPct: Math.round(maxBusyPct * 10) / 10,
+        awaitMs,
+      },
+      perDev,
+    };
+  }
+
+  private async sampleRunnableTasks(): Promise<number | null> {
+    const raw = await read('/proc/loadavg');
+    const m = raw ? /\b(\d+)\/\d+\b/.exec(raw) : null;
+    return m ? Number(m[1]) : null;
+  }
 
   /** Sample CPU usage_usec & memory.current from the Servix-managed compute hierarchy, if present. */
   async sampleSharedUsage(cgroupDir: string | null): Promise<{ cpuMillicores: number; memoryBytes: number }> {
@@ -210,6 +291,8 @@ export class ComputeInventoryCollector {
       rawGpus,
       iface,
       hostOverview,
+      diskSample,
+      runnableTasks,
     ] = await Promise.all([
       collectSystem(),
       cpuStatic(),
@@ -225,6 +308,8 @@ export class ComputeInventoryCollector {
       collectGpus().catch(() => []),
       defaultInterface(),
       this.overview.build(),
+      this.sampleDiskStats(),
+      this.sampleRunnableTasks(),
     ]);
 
     const cpuTemp = cpuTemperature(sensors.temps);
@@ -269,6 +354,7 @@ export class ComputeInventoryCollector {
     const storagePools = await collectStoragePools(
       opts?.approvedStoragePaths ?? [],
       diskKinds,
+      diskSample.perDev,
       opts?.sharedStorageBytes ?? 0,
     );
 
@@ -301,6 +387,15 @@ export class ComputeInventoryCollector {
     const memEventsRaw = await read('/sys/fs/cgroup/memory.events');
     const reclaimCountMatch = memEventsRaw ? /^high\s+(\d+)/m.exec(memEventsRaw) : null;
 
+    const ioInventory: ComputeIoInventory = {
+      psiSomeAvg10: psiIo.someAvg10,
+      psiFullAvg10: psiIo.fullAvg10,
+      readBps: diskSample.io.readBps,
+      writeBps: diskSample.io.writeBps,
+      busyPct: diskSample.io.busyPct,
+      awaitMs: diskSample.io.awaitMs,
+    };
+
     return {
       collectedAt: new Date().toISOString(),
       staleAfterSec: 30,
@@ -308,7 +403,7 @@ export class ComputeInventoryCollector {
       kernelVersion: system.kernel,
       arch: system.arch,
       servixVersion: env.version,
-      computeProtocolVersion: '1.0',
+      computeProtocolVersion: '2.0',
       cpu: {
         manufacturer,
         model: cpuInfo.model,
@@ -324,6 +419,7 @@ export class ComputeInventoryCollector {
         loadAverage: load,
         temperatureC: cpuTemp,
         frequencyMhz: freq,
+        runnableTasks,
         psiSomeAvg10: psiCpu.someAvg10,
         psiFullAvg10: psiCpu.fullAvg10,
       },
@@ -341,6 +437,7 @@ export class ComputeInventoryCollector {
       },
       storagePools,
       gpus,
+      io: ioInventory,
       network: {
         iface: iface?.name ?? null,
         linkSpeedMbps: linkInfo?.speedMbps ?? null,

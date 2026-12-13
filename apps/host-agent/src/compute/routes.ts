@@ -5,8 +5,9 @@ import type {
   ComputeProtectionMode,
 } from '@servix/types';
 import { DockerWorkloadDriver } from './runtime/docker-driver.js';
-import { allocationKey } from './isolation/workspace.js';
-import type { Routes } from '../http.js';
+import { ComputeArtifactStore } from './isolation/artifact-store.js';
+import { allocationKey, isSafeStorageRoot } from './isolation/workspace.js';
+import { STREAMED, type Routes } from '../http.js';
 import { detectComputeCapabilities } from './capabilities/detect.js';
 import type { ComputeCgroupManager } from './cgroups/cgroup-manager.js';
 import type { ComputeDiagnosticExecutor } from './diagnostics/executor.js';
@@ -23,6 +24,12 @@ export function computeRoutes(deps: {
     const runtime = deps.protection.registry.get('docker');
     if (!(runtime instanceof DockerWorkloadDriver)) throw new Error('Docker workload runtime unavailable');
     return runtime;
+  };
+  const artifacts = new ComputeArtifactStore();
+  const approvedRoot = () => {
+    const root = deps.protection.approvedStorageRoots().find(isSafeStorageRoot);
+    if (!root) throw new Error('No approved compute storage root');
+    return root;
   };
   return {
     'GET /v1/compute/capabilities': async () => detectComputeCapabilities(),
@@ -63,6 +70,13 @@ export function computeRoutes(deps: {
         approvedStoragePaths: Array.isArray(body.approvedStoragePaths) && body.approvedStoragePaths.length
           ? body.approvedStoragePaths.map(String)
           : ['/var/lib/servix/compute'],
+        allowImagePull: Boolean(body.allowImagePull),
+        approvedRegistries: Array.isArray(body.approvedRegistries) ? body.approvedRegistries.map(String) : [],
+        approvedImagePatterns: Array.isArray(body.approvedImagePatterns) ? body.approvedImagePatterns.map(String) : [],
+        maxImageCacheBytes: body.maxImageCacheBytes == null ? undefined : Number(body.maxImageCacheBytes),
+        maxConcurrentImagePulls: body.maxConcurrentImagePulls == null ? undefined : Number(body.maxConcurrentImagePulls),
+        maxArtifactCacheBytes: body.maxArtifactCacheBytes == null ? undefined : Number(body.maxArtifactCacheBytes),
+        maxPeerTransferBps: body.maxPeerTransferBps == null ? null : Number(body.maxPeerTransferBps),
         policyRevision: Number(body.policyRevision ?? 1),
       });
     },
@@ -103,7 +117,47 @@ export function computeRoutes(deps: {
       maxBytes: body.maxBytes == null ? undefined : Number(body.maxBytes),
     }),
     'POST /v1/compute/workloads/cleanup': async ({ body }) => driver().cleanup(allocationKey(body.allocationId)),
+    'POST /v1/compute/workloads/renew-lease': async ({ body }) => driver().renewLease(
+      allocationKey(body.allocationId),
+      Number(body.leaseExpiresAt),
+      body.leaseSeq == null ? undefined : Number(body.leaseSeq),
+    ),
     'POST /v1/compute/workloads/reconcile': async () => deps.protection.reconcileOnStartup(),
+
+    'GET /v1/compute/images/pulls': async () => ({ pulls: driver().imagePreparer.listStatuses() }),
+    'POST /v1/compute/images/prepare': async ({ body }) => driver().imagePreparer.ensureImage(
+      String(body.imageRef ?? ''),
+      allocationKey(body.allocationId ?? `prep-${Date.now()}`),
+    ),
+
+    'GET /v1/compute/artifacts/status': async ({ url }) => artifacts.getStatus(
+      approvedRoot(),
+      url.searchParams.get('sha256') ?? '',
+      url.searchParams.get('uploadId') ?? undefined,
+    ),
+    'PUT /v1/compute/artifacts/upload': async ({ req, url }) => artifacts.uploadStream({
+      root: approvedRoot(),
+      sha256: url.searchParams.get('sha256') ?? '',
+      uploadId: url.searchParams.get('uploadId') ?? '',
+      offset: Number(url.searchParams.get('offset') ?? 0),
+      totalBytes: Number(url.searchParams.get('totalBytes') ?? 0),
+      maxCacheBytes: deps.protection.maxArtifactCacheBytes(),
+      maxUploadBytes: Number(url.searchParams.get('maxBytes') ?? deps.protection.maxArtifactCacheBytes()),
+      req,
+    }),
+    'GET /v1/compute/artifacts/download': async ({ url, res }) => {
+      await artifacts.streamDownload(
+        approvedRoot(),
+        url.searchParams.get('sha256') ?? '',
+        Number(url.searchParams.get('offset') ?? 0),
+        res,
+      );
+      return STREAMED;
+    },
+    'DELETE /v1/compute/artifacts/partial': async ({ url }) => {
+      await artifacts.deletePartial(approvedRoot(), url.searchParams.get('uploadId') ?? '');
+      return { ok: true };
+    },
 
     'POST /v1/compute/diagnostics/run': async ({ body }) => {
       const runId = typeof body.runId === 'string' ? body.runId : randomUUID();

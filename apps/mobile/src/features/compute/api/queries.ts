@@ -4,6 +4,7 @@ import type {
   ComputeContributionPolicyView,
   ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
+  ComputeImagePullStatusView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
   ComputeReservationView,
@@ -113,5 +114,15 @@ export function useMobileComputeCooperation(serverId: string, enabled = true) {
     queryFn: () => api<ComputeCooperationSummaryView>('/compute/cooperation'),
     enabled: Boolean(serverId) && enabled && can('compute:assistance:monitor'),
     refetchInterval: 10_000,
+  });
+}
+
+export function useMobileComputeImagePulls(serverId: string, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.imagePulls,
+    queryFn: () => api<{ pulls: ComputeImagePullStatusView[] }>('/compute/images/pulls'),
+    enabled: Boolean(serverId) && enabled && can('compute:workloads:read'),
+    refetchInterval: 3_000,
   });
 }

@@ -121,6 +121,17 @@ export async function resolveBlockMajorMinor(targetPath: string): Promise<string
   return bestDev;
 }
 
+/** Resolve `/dev/<name>` for Docker `--device-read-bps` / `--device-write-bps` from a path. */
+export async function resolveBlockDevicePath(targetPath: string): Promise<{ majMin: string; devPath: string } | null> {
+  const majMin = await resolveBlockMajorMinor(targetPath);
+  if (!majMin) return null;
+  const uevent = await read(`/sys/dev/block/${majMin}/uevent`);
+  const match = uevent ? /^DEVNAME=(.+)$/m.exec(uevent) : null;
+  if (!match?.[1]) return null;
+  const devPath = `/dev/${match[1].trim()}`;
+  return (await exists(devPath)) ? { majMin, devPath } : null;
+}
+
 export class ComputeCgroupManager {
   readonly cgroupfsBaseDir: string;
   readonly systemdSliceName: string;

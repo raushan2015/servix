@@ -19,6 +19,7 @@ export class GetComputeWorkloadQuery {
         include: {
           attempts: { orderBy: { attemptNumber: 'asc' } },
           dependencies: { select: { dependsOnWorkloadId: true } },
+          artifacts: { orderBy: { createdAt: 'asc' } },
         },
       }),
       this.db.connectIdentity.findFirst({ select: { installationId: true, displayName: true } }),

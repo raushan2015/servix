@@ -3,10 +3,23 @@ import { constants } from 'node:fs';
 import { link, lstat, open, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { TextDecoder } from 'node:util';
+import { ComputeArtifactStore } from './artifact-store.js';
 import { assertManagedDirectory, pathAbsent, secureDirectory } from './workspace.js';
 
-export interface InputArtifact { relativePath: string; sha256: string; dataBase64?: string; format?: 'file' | 'tar' }
-export interface OutputArtifact { relativePath: string; sha256: string; sizeBytes: number; dataBase64?: string }
+export interface InputArtifact {
+  relativePath: string;
+  sha256: string;
+  dataBase64?: string;
+  format?: 'file' | 'tar';
+  transferMode?: 'inline' | 'stream' | 'cached';
+}
+export interface OutputArtifact {
+  relativePath: string;
+  sha256: string;
+  sizeBytes: number;
+  dataBase64?: string;
+  storageRef?: string;
+}
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const entryLimit = 4096;
 
@@ -35,7 +48,37 @@ async function readBounded(path: string, limit: number): Promise<Buffer> {
   } finally { await file.close(); }
 }
 
-async function cached(root: string, item: InputArtifact, limit: number) {
+async function copyCachedFileStreaming(srcPath: string, dstPath: string, expectedSha256: string, limit: number): Promise<number> {
+  const src = await open(srcPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  let dst: Awaited<ReturnType<typeof open>> | null = null;
+  const digest = createHash('sha256');
+  let total = 0;
+  try {
+    const st = await src.stat();
+    if (!st.isFile() || st.size > limit || st.nlink < 1) throw new Error('Invalid artifact file or storage limit exceeded');
+    dst = await open(dstPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o444);
+    const buf = Buffer.alloc(64 * 1024);
+    while (true) {
+      const { bytesRead } = await src.read(buf, 0, buf.length, null);
+      if (!bytesRead) break;
+      total += bytesRead;
+      if (total > limit) throw new Error('Input artifact limit exceeded');
+      const slice = buf.subarray(0, bytesRead);
+      digest.update(slice);
+      await dst.write(slice, 0, bytesRead, null);
+    }
+    if (digest.digest('hex') !== expectedSha256) throw new Error('Cached artifact hash mismatch');
+    return total;
+  } catch (err) {
+    if (dst) await unlink(dstPath).catch(() => undefined);
+    throw err;
+  } finally {
+    await src.close();
+    if (dst) await dst.close().catch(() => undefined);
+  }
+}
+
+async function ensureCachedPath(root: string, item: InputArtifact, limit: number): Promise<{ path: string; sizeBytes: number }> {
   if (!/^[a-f0-9]{64}$/.test(item.sha256)) throw new Error('Expected SHA-256 artifact hash');
   const cache = join(root, 'cache', 'sha256');
   await secureDirectory(cache);
@@ -53,9 +96,9 @@ async function cached(root: string, item: InputArtifact, limit: number) {
       finally { await unlink(temp); }
     }
   }
-  const data = await readBounded(path, Math.min(limit, 64 * 1024 ** 2));
-  if (hash(data) !== item.sha256) throw new Error('Cached artifact hash mismatch');
-  return data;
+  const st = await lstat(path);
+  if (!st.isFile() || st.size > limit || st.nlink < 1) throw new Error('Invalid artifact file or storage limit exceeded');
+  return { path, sizeBytes: st.size };
 }
 
 /** Only ordinary files and directories from an uncompressed POSIX tar are supported. */
@@ -99,13 +142,22 @@ export async function stageArtifacts(root: string, inputs: string, items: InputA
   let count = 0;
   for (const item of items) {
     const name = safeRelativePath(item.relativePath);
-    const bytes = await cached(root, item, remaining);
+    const cachedRef = await ensureCachedPath(root, item, remaining);
     const archive = item.format === 'tar';
-    const entries = archive ? tarEntries(bytes) : [{ relativePath: name, directory: false, data: bytes }];
-    for (const entry of entries) {
+    if (!archive) {
+      if (++count > entryLimit) throw new Error('Input artifact limit exceeded');
+      const target = join(inputs, name);
+      await secureDirectory(dirname(target), 0o755);
+      const copied = await copyCachedFileStreaming(cachedRef.path, target, item.sha256, remaining);
+      remaining -= copied;
+      continue;
+    }
+    const bytes = await readBounded(cachedRef.path, Math.min(remaining, 64 * 1024 ** 2));
+    if (hash(bytes) !== item.sha256) throw new Error('Cached artifact hash mismatch');
+    for (const entry of tarEntries(bytes)) {
       if (++count > entryLimit || entry.data.length > remaining) throw new Error('Input artifact limit exceeded');
       remaining -= entry.data.length;
-      const target = join(inputs, ...(archive ? [name] : []), entry.relativePath);
+      const target = join(inputs, name, entry.relativePath);
       await secureDirectory(entry.directory ? target : dirname(target), 0o755);
       if (!entry.directory) await writeFile(target, entry.data, { flag: 'wx', mode: 0o444 });
     }
@@ -117,11 +169,12 @@ export async function stageArtifacts(root: string, inputs: string, items: InputA
 export async function collectOutputManifest(
   outputs: string,
   limit: number,
-  opts?: { includeContent?: boolean; maxContentBytes?: number },
+  opts?: { includeContent?: boolean; maxContentBytes?: number; cacheRoot?: string; maxCacheBytes?: number },
 ) {
   const files: OutputArtifact[] = [];
+  const store = opts?.cacheRoot ? new ComputeArtifactStore() : null;
   let remaining = limit;
-  let contentBudget = opts?.includeContent ? Math.min(limit, opts.maxContentBytes ?? 2 * 1024 * 1024) : 0;
+  let contentBudget = opts?.includeContent ? Math.min(limit, opts.maxContentBytes ?? 64 * 1024) : 0;
   let count = 0;
   async function walk(dir: string, prefix: string) {
     if (await realpath(dir) !== dir) throw new Error('Unsafe output directory');
@@ -133,13 +186,14 @@ export async function collectOutputManifest(
       if (stat.isDirectory()) { await walk(path, relativePath + '/'); continue; }
       if (!stat.isFile() || stat.nlink !== 1 || stat.size > remaining) throw new Error('Unsafe output file or storage limit exceeded');
       const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+      let shaHex = '';
+      let sizeBytes = 0;
+      const captureContent = Boolean(opts?.includeContent && stat.size <= contentBudget);
+      const chunks: Buffer[] = [];
       try {
         const opened = await file.stat();
         if (opened.ino !== stat.ino || opened.dev !== stat.dev || !opened.isFile()) throw new Error('Output file changed');
         const digest = createHash('sha256');
-        const captureContent = Boolean(opts?.includeContent && stat.size <= contentBudget);
-        const chunks: Buffer[] = [];
-        let sizeBytes = 0;
         const buffer = Buffer.alloc(64 * 1024);
         while (true) {
           const { bytesRead } = await file.read(buffer);
@@ -150,14 +204,20 @@ export async function collectOutputManifest(
           digest.update(chunk);
           if (captureContent) chunks.push(Buffer.from(chunk));
         }
-        remaining -= sizeBytes;
-        const artifact: OutputArtifact = { relativePath, sha256: digest.digest('hex'), sizeBytes };
-        if (captureContent && sizeBytes <= contentBudget) {
-          contentBudget -= sizeBytes;
-          artifact.dataBase64 = Buffer.concat(chunks).toString('base64');
-        }
-        files.push(artifact);
+        shaHex = digest.digest('hex');
       } finally { await file.close(); }
+
+      remaining -= sizeBytes;
+      const artifact: OutputArtifact = { relativePath, sha256: shaHex, sizeBytes };
+      if (captureContent && sizeBytes <= contentBudget) {
+        contentBudget -= sizeBytes;
+        artifact.dataBase64 = Buffer.concat(chunks).toString('base64');
+      } else if (store && opts?.cacheRoot && opts?.includeContent !== undefined && sizeBytes > 0) {
+        // Large outputs (or explicit cache requests) stream into disk-backed CAS instead of RAM/DB blobs
+        await store.cacheLocalFileStreaming(opts.cacheRoot, path, shaHex, opts.maxCacheBytes ?? 2 * 1024 ** 3);
+        artifact.storageRef = `agent-sha256:${shaHex}`;
+      }
+      files.push(artifact);
     }
   }
   await walk(outputs, '');

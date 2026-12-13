@@ -2,34 +2,40 @@ import { execFile } from 'node:child_process';
 import { stat, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { ComputeCgroupManager, isCgroupTeardownError, parseCpuMax } from '../cgroups/cgroup-manager.js';
+import { ComputeCgroupManager, isCgroupTeardownError, parseCpuMax, resolveBlockDevicePath } from '../cgroups/cgroup-manager.js';
 import { collectOutputManifest, stageArtifacts } from '../isolation/artifacts.js';
 import { allocationKey, assertManagedDirectory, createIsolatedWorkspace, isSafeStorageRoot, pathAbsent, removeIsolatedWorkspace, secureDirectory } from '../isolation/workspace.js';
 import type { ComputeRuntimeDriver, WorkloadSpec } from './driver.js';
 import { containerCgroup, discoverContainers, dockerCommand, dockerCommandOk, inspectContainer, removeContainer, type ContainerInspection } from './docker-inspect.js';
+import { DockerImagePreparer } from './image-preparer.js';
 import { WorkloadLaunchFence, unverified, type CleanupVerificationResult, type WorkloadStopReason } from './registry.js';
 
 const exec = promisify(execFile);
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
-const allowedKeys = new Set(['allocationId', 'image', 'imageDigest', 'networkAccess', 'selfOrigin', 'command', 'arguments', 'env', 'inputs',
-  'cpuMillicores', 'memoryBytes', 'maxStorageBytes', 'pidsLimit', 'maxDurationSec', 'maxLogBytes']);
+const allowedKeys = new Set(['allocationId', 'reservationId', 'leaseExpiresAt', 'leaseSeq', 'image', 'imageDigest', 'networkAccess', 'selfOrigin', 'command', 'arguments', 'env', 'inputs',
+  'cpuMillicores', 'memoryBytes', 'maxStorageBytes', 'diskReadBps', 'diskWriteBps', 'pidsLimit', 'maxDurationSec', 'maxLogBytes']);
 const forbiddenEnvPrefixes = ['LD_', 'DOCKER_', 'NODE_OPTIONS', 'PYTHONPATH', 'PATH', 'HOME'];
 const bounds = {
-  cpuMillicores: [10, 64000], memoryBytes: [6 * 1024 ** 2, 64 * 1024 ** 3], maxStorageBytes: [1, 1024 ** 3],
+  cpuMillicores: [10, 64000], memoryBytes: [6 * 1024 ** 2, 64 * 1024 ** 3], maxStorageBytes: [1, 10 * 1024 ** 3],
   pidsLimit: [1, 4096], maxDurationSec: [1, 86400], maxLogBytes: [1, 1024 ** 2],
 } as const;
 
 interface Job {
   id: string;
+  reservationId: string;
+  leaseExpiresAt: number;
+  hardDeadlineAt: number;
+  leaseSeq: number;
   root: string;
   dir: string;
   marker: string;
   spec?: WorkloadSpec;
-  state: 'preparing' | 'prepared' | 'starting' | 'running' | 'reconciling';
+  state: 'preparing' | 'preparing_env' | 'prepared' | 'starting' | 'running' | 'reconciling';
   containerId?: string;
   cgroupPath?: string;
   inputBytes: number;
   timer?: NodeJS.Timeout;
+  leaseTimer?: NodeJS.Timeout;
   stopping: boolean;
 }
 
@@ -57,8 +63,18 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
   private readonly operations = new Map<string, Promise<unknown>>();
   private readonly proofs = new Map<string, CleanupVerificationResult>();
 
+  readonly imagePreparer: DockerImagePreparer;
+
+  updateImagePolicy(policy: Parameters<DockerImagePreparer['updatePolicy']>[0]) {
+    this.imagePreparer.updatePolicy(policy);
+  }
+
   constructor(private readonly cgroups: ComputeCgroupManager, private readonly approvedRoots: () => string[],
-    private readonly mayStart: (spec: WorkloadSpec) => boolean = () => true) {}
+    private readonly mayStart: (spec: WorkloadSpec) => boolean = () => true,
+    imagePreparer?: DockerImagePreparer,
+    private readonly maxArtifactCacheBytes: () => number = () => 2 * 1024 ** 3) {
+    this.imagePreparer = imagePreparer ?? new DockerImagePreparer('/tmp/servix-compute-state');
+  }
 
   validate(input: unknown): WorkloadSpec {
     if (!input || typeof input !== 'object' || Object.keys(input).some(key => !allowedKeys.has(key))) throw new Error('Unsupported workload option');
@@ -84,8 +100,14 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
     for (const key of Object.keys(bounds) as (keyof typeof bounds)[]) {
       if (!Number.isSafeInteger(spec[key]) || spec[key] < bounds[key][0] || spec[key] > bounds[key][1]) throw new Error('Invalid workload limit: ' + key);
     }
+    if (spec.diskReadBps != null && (!Number.isSafeInteger(spec.diskReadBps) || spec.diskReadBps < 1024 || spec.diskReadBps > 100 * 1024 ** 3)) {
+      throw new Error('Invalid workload limit: diskReadBps');
+    }
+    if (spec.diskWriteBps != null && (!Number.isSafeInteger(spec.diskWriteBps) || spec.diskWriteBps < 1024 || spec.diskWriteBps > 100 * 1024 ** 3)) {
+      throw new Error('Invalid workload limit: diskWriteBps');
+    }
     if (spec.inputs !== undefined && (!Array.isArray(spec.inputs) || spec.inputs.length > 128 || spec.inputs.some(item =>
-      !item || typeof item !== 'object' || Object.keys(item).some(k => !['relativePath', 'sha256', 'dataBase64', 'format'].includes(k)) ||
+      !item || typeof item !== 'object' || Object.keys(item).some(k => !['relativePath', 'sha256', 'dataBase64', 'format', 'transferMode'].includes(k)) ||
       (item.format !== undefined && !['file', 'tar'].includes(item.format))))) throw new Error('Invalid workload inputs');
     return { ...spec, image: repository + '@' + digest };
   }
@@ -116,8 +138,23 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
     const id = spec.allocationId;
     const root = this.approvedRoots().find(isSafeStorageRoot);
     if (!root || this.launchFence.has(id) || this.jobs.has(id) || this.proofs.has(id) || !this.mayStart(spec)) throw new Error('Allocation unavailable');
-    const job: Job = { id, root, dir: workspace(root, id), marker: join(markerDir(root), id), spec,
-      state: 'preparing', inputBytes: 0, stopping: false };
+    const now = Date.now();
+    const hardDeadlineAt = now + (spec.maxDurationSec + 15) * 1000;
+    const leaseExpiresAt = typeof spec.leaseExpiresAt === 'number' && spec.leaseExpiresAt > now ? spec.leaseExpiresAt : hardDeadlineAt + 30_000;
+    const job: Job = {
+      id,
+      reservationId: spec.reservationId ?? id,
+      leaseExpiresAt,
+      hardDeadlineAt,
+      leaseSeq: typeof spec.leaseSeq === 'number' ? spec.leaseSeq : 1,
+      root,
+      dir: workspace(root, id),
+      marker: join(markerDir(root), id),
+      spec,
+      state: 'preparing',
+      inputBytes: 0,
+      stopping: false,
+    };
     this.jobs.set(id, job);
     return this.locked(id, async () => {
       let markerOwned = false;
@@ -128,11 +165,19 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         await secureDirectory(markerDir(root));
         await assertManagedDirectory(markerDir(root));
         if (!(await pathAbsent(job.dir))) throw new Error('Workspace already exists');
-        await writeFile(job.marker, '', { flag: 'wx', mode: 0o600 });
+        await writeFile(job.marker, JSON.stringify({
+          reservationId: job.reservationId,
+          leaseExpiresAt: job.leaseExpiresAt,
+          hardDeadlineAt: job.hardDeadlineAt,
+          leaseSeq: job.leaseSeq,
+        }), { flag: 'wx', mode: 0o600 });
         markerOwned = true;
         await createIsolatedWorkspace({ allocationId: id, approvedPaths: [root] });
         dirOwned = true;
         job.inputBytes = await stageArtifacts(root, join(job.dir, 'inputs'), spec.inputs ?? [], spec.maxStorageBytes);
+        this.admit(job);
+        job.state = 'preparing_env';
+        await this.imagePreparer.ensureImage(spec.image, id);
         this.admit(job);
         job.spec = { ...spec, inputs: undefined };
         job.state = 'prepared';
@@ -184,6 +229,13 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         for (const sub of ['inputs', 'outputs', 'tmp']) {
           args.push('--mount', `type=bind,source=${join(job.dir, sub)},target=/workspace/${sub}${sub === 'inputs' ? ',readonly' : ''}`);
         }
+        if (spec.diskReadBps || spec.diskWriteBps) {
+          const blk = await resolveBlockDevicePath(job.root);
+          if (blk) {
+            if (spec.diskReadBps) args.push('--device-read-bps', `${blk.devPath}:${spec.diskReadBps}`);
+            if (spec.diskWriteBps) args.push('--device-write-bps', `${blk.devPath}:${spec.diskWriteBps}`);
+          }
+        }
         const localImage = (await dockerCommandOk(['image', 'inspect', '--format', '{{.Id}}', spec.image])).trim();
         if (!digestPattern.test(localImage)) throw new Error('Pinned image unavailable in local Docker store');
         this.admit(job);
@@ -202,11 +254,22 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         if (!info) throw new Error('Created container missing');
         job.containerId = info.Id;
         job.cgroupPath = containerCgroup(info, this.cgroups);
-        await writeFile(job.marker, JSON.stringify({ id: info.Id, parent }), { mode: 0o600 });
+        await writeFile(job.marker, JSON.stringify({
+          id: info.Id,
+          parent,
+          reservationId: job.reservationId,
+          leaseExpiresAt: job.leaseExpiresAt,
+          hardDeadlineAt: job.hardDeadlineAt,
+          leaseSeq: job.leaseSeq,
+        }), { mode: 0o600 });
         this.verifySettings(info, job, spec, parent, network);
         this.admit(job);
+        if (Date.now() >= job.leaseExpiresAt) throw new Error('Reservation lease expired before container start');
         job.timer = setTimeout(() => { void this.terminateExecution(id, 'timeout'); }, spec.maxDurationSec * 1000);
         job.timer.unref();
+        const leaseRemainingMs = Math.max(100, job.leaseExpiresAt - Date.now());
+        job.leaseTimer = setTimeout(() => { void this.terminateExecution(id, 'timeout'); }, leaseRemainingMs);
+        job.leaseTimer.unref();
         await dockerCommandOk(['start', info.Id]);
         job.state = 'running';
         // Docker installs OCI limits before exec; check live kernel files too for workloads
@@ -282,9 +345,48 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         files: await collectOutputManifest(join(job.dir, 'outputs'), remaining, {
           includeContent: opts?.includeContent,
           maxContentBytes: opts?.maxBytes,
+          cacheRoot: job.root,
+          maxCacheBytes: this.maxArtifactCacheBytes(),
         }),
       };
     });
+  }
+
+  async renewLease(id: string, leaseExpiresAt: number, leaseSeq?: number) {
+    return this.locked(allocationKey(id), async () => {
+      const job = this.job(id);
+      if (job.stopping || job.state === 'reconciling') throw new Error('Workload is terminating; lease cannot be renewed');
+      const now = Date.now();
+      if (now >= job.leaseExpiresAt) throw new Error('Workload lease already expired');
+      if (typeof leaseSeq === 'number' && leaseSeq <= job.leaseSeq) {
+        throw new Error('Stale lease sequence rejected');
+      }
+      if (!Number.isFinite(leaseExpiresAt) || leaseExpiresAt <= now) {
+        throw new Error('Invalid lease expiration timestamp');
+      }
+      job.leaseExpiresAt = Math.min(job.hardDeadlineAt, leaseExpiresAt);
+      job.leaseSeq = typeof leaseSeq === 'number' ? leaseSeq : job.leaseSeq + 1;
+      clearTimeout(job.leaseTimer);
+      job.leaseTimer = setTimeout(() => { void this.terminateExecution(job.id, 'timeout'); }, Math.max(100, job.leaseExpiresAt - now));
+      job.leaseTimer.unref();
+      await writeFile(job.marker, JSON.stringify({
+        id: job.containerId ?? '',
+        parent: job.cgroupPath ?? '',
+        reservationId: job.reservationId,
+        leaseExpiresAt: job.leaseExpiresAt,
+        hardDeadlineAt: job.hardDeadlineAt,
+        leaseSeq: job.leaseSeq,
+      }), { mode: 0o600 }).catch(() => undefined);
+      return { allocationId: job.id, leaseExpiresAt: job.leaseExpiresAt, leaseSeq: job.leaseSeq };
+    });
+  }
+
+  async enforceExpiredLeases(): Promise<number> {
+    const now = Date.now();
+    const expired = [...this.jobs.values()].filter((j) => !j.stopping && (now >= j.leaseExpiresAt || now >= j.hardDeadlineAt));
+    if (!expired.length) return 0;
+    const results = await Promise.all(expired.map((j) => this.terminateExecution(j.id, 'timeout')));
+    return results.filter((r) => r.ok).length;
   }
 
   async inspectResources(id: string) {
@@ -312,6 +414,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
       if (ok) {
         await rm(job.marker, { force: true });
         clearTimeout(job.timer);
+        clearTimeout(job.leaseTimer);
         this.jobs.delete(id);
         this.proofs.set(id, proof);
         if (this.proofs.size > 4096) this.proofs.delete(this.proofs.keys().next().value!);
@@ -326,6 +429,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
   terminateExecution(id: string, _reason: WorkloadStopReason) {
     const job = this.jobs.get(allocationKey(id));
     this.fence([id]);
+    this.imagePreparer.cancelByAllocation(allocationKey(id));
     if (job) {
       job.stopping = true;
       if (job.state === 'starting' && job.containerId) {
@@ -364,12 +468,26 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
           const marker = join(markers, id);
           if (await pathAbsent(marker)) return;
           const raw = await readFile(marker, 'utf8');
-          const job: Job = { id, root, marker, dir: workspace(root, id), state: 'reconciling', stopping: true, inputBytes: 0 };
+          const job: Job = {
+            id,
+            reservationId: id,
+            leaseExpiresAt: 0,
+            hardDeadlineAt: 0,
+            leaseSeq: 1,
+            root,
+            marker,
+            dir: workspace(root, id),
+            state: 'reconciling',
+            stopping: true,
+            inputBytes: 0,
+          };
           if (raw) {
             const record = JSON.parse(raw);
-            job.cgroupPath = containerCgroup({ Id: record.id, HostConfig: { CgroupParent: record.parent } } as ContainerInspection, this.cgroups);
-            if (!/^[a-f0-9]{64}$/.test(record.id)) throw new Error('Invalid container recovery ID');
-            job.containerId = record.id;
+            if (record.id && !/^[a-f0-9]{64}$/.test(record.id)) throw new Error('Invalid container recovery ID');
+            if (record.id) {
+              job.containerId = record.id;
+              job.cgroupPath = containerCgroup({ Id: record.id, HostConfig: { CgroupParent: record.parent } } as ContainerInspection, this.cgroups);
+            }
           }
           this.jobs.set(id, job);
           return this.remove(job);
@@ -384,8 +502,21 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         results.push(unverified(id, 'Orphan workspace is outside known approved roots'));
         continue;
       }
-      const job: Job = { id, root, dir: workspace(root, id), marker: join(markerDir(root), id),
-        state: 'reconciling', inputBytes: 0, stopping: true, containerId: info.Id, cgroupPath: containerCgroup(info, this.cgroups) };
+      const job: Job = {
+        id,
+        reservationId: id,
+        leaseExpiresAt: 0,
+        hardDeadlineAt: 0,
+        leaseSeq: 1,
+        root,
+        dir: workspace(root, id),
+        marker: join(markerDir(root), id),
+        state: 'reconciling',
+        inputBytes: 0,
+        stopping: true,
+        containerId: info.Id,
+        cgroupPath: containerCgroup(info, this.cgroups),
+      };
       this.jobs.set(id, job);
       results.push(await this.terminate(id));
     }

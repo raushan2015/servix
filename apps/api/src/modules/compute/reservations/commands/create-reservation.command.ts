@@ -62,7 +62,10 @@ export class CreateComputeReservationCommand {
               return { reservation: existing, replayed: true, rejectedReason: existing.rejectionReason };
             }
 
-            const policy = await tx.computeContributionPolicy.findUniqueOrThrow({ where: { organizationId: orgId } });
+            const [policy, schedCfg] = await Promise.all([
+              tx.computeContributionPolicy.findUniqueOrThrow({ where: { organizationId: orgId } }),
+              tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId }, select: { resourceSharingEnabled: true } }),
+            ]);
             const now = new Date();
             const expiresAt = new Date(now.getTime() + opts.input.leaseSeconds * 1000);
 
@@ -92,7 +95,8 @@ export class CreateComputeReservationCommand {
             };
 
             const isSelfOrigin = opts.selfOrigin === true && requestingInstallationId === destinationInstallationId && opts.input.workloadCategory !== 'diagnostic';
-            if (!isSelfOrigin && (!policy.enabled || policy.mode === 'disabled')) {
+            const masterSharingOn = Boolean(schedCfg?.resourceSharingEnabled);
+            if (!isSelfOrigin && (!masterSharingOn || !policy.enabled || policy.mode === 'disabled')) {
               return failReject('CONTRIBUTION_DISABLED');
             }
             if (policy.emergencyStopActive) {
@@ -177,8 +181,8 @@ export class CreateComputeReservationCommand {
 
             const cap = calculateCapacityBreakdown({
               policy: {
-                enabled: isSelfOrigin ? true : policy.enabled,
-                mode: isSelfOrigin ? 'fixed' : (policy.mode as 'disabled' | 'fixed' | 'dynamic' | 'scheduled'),
+                enabled: isSelfOrigin ? true : (policy.enabled && masterSharingOn),
+                mode: isSelfOrigin ? 'fixed' : ((policy.mode as 'disabled' | 'fixed' | 'dynamic' | 'scheduled')),
                 maxCpuMillicores: isSelfOrigin ? Math.max(opts.input.cpuMillicores, policy.maxCpuMillicores, 4000) : policy.maxCpuMillicores,
                 maxMemoryBytes: isSelfOrigin ? Math.max(opts.input.memoryBytes, Number(policy.maxMemoryBytes), 1024 ** 3) : Number(policy.maxMemoryBytes),
                 maxStorageBytes: isSelfOrigin ? Math.max(opts.input.storageBytes, Number(policy.maxStorageBytes), 512 * 1024 ** 2) : Number(policy.maxStorageBytes),

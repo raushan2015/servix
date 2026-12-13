@@ -1,6 +1,9 @@
 import type {
   ComputeNodeSummary,
+  ComputeOverloadDimension,
   ComputeOverloadState,
+  ComputePeerConnectionClass,
+  ComputePeerNetworkMetricsView,
   ComputeSchedulingCandidateView,
   ComputeSchedulingMode,
 } from '@servix/types';
@@ -8,9 +11,16 @@ import type {
 export interface OverloadTelemetryInput {
   cpuUtilizationPct: number | null;
   cpuPressureAvg10: number | null;
+  runnableTasks?: number | null;
+  logicalProcessors?: number | null;
   availableMemoryBytes: number | null;
   memoryPressureAvg10: number | null;
+  swapUsedPct?: number | null;
   ioPressureAvg10: number | null;
+  diskAwaitMs?: number | null;
+  storageLowestFreePct?: number | null;
+  networkUtilizationPct?: number | null;
+  unhealthyServices?: string[];
   queuedCount: number;
   runningCount: number;
   oldestQueueWaitSec: number;
@@ -19,12 +29,18 @@ export interface OverloadTelemetryInput {
 }
 
 export interface OverloadConfigThresholds {
+  resourceSharingEnabled?: boolean;
   mode: ComputeSchedulingMode;
   consumptionEnabled: boolean;
   assistanceEnabled: boolean;
   cpuOverloadThresholdPct: number;
   memoryOverloadThresholdMb: number;
   cpuPsiOverloadThreshold: number;
+  memoryPsiOverloadThreshold?: number;
+  ioPsiOverloadThreshold?: number;
+  networkUtilizationThresholdPct?: number;
+  diskLatencyThresholdMs?: number;
+  minStorageFreePct?: number;
   queueBacklogThreshold: number;
   queueWaitThresholdSec: number;
   sustainedSampleCount: number;
@@ -34,13 +50,15 @@ export interface OverloadConfigThresholds {
 export interface OverloadEvaluationResult {
   nextState: ComputeOverloadState;
   reasons: string[];
+  dimensions: ComputeOverloadDimension[];
   sustainedHits: number;
   overloaded: boolean;
 }
 
 /**
- * Hysteresis-driven autonomous local overload evaluator.
- * Distinguishes brief utilization spikes from sustained queue/resource pressure.
+ * Multi-resource, hysteresis-driven autonomous local overload evaluator.
+ * Evaluates CPU, runnable backlog, memory, swap, PSI CPU/Mem/IO, disk latency,
+ * storage space, network saturation, queue wait/backlog, and critical services.
  */
 export function evaluateOverloadState(opts: {
   telemetry: OverloadTelemetryInput;
@@ -53,24 +71,78 @@ export function evaluateOverloadState(opts: {
   const { telemetry, config, previousState, previousHits, overloadSince } = opts;
   const now = opts.now ?? new Date();
   const reasons: string[] = [];
+  const dimensions = new Set<ComputeOverloadDimension>();
 
   if (telemetry.cpuUtilizationPct != null && telemetry.cpuUtilizationPct >= config.cpuOverloadThresholdPct) {
     reasons.push(`CPU utilization ${telemetry.cpuUtilizationPct.toFixed(1)}% >= ${config.cpuOverloadThresholdPct}%`);
+    dimensions.add('cpu');
   }
   if (telemetry.cpuPressureAvg10 != null && telemetry.cpuPressureAvg10 >= config.cpuPsiOverloadThreshold) {
     reasons.push(`CPU PSI avg10 ${telemetry.cpuPressureAvg10.toFixed(1)}% >= ${config.cpuPsiOverloadThreshold}%`);
+    dimensions.add('cpu');
   }
+  if (
+    telemetry.runnableTasks != null &&
+    telemetry.logicalProcessors != null &&
+    telemetry.logicalProcessors > 0 &&
+    telemetry.runnableTasks >= telemetry.logicalProcessors * 2 + 1
+  ) {
+    reasons.push(`Runnable tasks ${telemetry.runnableTasks} >= ${telemetry.logicalProcessors * 2 + 1} (2x cores)`);
+    dimensions.add('cpu');
+  }
+
   const minMemBytes = config.memoryOverloadThresholdMb * 1024 * 1024;
   if (telemetry.availableMemoryBytes != null && telemetry.availableMemoryBytes < minMemBytes) {
     reasons.push(
       `Available RAM ${Math.round(telemetry.availableMemoryBytes / 1048576)} MiB < ${config.memoryOverloadThresholdMb} MiB`,
     );
+    dimensions.add('memory');
   }
+  const memPsiLimit = config.memoryPsiOverloadThreshold ?? 15;
+  if (telemetry.memoryPressureAvg10 != null && telemetry.memoryPressureAvg10 >= memPsiLimit) {
+    reasons.push(`Memory PSI avg10 ${telemetry.memoryPressureAvg10.toFixed(1)}% >= ${memPsiLimit}%`);
+    dimensions.add('memory');
+  }
+  if (telemetry.swapUsedPct != null && telemetry.swapUsedPct >= 75) {
+    reasons.push(`Swap utilization ${telemetry.swapUsedPct.toFixed(1)}% >= 75%`);
+    dimensions.add('memory');
+  }
+
+  const ioPsiLimit = config.ioPsiOverloadThreshold ?? 25;
+  if (telemetry.ioPressureAvg10 != null && telemetry.ioPressureAvg10 >= ioPsiLimit) {
+    reasons.push(`Disk I/O PSI avg10 ${telemetry.ioPressureAvg10.toFixed(1)}% >= ${ioPsiLimit}%`);
+    dimensions.add('io');
+  }
+  const awaitLimit = config.diskLatencyThresholdMs ?? 50;
+  if (telemetry.diskAwaitMs != null && telemetry.diskAwaitMs >= awaitLimit) {
+    reasons.push(`Disk I/O latency ${telemetry.diskAwaitMs.toFixed(1)} ms >= ${awaitLimit} ms`);
+    dimensions.add('io');
+  }
+
+  const minFreeStoragePct = config.minStorageFreePct ?? 10;
+  if (telemetry.storageLowestFreePct != null && telemetry.storageLowestFreePct < minFreeStoragePct) {
+    reasons.push(`Approved storage free ${telemetry.storageLowestFreePct.toFixed(1)}% < ${minFreeStoragePct}%`);
+    dimensions.add('storage');
+  }
+
+  const netLimit = config.networkUtilizationThresholdPct ?? 85;
+  if (telemetry.networkUtilizationPct != null && telemetry.networkUtilizationPct >= netLimit) {
+    reasons.push(`Network interface utilization ${telemetry.networkUtilizationPct.toFixed(1)}% >= ${netLimit}%`);
+    dimensions.add('network');
+  }
+
+  if (telemetry.unhealthyServices && telemetry.unhealthyServices.length > 0) {
+    reasons.push(`Critical service(s) unhealthy: ${telemetry.unhealthyServices.join(', ')}`);
+    dimensions.add('service_health');
+  }
+
   if (telemetry.queuedCount >= config.queueBacklogThreshold) {
     reasons.push(`Pending queue depth ${telemetry.queuedCount} >= ${config.queueBacklogThreshold}`);
+    dimensions.add('queue');
   }
   if (telemetry.oldestQueueWaitSec >= config.queueWaitThresholdSec) {
     reasons.push(`Oldest queued task waiting ${telemetry.oldestQueueWaitSec}s >= ${config.queueWaitThresholdSec}s`);
+    dimensions.add('queue');
   }
 
   const overloadedRaw = reasons.length > 0;
@@ -78,11 +150,18 @@ export function evaluateOverloadState(opts: {
   const sustained = overloadedRaw && sustainedHits >= config.sustainedSampleCount;
 
   if (telemetry.activeRemoteInCount > 0 && !sustained) {
-    return { nextState: 'receiving_assistance', reasons, sustainedHits, overloaded: false };
+    return {
+      nextState: 'receiving_assistance',
+      reasons,
+      dimensions: [...dimensions],
+      sustainedHits,
+      overloaded: false,
+    };
   }
 
   if (sustained) {
     const requesting =
+      config.resourceSharingEnabled === true &&
       config.consumptionEnabled &&
       config.assistanceEnabled &&
       config.mode !== 'disabled' &&
@@ -91,13 +170,20 @@ export function evaluateOverloadState(opts: {
     return {
       nextState: requesting ? 'requesting_assistance' : 'overloaded',
       reasons,
+      dimensions: [...dimensions],
       sustainedHits,
       overloaded: true,
     };
   }
 
   if (overloadedRaw) {
-    return { nextState: 'elevated_demand', reasons, sustainedHits, overloaded: false };
+    return {
+      nextState: 'elevated_demand',
+      reasons,
+      dimensions: [...dimensions],
+      sustainedHits,
+      overloaded: false,
+    };
   }
 
   if (
@@ -107,11 +193,17 @@ export function evaluateOverloadState(opts: {
   ) {
     const recoveryAgeSec = overloadSince ? (now.getTime() - overloadSince.getTime()) / 1000 : config.recoveryHysteresisSec;
     if (recoveryAgeSec < config.recoveryHysteresisSec) {
-      return { nextState: 'recovering', reasons: [], sustainedHits: 0, overloaded: false };
+      return {
+        nextState: 'recovering',
+        reasons: [],
+        dimensions: [],
+        sustainedHits: 0,
+        overloaded: false,
+      };
     }
   }
 
-  return { nextState: 'normal', reasons: [], sustainedHits: 0, overloaded: false };
+  return { nextState: 'normal', reasons: [], dimensions: [], sustainedHits: 0, overloaded: false };
 }
 
 export interface WorkloadSchedulingRequest {
@@ -123,44 +215,112 @@ export interface WorkloadSchedulingRequest {
   maxDurationSec: number;
   priority: number;
   inputBytes: number;
+  expectedOutputBytes?: number;
   capabilities: string[];
   distributionStrategy: string;
+  dataLocality?: string;
   allowedDestinations: string[];
   targetInstallationId?: string | null;
   hopCount: number;
+  overloadDimensions?: ComputeOverloadDimension[];
+  queuedBehindCount?: number;
+  historicalLocalDurationMs?: number | null;
 }
 
 export interface CandidateScoringInput {
   node: ComputeNodeSummary;
+  resourceSharingEnabled?: boolean;
   mode: ComputeSchedulingMode;
   consumptionEnabled: boolean;
   allowedProviders: string[];
   localOverloaded: boolean;
   minEstimatedBenefitMs: number;
+  minEstimatedImprovementPct?: number;
   assumedBandwidthBytesPerSec?: number;
   peerFailurePenalty?: number;
+  networkMetrics?: ComputePeerNetworkMetricsView | null;
+  cachedInputBytes?: number;
+  imageCachedOnPeer?: boolean | null;
+  peerAllowsImagePull?: boolean;
+  historicalPeerDurationMs?: number | null;
+}
+
+function defaultClassBandwidth(connClass: ComputePeerConnectionClass): number {
+  switch (connClass) {
+    case 'loopback':
+      return 100 * 1024 * 1024;
+    case 'lan':
+      return 50 * 1024 * 1024;
+    case 'vpn':
+      return 12 * 1024 * 1024;
+    case 'internet':
+      return 3 * 1024 * 1024;
+    default:
+      return 5 * 1024 * 1024;
+  }
 }
 
 /**
- * Deterministic multi-factor candidate scoring across local and authorized peers.
- * Explains every candidate selection and rejection reason transparently.
+ * Network-aware, resource-aware multi-factor candidate scoring.
+ * Compares estimated local completion time vs estimated end-to-end remote completion time,
+ * respects the master Resource Sharing switch, avoids offloading when transfer costs exceed
+ * benefit, and records transparent rejection/selection reasons.
  */
 export function scoreCandidateNodes(
   req: WorkloadSchedulingRequest,
   candidates: CandidateScoringInput[],
 ): { selected: ComputeSchedulingCandidateView | null; all: ComputeSchedulingCandidateView[]; summaryReason: string } {
   const scored: ComputeSchedulingCandidateView[] = [];
-  const bw = Math.max(1_000_000, candidates[0]?.assumedBandwidthBytesPerSec ?? 25 * 1024 * 1024);
+  const localCandidate = candidates.find((c) => c.node.isLocal);
+  const localInv = localCandidate?.node.inventory ?? null;
+  const localCpuUtil = localInv?.cpu.utilizationPct;
+  const localPsiCpu = localInv?.cpu.psiSomeAvg10;
+  const localAvailableCores = localInv
+    ? Math.max(250, Math.round(localInv.cpu.effectiveMillicores * Math.max(0.05, 1 - (localCpuUtil ?? 50) / 100)))
+    : Math.max(250, req.cpuMillicores);
+  const localSlowdownFactor =
+    localCpuUtil != null && localCpuUtil >= 75
+      ? 1 + ((localCpuUtil - 70) / 100) * 3 + ((localPsiCpu ?? 0) / 25)
+      : 1 + ((localPsiCpu ?? 0) / 50);
+
+  const baselineComputeMs =
+    req.historicalLocalDurationMs ?? Math.max(800, Math.round(Math.min(req.maxDurationSec, 30) * 200));
+  const localQueueWaitMs = localCandidate?.localOverloaded
+    ? Math.max(400, (req.queuedBehindCount ?? 1) * 1200 + Math.round(((localCpuUtil ?? 80) / 20) * 1000))
+    : Math.max(0, (req.queuedBehindCount ?? 0) * 300);
+  const estimatedLocalCompletionMs =
+    localCandidate?.node.capacity?.activeWorkloadsCount != null && localCandidate.localOverloaded
+      ? localQueueWaitMs + Math.round(baselineComputeMs * localSlowdownFactor * Math.max(1, req.cpuMillicores / localAvailableCores))
+      : localQueueWaitMs + Math.round(baselineComputeMs * localSlowdownFactor);
 
   for (const item of candidates) {
     const { node } = item;
-    const base = {
+    const net = item.networkMetrics ?? null;
+    const connClass: ComputePeerConnectionClass = node.isLocal ? 'loopback' : (net?.connectionClass ?? 'unknown');
+    const uncachedInputBytes = Math.max(0, req.inputBytes - (item.cachedInputBytes ?? 0));
+    const expectedOutputBytes = req.expectedOutputBytes ?? Math.min(64 * 1024, Math.max(1024, Math.round(req.storageBytes * 0.05)));
+    const bw = Math.max(
+      8_192,
+      net?.throughputBytesPerSec ?? item.assumedBandwidthBytesPerSec ?? defaultClassBandwidth(connClass),
+    );
+    const rttMs = node.isLocal ? 0 : (net?.rttMs ?? 15);
+    const inputTransferMs = node.isLocal || uncachedInputBytes === 0 ? 0 : Math.round((uncachedInputBytes / bw) * 1000) + rttMs;
+    const outputTransferMs = node.isLocal ? 0 : Math.round((expectedOutputBytes / bw) * 1000) + rttMs;
+
+    const base: Omit<ComputeSchedulingCandidateView, 'eligible' | 'score' | 'rejectionReason'> = {
       installationId: node.installationId,
       serverName: node.serverName,
       isLocal: node.isLocal,
       estimatedQueueWaitMs: 0,
-      estimatedTransferMs: node.isLocal ? 0 : Math.round((req.inputBytes / bw) * 1000) + 120,
+      estimatedTransferMs: inputTransferMs + outputTransferMs,
+      estimatedLocalCompletionMs,
       estimatedBenefitMs: 0,
+      estimatedImprovementPct: 0,
+      networkClass: connClass,
+      measuredRttMs: net?.rttMs ?? null,
+      measuredThroughputBps: net?.throughputBytesPerSec ?? null,
+      cachedDependenciesUsed: (item.cachedInputBytes ?? 0) > 0 || item.imageCachedOnPeer === true,
+      telemetryMeasured: Boolean(node.inventory?.telemetryComplete && (node.isLocal || net?.measurementSource === 'measured' || net?.measurementSource === 'probe')),
     };
 
     const reject = (reason: string) => {
@@ -177,11 +337,20 @@ export function scoreCandidateNodes(
     }
 
     if (!node.isLocal) {
+      if (item.resourceSharingEnabled !== true) {
+        reject('Resource sharing master switch is disabled');
+        continue;
+      }
       if (req.hopCount >= 1) {
         reject('Anti-loop policy blocks forwarding incoming peer workloads');
         continue;
       }
-      if (req.capabilities.includes('local_only') || req.distributionStrategy === 'local_only' || !req.capabilities.includes('remotely_executable')) {
+      if (
+        req.capabilities.includes('local_only') ||
+        req.distributionStrategy === 'local_only' ||
+        !req.capabilities.includes('remotely_executable') ||
+        req.dataLocality === 'strict_local'
+      ) {
         reject('Workload is restricted to local execution');
         continue;
       }
@@ -221,6 +390,18 @@ export function scoreCandidateNodes(
         reject('Peer OS cgroup enforcement is unverified');
         continue;
       }
+      if (req.overloadDimensions?.includes('network') && uncachedInputBytes > 256 * 1024) {
+        reject('Local network interface is saturated; retaining data-heavy workload locally');
+        continue;
+      }
+      if (net?.packetLossPct != null && net.packetLossPct > 25) {
+        reject(`Peer network unstable (${net.packetLossPct}% failure rate > 25%)`);
+        continue;
+      }
+      if (item.imageCachedOnPeer === false && item.peerAllowsImagePull === false) {
+        reject('Required container image missing on peer and peer prohibits automatic pulls');
+        continue;
+      }
     } else if (req.targetInstallationId && req.targetInstallationId !== node.installationId) {
       reject('Explicit remote target selected');
       continue;
@@ -254,8 +435,12 @@ export function scoreCandidateNodes(
         reject('Insufficient approved workload storage');
         continue;
       }
-      if (!inv.capabilities.dockerIsolationSupported && req.runtime === 'docker') {
+      if (req.runtime === 'docker' && !inv.capabilities.dockerIsolationSupported) {
         reject('Peer does not support isolated Docker runtime');
+        continue;
+      }
+      if (req.runtime !== 'docker') {
+        reject(`Runtime "${req.runtime}" is not supported for cooperative offload`);
         continue;
       }
     } else {
@@ -269,35 +454,88 @@ export function scoreCandidateNodes(
       }
     }
 
-    const cpuUtil = inv.cpu.utilizationPct ?? 50;
+    // Never fabricate optimistic headroom from missing telemetry
+    const telemetryPenalty = inv.telemetryComplete ? 0 : 25;
+    const cpuUtil = inv.cpu.utilizationPct ?? (node.isLocal ? 75 : 85);
     const psiCpu = inv.cpu.psiSomeAvg10 ?? 0;
     const memAvailMb = inv.memory.availableBytes / (1024 * 1024);
-    const localQueueWaitMs = node.isLocal && item.localOverloaded ? Math.min(120_000, Math.round((cpuUtil / 20) * 1500)) : 0;
-    const estimatedQueueWaitMs = node.isLocal ? localQueueWaitMs : cap.activeWorkloadsCount * 400;
-    const estimatedBenefitMs = node.isLocal
-      ? 0
-      : Math.max(0, Math.round(req.maxDurationSec * 200 * (item.localOverloaded ? 1.5 : 1) - base.estimatedTransferMs - estimatedQueueWaitMs));
 
-    if (!node.isLocal && item.mode === 'balanced_execution' && estimatedBenefitMs < item.minEstimatedBenefitMs) {
-      reject(`Transfer overhead (${base.estimatedTransferMs}ms) exceeds minimum benefit (${item.minEstimatedBenefitMs}ms)`);
+    if (node.isLocal) {
+      const headroomScore = Math.max(0, 100 - cpuUtil) * 1.4 - psiCpu * 2.5 + Math.min(40, memAvailMb / 256);
+      const modeBias = item.localOverloaded ? -20 : item.mode === 'local_preferred' ? 40 : 15;
+      const priorityBoost = req.priority * 0.15;
+      const score = Math.round((headroomScore + modeBias + priorityBoost - telemetryPenalty) * 10) / 10;
+      scored.push({
+        ...base,
+        eligible: true,
+        score,
+        estimatedQueueWaitMs: localQueueWaitMs,
+        estimatedLocalCompletionMs,
+        estimatedRemoteCompletionMs: estimatedLocalCompletionMs,
+        estimatedBenefitMs: 0,
+        estimatedImprovementPct: 0,
+        envPrepMs: 0,
+        rejectionReason: null,
+      });
+      continue;
+    }
+
+    const coordinationOverheadMs = 90 + rttMs * 2;
+    const envPrepMs = item.imageCachedOnPeer === false ? 5000 : 120;
+    const remoteQueueWaitMs = cap.activeWorkloadsCount * 350;
+    const peerCpuSpeedRatio = Math.max(0.5, Math.min(2.0, (inv.cpu.effectiveMillicores / Math.max(1000, localInv?.cpu.effectiveMillicores ?? inv.cpu.effectiveMillicores))));
+    const remoteComputeMs = item.historicalPeerDurationMs ?? Math.round((baselineComputeMs * (1 + cpuUtil / 200)) / peerCpuSpeedRatio);
+    const aggregationMs = req.distributionStrategy === 'parallel_batch' ? 35 : 15;
+    const estimatedRemoteCompletionMs =
+      coordinationOverheadMs +
+      inputTransferMs +
+      envPrepMs +
+      remoteQueueWaitMs +
+      remoteComputeMs +
+      outputTransferMs +
+      aggregationMs;
+
+    const estimatedBenefitMs = estimatedLocalCompletionMs - estimatedRemoteCompletionMs;
+    const estimatedImprovementPct =
+      estimatedLocalCompletionMs > 0 ? Math.round((estimatedBenefitMs / estimatedLocalCompletionMs) * 1000) / 10 : 0;
+
+    const minPct = item.minEstimatedImprovementPct ?? 10;
+    const enforceBenefitGate =
+      !req.targetInstallationId &&
+      item.mode !== 'manual' &&
+      (item.mode === 'balanced_execution' || item.mode === 'automatic_assistance' || item.mode === 'local_preferred');
+    const localCanRun = localCandidate != null && (localCandidate.node.inventory?.memory.availableBytes ?? 0) >= req.memoryBytes;
+
+    if (enforceBenefitGate && localCanRun && (estimatedBenefitMs < item.minEstimatedBenefitMs || estimatedImprovementPct < minPct)) {
+      reject(
+        `Estimated remote (${estimatedRemoteCompletionMs}ms) vs local (${estimatedLocalCompletionMs}ms) yields ${estimatedImprovementPct}% / ${estimatedBenefitMs}ms (requires >= ${minPct}% and >= ${item.minEstimatedBenefitMs}ms)`,
+      );
       continue;
     }
 
     const headroomScore = Math.max(0, 100 - cpuUtil) * 1.4 - psiCpu * 2.5 + Math.min(40, memAvailMb / 256);
-    const modeBias = node.isLocal
-      ? (item.localOverloaded ? -20 : item.mode === 'local_preferred' ? 40 : 15)
-      : (item.localOverloaded ? 35 : item.mode === 'balanced_execution' ? 25 : 0);
-    const transferPenalty = Math.min(45, base.estimatedTransferMs / 100);
+    const modeBias = item.localOverloaded ? 35 : item.mode === 'balanced_execution' ? 25 : 0;
+    const transferPenalty = Math.min(50, base.estimatedTransferMs / 100 + (rttMs / 20));
+    const jitterPenalty = Math.min(15, (net?.jitterMs ?? 0) / 10);
+    const lossPenalty = (net?.packetLossPct ?? 0) * 1.5;
     const failurePenalty = (item.peerFailurePenalty ?? 0) * 15;
+    const benefitBoost = Math.min(40, Math.max(-20, estimatedImprovementPct * 0.6));
     const priorityBoost = req.priority * 0.15;
-    const score = Math.round((headroomScore + modeBias + priorityBoost - transferPenalty - failurePenalty) * 10) / 10;
+    const score =
+      Math.round(
+        (headroomScore + modeBias + priorityBoost + benefitBoost - transferPenalty - jitterPenalty - lossPenalty - failurePenalty - telemetryPenalty) * 10,
+      ) / 10;
 
     scored.push({
       ...base,
       eligible: true,
       score,
-      estimatedQueueWaitMs,
+      estimatedQueueWaitMs: remoteQueueWaitMs,
+      estimatedLocalCompletionMs,
+      estimatedRemoteCompletionMs,
       estimatedBenefitMs,
+      estimatedImprovementPct,
+      envPrepMs,
       rejectionReason: null,
     });
   }
@@ -306,8 +544,8 @@ export function scoreCandidateNodes(
   const selected = eligible[0] ?? null;
   const summaryReason = selected
     ? selected.isLocal
-      ? `Scheduled on local host (${selected.serverName}, score ${selected.score})`
-      : `Scheduled on cooperative peer ${selected.serverName} (score ${selected.score}, transfer ~${selected.estimatedTransferMs}ms)`
+      ? `Retained/scheduled on local host (${selected.serverName}, est ${selected.estimatedLocalCompletionMs}ms, score ${selected.score})`
+      : `Scheduled on cooperative peer ${selected.serverName} (${selected.networkClass ?? 'peer'}, est ${selected.estimatedRemoteCompletionMs}ms vs local ${selected.estimatedLocalCompletionMs}ms, +${selected.estimatedImprovementPct}%, score ${selected.score})`
     : scored.map((c) => `${c.serverName}: ${c.rejectionReason}`).join('; ') || 'No eligible nodes';
 
   return { selected, all: scored, summaryReason };

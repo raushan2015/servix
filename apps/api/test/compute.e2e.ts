@@ -594,8 +594,20 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
     const checkRes = await p1Owner.client.post(`/connect/peers/${peer2IdOnPeer1}/reconnect`, {});
     expect(checkRes.status).toBe(200);
 
+    // Sync pool on Server 1 before enabling master Resource Sharing -> eligibleCpuMillicores must be 0
+    const poolDisabled = await p1Owner.client.get('/compute/pool?refresh=1');
+    expect(poolDisabled.status).toBe(200);
+    const p2NodeDisabled = poolDisabled.body.nodes.find((n: { installationId: string }) => n.installationId === peer2IdentityId);
+    expect(p2NodeDisabled).toBeTruthy();
+    expect(p2NodeDisabled.capacity.eligibleCpuMillicores).toBe(0);
+
+    // Enable Resource Sharing master switch on Peer 2 (explicit admin action) -> sees 6000m eligible CPU
+    const shareEnable = await peer2Owner.client.put('/compute/sharing', { resourceSharingEnabled: true });
+    expect(shareEnable.status).toBe(200);
+    expect(shareEnable.body.resourceSharingEnabled).toBe(true);
+
     // Sync pool on Server 1 -> sees Prod Node 2 with 6000m eligible CPU
-    const poolRes = await p1Owner.client.get('/compute/pool');
+    const poolRes = await p1Owner.client.get('/compute/pool?refresh=1');
     expect(poolRes.status).toBe(200);
     const p2Node = poolRes.body.nodes.find((n: { installationId: string }) => n.installationId === peer2IdentityId);
     expect(p2Node).toBeTruthy();

@@ -87929,6 +87929,48 @@
                       "pattern": "^[A-Za-z0-9_.@-]{1,128}$",
                       "example": "postgresql.service"
                     }
+                  },
+                  "allowImagePull": {
+                    "type": "boolean"
+                  },
+                  "approvedRegistries": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9.-]{0,127}(?::\\d{1,5})?$",
+                      "example": "docker.io"
+                    }
+                  },
+                  "approvedImagePatterns": {
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._:/-]{0,199}\\*?$",
+                      "example": "library/alpine"
+                    }
+                  },
+                  "maxImageCacheBytes": {
+                    "type": "integer",
+                    "minimum": 67108864,
+                    "maximum": 1099511627776
+                  },
+                  "maxConcurrentImagePulls": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8
+                  },
+                  "maxArtifactCacheBytes": {
+                    "type": "integer",
+                    "minimum": 67108864,
+                    "maximum": 1099511627776
+                  },
+                  "maxPeerTransferBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 10737418240
                   }
                 }
               }
@@ -89918,7 +89960,7 @@
                         "sizeBytes": {
                           "type": "integer",
                           "minimum": 0,
-                          "maximum": 268435456
+                          "maximum": 2147483648
                         },
                         "dataBase64": {
                           "type": "string",
@@ -89930,6 +89972,15 @@
                           "enum": [
                             "file",
                             "tar"
+                          ]
+                        },
+                        "transferMode": {
+                          "default": "inline",
+                          "type": "string",
+                          "enum": [
+                            "inline",
+                            "stream",
+                            "cached"
                           ]
                         }
                       },
@@ -89959,7 +90010,7 @@
                         "maxBytes": {
                           "type": "integer",
                           "minimum": 1,
-                          "maximum": 268435456
+                          "maximum": 2147483648
                         }
                       },
                       "required": [
@@ -89983,7 +90034,7 @@
                     "default": 16777216,
                     "type": "integer",
                     "minimum": 1048576,
-                    "maximum": 1073741824
+                    "maximum": 10737418240
                   },
                   "diskReadBps": {
                     "nullable": true,
@@ -90023,11 +90074,9 @@
                   },
                   "capabilities": {
                     "default": [
-                      "independently_executable",
-                      "stateless",
-                      "restartable",
-                      "preemptible",
-                      "remotely_executable"
+                      "local_only",
+                      "non_preemptible",
+                      "stateful"
                     ],
                     "minItems": 1,
                     "maxItems": 13,
@@ -90052,7 +90101,7 @@
                     }
                   },
                   "distributionStrategy": {
-                    "default": "offload_single",
+                    "default": "local_only",
                     "type": "string",
                     "enum": [
                       "local_only",
@@ -90092,7 +90141,7 @@
                     }
                   },
                   "maxRetries": {
-                    "default": 2,
+                    "default": 0,
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 5
@@ -90104,8 +90153,63 @@
                     "maxLength": 128
                   },
                   "workStealEligible": {
-                    "default": true,
+                    "default": false,
                     "type": "boolean"
+                  },
+                  "sideEffects": {
+                    "default": "unknown",
+                    "type": "string",
+                    "enum": [
+                      "unknown",
+                      "none",
+                      "idempotent",
+                      "external_state"
+                    ]
+                  },
+                  "idempotent": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "duplicateExecutionTolerant": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "stateOwnership": {
+                    "default": "external_stateful",
+                    "type": "string",
+                    "enum": [
+                      "shared_stateless",
+                      "origin_owned",
+                      "external_stateful"
+                    ]
+                  },
+                  "checkpointSupport": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "filesystem",
+                      "application"
+                    ]
+                  },
+                  "preemptionBehavior": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "graceful_only",
+                      "terminate_and_retry",
+                      "checkpoint_restart"
+                    ]
+                  },
+                  "dataLocality": {
+                    "default": "strict_local",
+                    "type": "string",
+                    "enum": [
+                      "any",
+                      "prefer_local",
+                      "strict_local"
+                    ]
                   }
                 },
                 "required": [
@@ -90711,7 +90815,7 @@
                               "sizeBytes": {
                                 "type": "integer",
                                 "minimum": 0,
-                                "maximum": 268435456
+                                "maximum": 2147483648
                               },
                               "dataBase64": {
                                 "type": "string",
@@ -90723,6 +90827,15 @@
                                 "enum": [
                                   "file",
                                   "tar"
+                                ]
+                              },
+                              "transferMode": {
+                                "default": "inline",
+                                "type": "string",
+                                "enum": [
+                                  "inline",
+                                  "stream",
+                                  "cached"
                                 ]
                               }
                             },
@@ -90752,7 +90865,7 @@
                               "maxBytes": {
                                 "type": "integer",
                                 "minimum": 1,
-                                "maximum": 268435456
+                                "maximum": 2147483648
                               }
                             },
                             "required": [
@@ -90776,7 +90889,7 @@
                           "default": 16777216,
                           "type": "integer",
                           "minimum": 1048576,
-                          "maximum": 1073741824
+                          "maximum": 10737418240
                         },
                         "diskReadBps": {
                           "nullable": true,
@@ -90816,11 +90929,9 @@
                         },
                         "capabilities": {
                           "default": [
-                            "independently_executable",
-                            "stateless",
-                            "restartable",
-                            "preemptible",
-                            "remotely_executable"
+                            "local_only",
+                            "non_preemptible",
+                            "stateful"
                           ],
                           "minItems": 1,
                           "maxItems": 13,
@@ -90845,7 +90956,7 @@
                           }
                         },
                         "distributionStrategy": {
-                          "default": "offload_single",
+                          "default": "local_only",
                           "type": "string",
                           "enum": [
                             "local_only",
@@ -90885,7 +90996,7 @@
                           }
                         },
                         "maxRetries": {
-                          "default": 2,
+                          "default": 0,
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 5
@@ -90897,8 +91008,63 @@
                           "maxLength": 128
                         },
                         "workStealEligible": {
-                          "default": true,
+                          "default": false,
                           "type": "boolean"
+                        },
+                        "sideEffects": {
+                          "default": "unknown",
+                          "type": "string",
+                          "enum": [
+                            "unknown",
+                            "none",
+                            "idempotent",
+                            "external_state"
+                          ]
+                        },
+                        "idempotent": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "duplicateExecutionTolerant": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "stateOwnership": {
+                          "default": "external_stateful",
+                          "type": "string",
+                          "enum": [
+                            "shared_stateless",
+                            "origin_owned",
+                            "external_stateful"
+                          ]
+                        },
+                        "checkpointSupport": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "filesystem",
+                            "application"
+                          ]
+                        },
+                        "preemptionBehavior": {
+                          "default": "none",
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "graceful_only",
+                            "terminate_and_retry",
+                            "checkpoint_restart"
+                          ]
+                        },
+                        "dataLocality": {
+                          "default": "strict_local",
+                          "type": "string",
+                          "enum": [
+                            "any",
+                            "prefer_local",
+                            "strict_local"
+                          ]
                         }
                       },
                       "required": [
@@ -91121,6 +91287,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "resourceSharingEnabled": {
+                    "type": "boolean"
+                  },
+                  "drainAction": {
+                    "type": "string",
+                    "enum": [
+                      "drain",
+                      "reclaim"
+                    ]
+                  },
                   "mode": {
                     "type": "string",
                     "enum": [
@@ -91164,6 +91340,31 @@
                     "minimum": 1,
                     "maximum": 100
                   },
+                  "memoryPsiOverloadThreshold": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "ioPsiOverloadThreshold": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "networkUtilizationThresholdPct": {
+                    "type": "number",
+                    "minimum": 5,
+                    "maximum": 100
+                  },
+                  "diskLatencyThresholdMs": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  "minStorageFreePct": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 80
+                  },
                   "queueBacklogThreshold": {
                     "type": "integer",
                     "minimum": 1,
@@ -91198,6 +91399,11 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 600000
+                  },
+                  "minEstimatedImprovementPct": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 95
                   }
                 }
               }
@@ -91548,6 +91754,964 @@
           "Servix Compute"
         ],
         "description": "Needs the permission `compute:scheduler:manage`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/sharing": {
+      "put": {
+        "operationId": "ComputeController_toggleSharing",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resourceSharingEnabled": {
+                    "type": "boolean"
+                  },
+                  "drainAction": {
+                    "default": "drain",
+                    "type": "string",
+                    "enum": [
+                      "drain",
+                      "reclaim"
+                    ]
+                  }
+                },
+                "required": [
+                  "resourceSharingEnabled"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeSchedulerConfigView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Enable or disable the Resource Sharing master switch across incoming and outgoing Compute operations",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:scheduler:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`)."
+      }
+    },
+    "/api/v1/compute/scheduler/dry-run": {
+      "post": {
+        "operationId": "ComputeController_dryRunScheduler",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 128,
+                    "example": "wl-0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "category": {
+                    "default": "general",
+                    "type": "string",
+                    "enum": [
+                      "general",
+                      "batch",
+                      "data_processing",
+                      "image_processing",
+                      "video_encoding",
+                      "scientific",
+                      "application_task",
+                      "ai_inference",
+                      "containerized",
+                      "compilation",
+                      "testing",
+                      "diagnostic"
+                    ]
+                  },
+                  "runtime": {
+                    "default": "docker",
+                    "type": "string",
+                    "enum": [
+                      "restricted_host",
+                      "docker",
+                      "kvm_libvirt"
+                    ]
+                  },
+                  "image": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "imageDigest": {
+                    "type": "string",
+                    "pattern": "^sha256:[a-f0-9]{64}$",
+                    "example": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                  },
+                  "command": {
+                    "default": [],
+                    "maxItems": 128,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 16384
+                    }
+                  },
+                  "arguments": {
+                    "default": [],
+                    "maxItems": 128,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 4096
+                    }
+                  },
+                  "env": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 8192
+                    }
+                  },
+                  "secretNames": {
+                    "default": [],
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "inputArtifacts": {
+                    "default": [],
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "relativePath": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "example": "inputs/data.json"
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$",
+                          "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                        },
+                        "sizeBytes": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483648
+                        },
+                        "dataBase64": {
+                          "type": "string",
+                          "maxLength": 33554432
+                        },
+                        "format": {
+                          "default": "file",
+                          "type": "string",
+                          "enum": [
+                            "file",
+                            "tar"
+                          ]
+                        },
+                        "transferMode": {
+                          "default": "inline",
+                          "type": "string",
+                          "enum": [
+                            "inline",
+                            "stream",
+                            "cached"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "relativePath",
+                        "sha256"
+                      ]
+                    }
+                  },
+                  "outputDeclarations": {
+                    "default": [],
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "relativePath": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "example": "inputs/data.json"
+                        },
+                        "required": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "maxBytes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483648
+                        }
+                      },
+                      "required": [
+                        "relativePath"
+                      ]
+                    }
+                  },
+                  "cpuMillicores": {
+                    "default": 500,
+                    "type": "integer",
+                    "minimum": 50,
+                    "maximum": 64000
+                  },
+                  "memoryBytes": {
+                    "default": 134217728,
+                    "type": "integer",
+                    "minimum": 16777216,
+                    "maximum": 68719476736
+                  },
+                  "storageBytes": {
+                    "default": 16777216,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 10737418240
+                  },
+                  "diskReadBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 10737418240
+                  },
+                  "diskWriteBps": {
+                    "nullable": true,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 10737418240
+                  },
+                  "pidsLimit": {
+                    "default": 32,
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 4096
+                  },
+                  "requiredArch": {
+                    "nullable": true,
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "maxDurationSec": {
+                    "default": 120,
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 86400
+                  },
+                  "priority": {
+                    "default": 50,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "capabilities": {
+                    "default": [
+                      "local_only",
+                      "non_preemptible",
+                      "stateful"
+                    ],
+                    "minItems": 1,
+                    "maxItems": 13,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "local_only",
+                        "remotely_executable",
+                        "independently_executable",
+                        "partitionable",
+                        "parallelizable",
+                        "replicable",
+                        "restartable",
+                        "checkpointable",
+                        "migratable",
+                        "stateful",
+                        "stateless",
+                        "preemptible",
+                        "non_preemptible"
+                      ]
+                    }
+                  },
+                  "distributionStrategy": {
+                    "default": "local_only",
+                    "type": "string",
+                    "enum": [
+                      "local_only",
+                      "offload_single",
+                      "parallel_batch",
+                      "work_steal_eligible",
+                      "replicated"
+                    ]
+                  },
+                  "networkAccess": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "restricted_egress"
+                    ]
+                  },
+                  "allowedDestinations": {
+                    "default": [],
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "dependencyIds": {
+                    "default": [],
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+                    }
+                  },
+                  "maxRetries": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "targetInstallationId": {
+                    "nullable": true,
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "workStealEligible": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "sideEffects": {
+                    "default": "unknown",
+                    "type": "string",
+                    "enum": [
+                      "unknown",
+                      "none",
+                      "idempotent",
+                      "external_state"
+                    ]
+                  },
+                  "idempotent": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "duplicateExecutionTolerant": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "stateOwnership": {
+                    "default": "external_stateful",
+                    "type": "string",
+                    "enum": [
+                      "shared_stateless",
+                      "origin_owned",
+                      "external_stateful"
+                    ]
+                  },
+                  "checkpointSupport": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "filesystem",
+                      "application"
+                    ]
+                  },
+                  "preemptionBehavior": {
+                    "default": "none",
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "graceful_only",
+                      "terminate_and_retry",
+                      "checkpoint_restart"
+                    ]
+                  },
+                  "dataLocality": {
+                    "default": "strict_local",
+                    "type": "string",
+                    "enum": [
+                      "any",
+                      "prefer_local",
+                      "strict_local"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "image",
+                  "imageDigest"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeSchedulingDryRunView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Evaluate network-aware distribution decision without reserving resources or starting execution",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:assistance:monitor`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/workloads/artifacts/upload": {
+      "put": {
+        "operationId": "ComputeController_uploadInputArtifact",
+        "parameters": [
+          {
+            "name": "sha256",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          {
+            "name": "totalBytes",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483648
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "sizeBytes": {
+                      "type": "number"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "sha256",
+                    "sizeBytes",
+                    "complete"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream a large SHA-256 verified input artifact into the local Compute artifact store",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:workloads:submit`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/images/pulls": {
+      "get": {
+        "operationId": "ComputeController_getImagePulls",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pulls": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ComputeImagePullStatusView"
+                      }
+                    }
+                  },
+                  "required": [
+                    "pulls"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List active and recent Docker image preparations and cache pulls on this node",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:workloads:read`."
+      }
+    },
+    "/api/v1/compute/workloads/{id}/artifacts/{sha256}/download": {
+      "get": {
+        "operationId": "ComputeController_downloadArtifact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          },
+          {
+            "name": "sha256",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified artifact binary stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream a verified input or output artifact file directly from host-agent or peer CAS",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:workloads:read`."
       }
     },
     "/api/v1/connect/peer/compute/capacity": {
@@ -92359,6 +93523,349 @@
           }
         },
         "summary": "Atomically claim pending work-steal-eligible tasks from an overloaded peer",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/probe": {
+      "post": {
+        "operationId": "ComputePeerController_probe",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 33554432
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sealed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sealed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lightweight bounded peer link latency/throughput probe",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/artifacts/head": {
+      "post": {
+        "operationId": "ComputePeerController_artifactHead",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 33554432
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sealed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sealed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check whether a SHA-256 input artifact is already cached or partially uploaded on peer",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/artifacts/upload": {
+      "put": {
+        "operationId": "ComputePeerController_artifactUpload",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "sizeBytes": {
+                      "type": "number"
+                    },
+                    "bytesReceived": {
+                      "type": "number"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "sha256",
+                    "sizeBytes",
+                    "bytesReceived",
+                    "complete"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Receive encrypted chunked binary artifact upload directly into destination host-agent CAS",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/artifacts/download": {
+      "post": {
+        "operationId": "ComputePeerController_artifactDownload",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 33554432
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "AEAD encrypted artifact binary stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream cached output artifact back to authorized origin peer over encrypted channel",
         "tags": [
           "Servix Compute"
         ],
@@ -96525,6 +98032,54 @@
           "error"
         ]
       },
+      "ComputeArtifactProgressView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "output",
+              "input"
+            ]
+          },
+          "relativePath": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "transferMode": {
+            "type": "string",
+            "enum": [
+              "inline",
+              "stream",
+              "cached"
+            ]
+          },
+          "transferStatus": {
+            "type": "string"
+          },
+          "bytesTransferred": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "direction",
+          "relativePath",
+          "sha256",
+          "sizeBytes",
+          "transferMode",
+          "transferStatus",
+          "bytesTransferred"
+        ]
+      },
       "ComputeAssistanceSessionView": {
         "type": "object",
         "properties": {
@@ -96716,6 +98271,41 @@
                 "INSUFFICIENT_STORAGE"
               ]
             }
+          },
+          "cooperationStatus": {
+            "type": "object",
+            "properties": {
+              "overloaded": {
+                "type": "boolean"
+              },
+              "overloadDimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "network",
+                    "storage",
+                    "memory",
+                    "queue",
+                    "cpu",
+                    "io",
+                    "service_health"
+                  ]
+                }
+              },
+              "stealableQueuedCount": {
+                "type": "number"
+              },
+              "oldestQueueWaitSec": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "overloaded",
+              "overloadDimensions",
+              "stealableQueuedCount",
+              "oldestQueueWaitSec"
+            ]
           }
         },
         "required": [
@@ -97016,6 +98606,34 @@
               "type": "string"
             }
           },
+          "allowImagePull": {
+            "type": "boolean"
+          },
+          "approvedRegistries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvedImagePatterns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxImageCacheBytes": {
+            "type": "number"
+          },
+          "maxConcurrentImagePulls": {
+            "type": "number"
+          },
+          "maxArtifactCacheBytes": {
+            "type": "number"
+          },
+          "maxPeerTransferBps": {
+            "type": "number",
+            "nullable": true
+          },
           "emergencyStopActive": {
             "type": "boolean"
           },
@@ -97097,6 +98715,21 @@
           "installationId": {
             "type": "string"
           },
+          "resourceSharingEnabled": {
+            "type": "boolean"
+          },
+          "contributingResourcesEnabled": {
+            "type": "boolean"
+          },
+          "receivingAssistanceEnabled": {
+            "type": "boolean"
+          },
+          "autoDistributionEnabled": {
+            "type": "boolean"
+          },
+          "workStealingEnabled": {
+            "type": "boolean"
+          },
           "overload": {
             "$ref": "#/components/schemas/ComputeOverloadStatusView"
           },
@@ -97107,6 +98740,25 @@
             "type": "number"
           },
           "activeProvidingPeers": {
+            "type": "number"
+          },
+          "localWorkloadsCount": {
+            "type": "number"
+          },
+          "remoteWorkloadsCount": {
+            "type": "number"
+          },
+          "incomingWorkloadsCount": {
+            "type": "number"
+          },
+          "outgoingWorkloadsCount": {
+            "type": "number"
+          },
+          "distributedEligiblePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "totalDataTransferredBytes": {
             "type": "number"
           },
           "totalTasksOffloaded": {
@@ -97127,6 +98779,12 @@
           "totalMemoryConsumedBytes": {
             "type": "number"
           },
+          "peerNetworkMetrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputePeerNetworkMetricsView"
+            }
+          },
           "sessions": {
             "type": "array",
             "items": {
@@ -97142,6 +98800,11 @@
         },
         "required": [
           "installationId",
+          "resourceSharingEnabled",
+          "contributingResourcesEnabled",
+          "receivingAssistanceEnabled",
+          "autoDistributionEnabled",
+          "workStealingEnabled",
           "overload",
           "scheduler",
           "activeRequestingPeers",
@@ -97216,6 +98879,10 @@
             "nullable": true
           },
           "frequencyMhz": {
+            "type": "number",
+            "nullable": true
+          },
+          "runnableTasks": {
             "type": "number",
             "nullable": true
           },
@@ -97569,6 +99236,108 @@
           "adminEligible"
         ]
       },
+      "ComputeImagePullStatusView": {
+        "type": "object",
+        "properties": {
+          "imageRef": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "cancelled",
+              "pulling",
+              "verifying",
+              "ready"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "preloaded",
+              "pulled"
+            ]
+          },
+          "bytesDownloaded": {
+            "type": "number"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "waiters": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "imageRef",
+          "repository",
+          "digest",
+          "state",
+          "source",
+          "bytesDownloaded",
+          "sizeBytes",
+          "startedAt",
+          "completedAt",
+          "error",
+          "waiters"
+        ]
+      },
+      "ComputeIoInventory": {
+        "type": "object",
+        "properties": {
+          "psiSomeAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "psiFullAvg10": {
+            "type": "number",
+            "nullable": true
+          },
+          "readBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "writeBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "busyPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "awaitMs": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "psiSomeAvg10",
+          "psiFullAvg10",
+          "readBps",
+          "writeBps",
+          "busyPct",
+          "awaitMs"
+        ]
+      },
       "ComputeMemoryInventory": {
         "type": "object",
         "properties": {
@@ -97697,6 +99466,9 @@
             "items": {
               "$ref": "#/components/schemas/ComputeGpuInventory"
             }
+          },
+          "io": {
+            "$ref": "#/components/schemas/ComputeIoInventory"
           },
           "network": {
             "$ref": "#/components/schemas/ComputeNetworkInventory"
@@ -97883,6 +99655,9 @@
           "installationId": {
             "type": "string"
           },
+          "resourceSharingEnabled": {
+            "type": "boolean"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -97933,6 +99708,43 @@
             "type": "number",
             "nullable": true
           },
+          "diskAwaitMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "swapUsedPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "storageLowestFreePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "networkUtilizationPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "unhealthyServices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "overloadDimensions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "network",
+                "storage",
+                "memory",
+                "queue",
+                "cpu",
+                "io",
+                "service_health"
+              ]
+            }
+          },
           "queuedCount": {
             "type": "number"
           },
@@ -97981,6 +99793,16 @@
           "sustainedHits",
           "requiredSamples",
           "evaluatedAt"
+        ]
+      },
+      "ComputePeerConnectionClass": {
+        "type": "string",
+        "enum": [
+          "unknown",
+          "loopback",
+          "lan",
+          "vpn",
+          "internet"
         ]
       },
       "ComputePeerGrantView": {
@@ -98060,6 +99882,63 @@
           "revokedAt",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "ComputePeerNetworkMetricsView": {
+        "type": "object",
+        "properties": {
+          "peerId": {
+            "type": "string"
+          },
+          "peerInstallationId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "connectionClass": {
+            "$ref": "#/components/schemas/ComputePeerConnectionClass"
+          },
+          "rttMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "jitterMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "packetLossPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "throughputBytesPerSec": {
+            "type": "number",
+            "nullable": true
+          },
+          "measurementSource": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "measured",
+              "probe"
+            ]
+          },
+          "measuredAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "peerId",
+          "peerInstallationId",
+          "displayName",
+          "connectionClass",
+          "rttMs",
+          "jitterMs",
+          "packetLossPct",
+          "throughputBytesPerSec",
+          "measurementSource",
+          "measuredAt"
         ]
       },
       "ComputeProtectionEventView": {
@@ -98427,6 +100306,9 @@
           "installationId": {
             "type": "string"
           },
+          "resourceSharingEnabled": {
+            "type": "boolean"
+          },
           "mode": {
             "type": "string",
             "enum": [
@@ -98461,6 +100343,21 @@
           "cpuPsiOverloadThreshold": {
             "type": "number"
           },
+          "memoryPsiOverloadThreshold": {
+            "type": "number"
+          },
+          "ioPsiOverloadThreshold": {
+            "type": "number"
+          },
+          "networkUtilizationThresholdPct": {
+            "type": "number"
+          },
+          "diskLatencyThresholdMs": {
+            "type": "number"
+          },
+          "minStorageFreePct": {
+            "type": "number"
+          },
           "queueBacklogThreshold": {
             "type": "number"
           },
@@ -98480,6 +100377,9 @@
             "type": "number"
           },
           "minEstimatedBenefitMs": {
+            "type": "number"
+          },
+          "minEstimatedImprovementPct": {
             "type": "number"
           },
           "currentOverloadState": {
@@ -98515,6 +100415,7 @@
         "required": [
           "id",
           "installationId",
+          "resourceSharingEnabled",
           "mode",
           "consumptionEnabled",
           "assistanceEnabled",
@@ -98562,8 +100463,44 @@
           "estimatedTransferMs": {
             "type": "number"
           },
+          "estimatedLocalCompletionMs": {
+            "type": "number"
+          },
+          "estimatedRemoteCompletionMs": {
+            "type": "number"
+          },
           "estimatedBenefitMs": {
             "type": "number"
+          },
+          "estimatedImprovementPct": {
+            "type": "number"
+          },
+          "envPrepMs": {
+            "type": "number"
+          },
+          "cachedDependenciesUsed": {
+            "type": "boolean"
+          },
+          "networkClass": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "loopback",
+              "lan",
+              "vpn",
+              "internet"
+            ]
+          },
+          "measuredRttMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "measuredThroughputBps": {
+            "type": "number",
+            "nullable": true
+          },
+          "telemetryMeasured": {
+            "type": "boolean"
           },
           "rejectionReason": {
             "type": "string",
@@ -98664,6 +100601,76 @@
           "reason",
           "candidates",
           "createdAt"
+        ]
+      },
+      "ComputeSchedulingDryRunView": {
+        "type": "object",
+        "properties": {
+          "evaluatedAt": {
+            "type": "string"
+          },
+          "resourceSharingEnabled": {
+            "type": "boolean"
+          },
+          "wouldDistribute": {
+            "type": "boolean"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "rejected",
+              "scheduled_remote",
+              "scheduled_local",
+              "deferred"
+            ]
+          },
+          "recommendedDestinationInstallationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "recommendedServerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "estimatedLocalCompletionMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "estimatedRemoteCompletionMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "estimatedImprovementMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "estimatedImprovementPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeSchedulingCandidateView"
+            }
+          }
+        },
+        "required": [
+          "evaluatedAt",
+          "resourceSharingEnabled",
+          "wouldDistribute",
+          "decision",
+          "recommendedDestinationInstallationId",
+          "recommendedServerName",
+          "estimatedLocalCompletionMs",
+          "estimatedRemoteCompletionMs",
+          "estimatedImprovementMs",
+          "estimatedImprovementPct",
+          "reason",
+          "candidates"
         ]
       },
       "ComputeStoragePoolInventory": {
@@ -98983,6 +100990,14 @@
               "file",
               "tar"
             ]
+          },
+          "transferMode": {
+            "type": "string",
+            "enum": [
+              "inline",
+              "stream",
+              "cached"
+            ]
           }
         },
         "required": [
@@ -99004,6 +101019,10 @@
           },
           "dataBase64": {
             "type": "string"
+          },
+          "storageRef": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -99239,6 +101258,61 @@
           "allowForwarding": {
             "type": "boolean"
           },
+          "sideEffects": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "idempotent",
+              "none",
+              "external_state"
+            ]
+          },
+          "idempotent": {
+            "type": "boolean"
+          },
+          "duplicateExecutionTolerant": {
+            "type": "boolean"
+          },
+          "stateOwnership": {
+            "type": "string",
+            "enum": [
+              "shared_stateless",
+              "origin_owned",
+              "external_stateful"
+            ]
+          },
+          "checkpointSupport": {
+            "type": "string",
+            "enum": [
+              "application",
+              "none",
+              "filesystem"
+            ]
+          },
+          "preemptionBehavior": {
+            "type": "string",
+            "enum": [
+              "none",
+              "graceful_only",
+              "terminate_and_retry",
+              "checkpoint_restart"
+            ]
+          },
+          "dataLocality": {
+            "type": "string",
+            "enum": [
+              "any",
+              "prefer_local",
+              "strict_local"
+            ]
+          },
+          "claimVersion": {
+            "type": "number"
+          },
+          "activeAttemptId": {
+            "type": "string",
+            "nullable": true
+          },
           "secretNames": {
             "type": "array",
             "items": {
@@ -99282,6 +101356,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ComputeWorkloadAttemptView"
+            }
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeArtifactProgressView"
             }
           },
           "allocation": {

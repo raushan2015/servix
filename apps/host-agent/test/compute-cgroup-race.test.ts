@@ -19,6 +19,7 @@ vi.mock('node:child_process', async (original) => ({
 }));
 vi.mock('../src/compute/runtime/docker-inspect.js', async (original) => ({
   ...(await original<typeof import('../src/compute/runtime/docker-inspect.js')>()),
+  dockerCommand: vi.fn(),
   dockerCommandOk: vi.fn(),
   inspectContainer: vi.fn(),
   removeContainer: vi.fn(),
@@ -57,6 +58,7 @@ describe('cgroup teardown during Docker startup', () => {
       systemdSliceName: 'servix-racetest.slice',
       cgroupfsBaseDir: join(root, 'cgroups'),
     });
+    vi.mocked(docker.dockerCommand).mockResolvedValue({ code: 0, out: `${digest}|["alpine@${digest}"]|1048576`, err: '' });
     driver = new DockerWorkloadDriver(groups, () => [root]);
     await driver.prepare(spec);
     vi.mocked(docker.dockerCommandOk)

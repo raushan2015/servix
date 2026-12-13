@@ -88,5 +88,16 @@ flowchart LR
   - **Local baseline (4 real Docker containers on Server A):** `5,623 ms` (`~1,406 ms/task` amortized)
   - **Cooperative batch (100 independent arithmetic Docker containers across Servers A/B/C with SHA-256 deterministic output verification and zero dangling reservations):** `84,412 ms` (`~844 ms/task` amortized — `1.67x` amortized speedup including encrypted Connect reservations, artifact transfers, and quota backpressure recovery on Server C)
   - **Production Protection Preemption:** Emergency stop on Server B terminated active workload containers, preserved `preempted` state cleanly, and safely redistributed retryable work to Server C (`completed`).
+
+---
+
+## 5. Phase 4.1 Hardening, Master Resource Sharing & Network-Aware Extensions
+
+See [SERVIX-COMPUTE-PHASE4.1.md](./SERVIX-COMPUTE-PHASE4.1.md) for the complete audit matrix, Phase 4.1 fixes, and empirical validation measurements. Key additions layered atop Phase 4 (additive migration `20261214000000_servix_compute_phase4_1`):
+- **Master Resource Sharing Switch (`PUT /api/v1/compute/sharing`):** Persistent `resourceSharingEnabled` boolean defaulting to `false`, overriding all incoming and outgoing peer Compute sharing while preserving local-only execution and Servix Connect monitoring/administration.
+- **Conservative Workload Safety Defaults:** `local_only`, `maxRetries: 0`, `workStealEligible: false`, `sideEffects: 'unknown'`, `idempotent: false`, `duplicateExecutionTolerant: false`, `stateOwnership: 'external_stateful'`, `dataLocality: 'strict_local'`.
+- **Network-Aware Completion-Time Scheduling & Dry-Run (`POST /api/v1/compute/scheduler/dry-run`):** Weighs measured peer RTT/jitter/loss/throughput (`ComputeNetworkMonitorService`) against local queue & compute time with conservative `>= 10%` and `>= 250ms` benefit gates.
+- **Scalable Chunked Streaming Artifacts & Policy-Controlled Image Prep:** CAS SHA-256 disk storage (`ComputeArtifactStore`) + encrypted peer streaming and `DockerImagePreparer` digest/allowlist enforcement (`allowImagePull: false` default).
+- **Autonomous Destination Lease Enforcement & Genuine Autonomous Loop:** Persisted host-agent leases (`enforceExpiredLeases`) plus autonomous push offload + idle-node pull work stealing (`attemptWorkStealing`).
   - **Network Disconnect & Crash Recovery:** Killing Server C during execution transitioned origin attempt to `outcome_unknown` (halting unsafe retries for non-preemptible/stateful work); restarting Server C reconciled detached host-agent execution via `reconcileDetachedLocalAttempt` and completed cleanly.
   - **Symmetric Cooperation (`B → A`):** Role reversal verified with Server B submitting work executed inside isolated containers on Server A.

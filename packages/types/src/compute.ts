@@ -102,8 +102,18 @@ export interface ComputeCpuInventory {
   loadAverage: [number, number, number] | null;
   temperatureC: number | null;
   frequencyMhz: number | null;
+  runnableTasks?: number | null;
   psiSomeAvg10: number | null;
   psiFullAvg10: number | null;
+}
+
+export interface ComputeIoInventory {
+  psiSomeAvg10: number | null;
+  psiFullAvg10: number | null;
+  readBps: number | null;
+  writeBps: number | null;
+  busyPct: number | null;
+  awaitMs: number | null;
 }
 
 export interface ComputeMemoryInventory {
@@ -199,6 +209,7 @@ export interface ComputeNodeHardwareInventory {
   memory: ComputeMemoryInventory;
   storagePools: ComputeStoragePoolInventory[];
   gpus: ComputeGpuInventory[];
+  io?: ComputeIoInventory;
   network: ComputeNetworkInventory;
   capabilities: ComputeEnforcementCapabilities;
   telemetryComplete: boolean;
@@ -259,6 +270,13 @@ export interface ComputeContributionPolicyView {
   ioPressureThresholdPct: number;
   recoveryStabilizationSec: number;
   criticalServices: string[];
+  allowImagePull?: boolean;
+  approvedRegistries?: string[];
+  approvedImagePatterns?: string[];
+  maxImageCacheBytes?: number;
+  maxConcurrentImagePulls?: number;
+  maxArtifactCacheBytes?: number;
+  maxPeerTransferBps?: number | null;
   emergencyStopActive: boolean;
   emergencyStopReason: string | null;
   emergencyStopAt: string | null;
@@ -343,6 +361,12 @@ export interface ComputeCapacityAdvertisement {
   supportedRuntimes: ComputeExecutionRuntime[];
   enforcementCapabilities: ComputeEnforcementCapabilities;
   reasonCodes: ComputeEligibilityReasonCode[];
+  cooperationStatus?: {
+    overloaded: boolean;
+    overloadDimensions: ComputeOverloadDimension[];
+    stealableQueuedCount: number;
+    oldestQueueWaitSec: number;
+  };
 }
 
 export interface ComputeNodeSummary {
@@ -608,12 +632,39 @@ export type ComputeSchedulingMode = (typeof COMPUTE_SCHEDULING_MODES)[number];
 export const COMPUTE_NETWORK_ACCESS_MODES = ['none', 'restricted_egress'] as const;
 export type ComputeNetworkAccessMode = (typeof COMPUTE_NETWORK_ACCESS_MODES)[number];
 
+export const COMPUTE_SIDE_EFFECT_MODES = ['unknown', 'none', 'idempotent', 'external_state'] as const;
+export type ComputeSideEffectMode = (typeof COMPUTE_SIDE_EFFECT_MODES)[number];
+
+export const COMPUTE_PREEMPTION_BEHAVIORS = ['none', 'graceful_only', 'terminate_and_retry', 'checkpoint_restart'] as const;
+export type ComputePreemptionBehavior = (typeof COMPUTE_PREEMPTION_BEHAVIORS)[number];
+
+export const COMPUTE_CHECKPOINT_SUPPORT = ['none', 'filesystem', 'application'] as const;
+export type ComputeCheckpointSupport = (typeof COMPUTE_CHECKPOINT_SUPPORT)[number];
+
+export const COMPUTE_STATE_OWNERSHIP = ['shared_stateless', 'origin_owned', 'external_stateful'] as const;
+export type ComputeStateOwnership = (typeof COMPUTE_STATE_OWNERSHIP)[number];
+
+export const COMPUTE_DATA_LOCALITY_MODES = ['any', 'prefer_local', 'strict_local'] as const;
+export type ComputeDataLocalityMode = (typeof COMPUTE_DATA_LOCALITY_MODES)[number];
+
+export const COMPUTE_OVERLOAD_DIMENSIONS = [
+  'cpu',
+  'memory',
+  'io',
+  'storage',
+  'queue',
+  'network',
+  'service_health',
+] as const;
+export type ComputeOverloadDimension = (typeof COMPUTE_OVERLOAD_DIMENSIONS)[number];
+
 export interface ComputeWorkloadInputArtifactSpec {
   relativePath: string;
   sha256: string;
   sizeBytes?: number;
   dataBase64?: string;
   format?: 'file' | 'tar';
+  transferMode?: 'inline' | 'stream' | 'cached';
 }
 
 export interface ComputeWorkloadOutputDeclaration {
@@ -627,6 +678,32 @@ export interface ComputeWorkloadOutputArtifactView {
   sha256: string;
   sizeBytes: number;
   dataBase64?: string;
+  storageRef?: string | null;
+}
+
+export interface ComputeArtifactProgressView {
+  id: string;
+  direction: 'input' | 'output';
+  relativePath: string;
+  sha256: string;
+  sizeBytes: number;
+  transferMode: 'inline' | 'stream' | 'cached';
+  transferStatus: string;
+  bytesTransferred: number;
+}
+
+export interface ComputeImagePullStatusView {
+  imageRef: string;
+  repository: string;
+  digest: string;
+  state: 'pulling' | 'verifying' | 'ready' | 'failed' | 'cancelled';
+  source: 'preloaded' | 'pulled';
+  bytesDownloaded: number;
+  sizeBytes: number | null;
+  startedAt: string;
+  completedAt: string | null;
+  error: string | null;
+  waiters: number;
 }
 
 export interface ComputeWorkloadAttemptView {
@@ -691,6 +768,15 @@ export interface ComputeWorkloadView {
   workStealEligible: boolean;
   hopCount: number;
   allowForwarding: boolean;
+  sideEffects?: ComputeSideEffectMode;
+  idempotent?: boolean;
+  duplicateExecutionTolerant?: boolean;
+  stateOwnership?: ComputeStateOwnership;
+  checkpointSupport?: ComputeCheckpointSupport;
+  preemptionBehavior?: ComputePreemptionBehavior;
+  dataLocality?: ComputeDataLocalityMode;
+  claimVersion?: number;
+  activeAttemptId?: string | null;
   secretNames: string[];
   outputManifest: ComputeWorkloadOutputArtifactView[];
   resultSummary: Record<string, unknown> | null;
@@ -701,6 +787,7 @@ export interface ComputeWorkloadView {
   createdAt: string;
   updatedAt: string;
   attempts?: ComputeWorkloadAttemptView[];
+  artifacts?: ComputeArtifactProgressView[];
   allocation?: ComputeAllocationView | null;
 }
 
@@ -726,9 +813,25 @@ export interface ComputeWorkloadBatchView {
   updatedAt: string;
 }
 
+export type ComputePeerConnectionClass = 'loopback' | 'lan' | 'vpn' | 'internet' | 'unknown';
+
+export interface ComputePeerNetworkMetricsView {
+  peerId: string;
+  peerInstallationId: string;
+  displayName: string;
+  connectionClass: ComputePeerConnectionClass;
+  rttMs: number | null;
+  jitterMs: number | null;
+  packetLossPct: number | null;
+  throughputBytesPerSec: number | null;
+  measurementSource: 'measured' | 'probe' | 'unavailable';
+  measuredAt: string | null;
+}
+
 export interface ComputeSchedulerConfigView {
   id: string;
   installationId: string;
+  resourceSharingEnabled: boolean;
   mode: ComputeSchedulingMode;
   consumptionEnabled: boolean;
   assistanceEnabled: boolean;
@@ -737,6 +840,11 @@ export interface ComputeSchedulerConfigView {
   cpuOverloadThresholdPct: number;
   memoryOverloadThresholdMb: number;
   cpuPsiOverloadThreshold: number;
+  memoryPsiOverloadThreshold?: number;
+  ioPsiOverloadThreshold?: number;
+  networkUtilizationThresholdPct?: number;
+  diskLatencyThresholdMs?: number;
+  minStorageFreePct?: number;
   queueBacklogThreshold: number;
   queueWaitThresholdSec: number;
   sustainedSampleCount: number;
@@ -744,6 +852,7 @@ export interface ComputeSchedulerConfigView {
   recoveryHysteresisSec: number;
   maxInboundPerPeer: number;
   minEstimatedBenefitMs: number;
+  minEstimatedImprovementPct?: number;
   currentOverloadState: ComputeOverloadState;
   overloadSince: string | null;
   lastAssistanceAt: string | null;
@@ -754,6 +863,7 @@ export interface ComputeSchedulerConfigView {
 
 export interface ComputeOverloadStatusView {
   installationId: string;
+  resourceSharingEnabled?: boolean;
   state: ComputeOverloadState;
   mode: ComputeSchedulingMode;
   consumptionEnabled: boolean;
@@ -764,6 +874,12 @@ export interface ComputeOverloadStatusView {
   availableMemoryBytes: number | null;
   memoryPressureAvg10: number | null;
   ioPressureAvg10: number | null;
+  diskAwaitMs?: number | null;
+  swapUsedPct?: number | null;
+  storageLowestFreePct?: number | null;
+  networkUtilizationPct?: number | null;
+  unhealthyServices?: string[];
+  overloadDimensions?: ComputeOverloadDimension[];
   queuedCount: number;
   runningCount: number;
   oldestQueueWaitSec: number;
@@ -782,8 +898,32 @@ export interface ComputeSchedulingCandidateView {
   score: number;
   estimatedQueueWaitMs: number;
   estimatedTransferMs: number;
+  estimatedLocalCompletionMs?: number;
+  estimatedRemoteCompletionMs?: number;
   estimatedBenefitMs: number;
+  estimatedImprovementPct?: number;
+  envPrepMs?: number;
+  cachedDependenciesUsed?: boolean;
+  networkClass?: ComputePeerConnectionClass;
+  measuredRttMs?: number | null;
+  measuredThroughputBps?: number | null;
+  telemetryMeasured?: boolean;
   rejectionReason: string | null;
+}
+
+export interface ComputeSchedulingDryRunView {
+  evaluatedAt: string;
+  resourceSharingEnabled: boolean;
+  wouldDistribute: boolean;
+  decision: 'scheduled_remote' | 'scheduled_local' | 'deferred' | 'rejected';
+  recommendedDestinationInstallationId: string | null;
+  recommendedServerName: string | null;
+  estimatedLocalCompletionMs: number | null;
+  estimatedRemoteCompletionMs: number | null;
+  estimatedImprovementMs: number | null;
+  estimatedImprovementPct: number | null;
+  reason: string;
+  candidates: ComputeSchedulingCandidateView[];
 }
 
 export interface ComputeSchedulingDecisionView {
@@ -822,16 +962,28 @@ export interface ComputeAssistanceSessionView {
 
 export interface ComputeCooperationSummaryView {
   installationId: string;
+  resourceSharingEnabled: boolean;
+  contributingResourcesEnabled: boolean;
+  receivingAssistanceEnabled: boolean;
+  autoDistributionEnabled: boolean;
+  workStealingEnabled: boolean;
   overload: ComputeOverloadStatusView;
   scheduler: ComputeSchedulerConfigView;
   activeRequestingPeers: number;
   activeProvidingPeers: number;
+  localWorkloadsCount?: number;
+  remoteWorkloadsCount?: number;
+  incomingWorkloadsCount?: number;
+  outgoingWorkloadsCount?: number;
+  distributedEligiblePct?: number | null;
+  totalDataTransferredBytes?: number;
   totalTasksOffloaded: number;
   totalTasksExecutedForPeers: number;
   totalCpuContributedMillicores: number;
   totalMemoryContributedBytes: number;
   totalCpuConsumedMillicores: number;
   totalMemoryConsumedBytes: number;
+  peerNetworkMetrics?: ComputePeerNetworkMetricsView[];
   sessions: ComputeAssistanceSessionView[];
   recentDecisions: ComputeSchedulingDecisionView[];
 }
