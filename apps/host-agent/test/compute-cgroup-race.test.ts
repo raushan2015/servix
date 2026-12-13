@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import * as docker from '../src/compute/runtime/docker-inspect.js';
 
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
-  return { ...fs, readFile: vi.fn(fs.readFile), readdir: vi.fn(fs.readdir) };
+  return { ...fs, readFile: vi.fn(fs.readFile), readdir: vi.fn(fs.readdir), stat: vi.fn(fs.stat) };
 });
 // Exercise start() without requiring Docker, real mounts, or a particular exit timing.
 vi.mock('node:child_process', async (original) => ({
@@ -46,6 +46,11 @@ describe('cgroup teardown during Docker startup', () => {
   let driver: DockerWorkloadDriver;
 
   beforeEach(async () => {
+    const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    vi.mocked(stat).mockImplementation(((p: Parameters<typeof actualFs.stat>[0]) =>
+      p === '/proc/self/ns/mnt' || p === '/proc/1/ns/mnt'
+        ? Promise.resolve({ dev: 1, ino: 1 } as Awaited<ReturnType<typeof actualFs.stat>>)
+        : actualFs.stat(p)) as typeof actualFs.stat);
     root = await mkdtemp(join(tmpdir(), 'servix-race-'));
     dir = join(root, 'workspaces', 'alloc-' + id);
     groups = new ComputeCgroupManager({

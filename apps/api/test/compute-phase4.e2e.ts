@@ -830,7 +830,7 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
     if (outRes.status === 200) expect(outRes.body).toEqual([]);
   }, 60_000);
 
-  it.skipIf(!pinnedAlpine)('executes local baseline, 100-task cooperative batch across A/B/C, preemption, disconnect & symmetric B->A role reversal', async () => {
+  it.skipIf(!pinnedAlpine || process.getuid?.() !== 0)('executes local baseline, 100-task cooperative batch across A/B/C, preemption, disconnect & symmetric B->A role reversal', async () => {
     // 1. Local-only baseline execution on Server A (peer scheduler disabled -> runs locally on A)
     const localStart = Date.now();
     const baselineTasks = Array.from({ length: 4 }, (_, i) => {

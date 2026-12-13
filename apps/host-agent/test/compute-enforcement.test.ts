@@ -11,20 +11,32 @@ import { History } from '../src/history.js';
 import { Overview } from '../src/overview.js';
 import { Sampler } from '../src/sampler.js';
 
-describe('Servix Compute OS enforcement & local production protection', () => {
+const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+
+describe('Servix Compute capability detection', () => {
+  it('detects real Linux cgroups v2 controllers, systemd, and PSI support', async () => {
+    const caps = await detectComputeCapabilities();
+    expect(caps.cgroupsVersion).toBe('v2');
+    expect(caps.delegatedControllers).toContain('cpu');
+    expect(caps.delegatedControllers).toContain('memory');
+    expect(caps.delegatedControllers).toContain('pids');
+    expect(caps.networkBandwidthSupported).toBe(false);
+    expect(caps.psiSupported).toBe(true);
+  });
+});
+
+describe.skipIf(!isRoot)('Servix Compute OS enforcement & local production protection', () => {
   let stateDir = '';
   let workspaceBase = '';
   let cgroups: ComputeCgroupManager;
   let executor: ComputeDiagnosticExecutor;
   let protection: ComputeProtectionEngine;
-  let caps: Awaited<ReturnType<typeof detectComputeCapabilities>>;
 
   beforeAll(async () => {
     stateDir = await mkdtemp(join(tmpdir(), 'servix-compute-state-'));
     workspaceBase = await mkdtemp(join(tmpdir(), 'servix-compute-ws-'));
     // The restricted diagnostic runs as nobody and needs traversal to its own 0700 directory.
     await chmod(workspaceBase, 0o711);
-    caps = await detectComputeCapabilities();
     cgroups = new ComputeCgroupManager({
       cgroupfsBaseDir: `/sys/fs/cgroup/servix-test-${process.pid}`,
       systemdSliceName: `servix-test${process.pid}.slice`,
@@ -45,15 +57,6 @@ describe('Servix Compute OS enforcement & local production protection', () => {
     await executor.terminateAll('emergency_stop').catch(() => undefined);
     await rm(stateDir, { recursive: true, force: true }).catch(() => undefined);
     await rm(workspaceBase, { recursive: true, force: true }).catch(() => undefined);
-  });
-
-  it('detects real Linux cgroups v2 controllers, systemd, and PSI support', async () => {
-    expect(caps.cgroupsVersion).toBe('v2');
-    expect(caps.delegatedControllers).toContain('cpu');
-    expect(caps.delegatedControllers).toContain('memory');
-    expect(caps.delegatedControllers).toContain('pids');
-    expect(caps.networkBandwidthSupported).toBe(false);
-    expect(caps.psiSupported).toBe(true);
   });
 
   it('enforces CPU quota (cpu.max) on a bounded diagnostic workload and cleans up', async () => {
