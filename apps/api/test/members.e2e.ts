@@ -24,7 +24,19 @@ describe('Settings › Users & Roles: the people of the server', () => {
     const me = (await olga.get('/me')).body;
     expect(me.role).toBe('operator');
     expect(me.areas).toEqual(['docker', 'vms']);
-    expect(me.permissions).toEqual(['systems:read', 'server:read', 'server:operate', 'automation:read', 'automation:run']);
+    expect(me.permissions).toEqual([
+      'systems:read',
+      'server:read',
+      'server:operate',
+      'automation:read',
+      'automation:run',
+      'compute:inventory:read',
+      'compute:capacity:read',
+      'compute:reservations:read',
+      'compute:protection:read',
+      'compute:workloads:read',
+      'compute:assistance:monitor',
+    ]);
     // What she was given answers (503: no server agent in the tests); what she was not, does not.
     expect((await olga.get('/server/docker/containers')).status).toBe(503);
     expect((await olga.get('/server/files/roots')).body.code).toBe('AREA_NOT_ALLOWED');
