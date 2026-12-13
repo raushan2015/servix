@@ -138,6 +138,11 @@ export class ComputeProtectionEngine {
   private ticking = false;
   private readonly statePath: string;
   private effectiveHostCpuMillicores = 1000;
+  private sharingState: { resourceSharingEnabled: boolean; configRevision: number; synced: boolean } = {
+    resourceSharingEnabled: false,
+    configRevision: 1,
+    synced: false,
+  };
 
   readonly registry: ComputeWorkloadRegistry;
   private recoveryRoots = new Set<string>();
@@ -197,10 +202,21 @@ export class ComputeProtectionEngine {
   private async loadPersistedState(): Promise<void> {
     try {
       const raw = await readFile(this.statePath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<{ policy: LocalProtectionPolicyConfig; recoveryRoots: string[] }>;
+      const parsed = JSON.parse(raw) as Partial<{
+        policy: LocalProtectionPolicyConfig;
+        recoveryRoots: string[];
+        sharingState: { resourceSharingEnabled: boolean; configRevision: number; synced?: boolean };
+      }>;
       this.recoveryRoots = new Set(parsed.recoveryRoots ?? []);
       if (parsed.policy) {
         this.policy = { ...DEFAULT_POLICY, ...parsed.policy };
+      }
+      if (parsed.sharingState) {
+        this.sharingState = {
+          resourceSharingEnabled: Boolean(parsed.sharingState.resourceSharingEnabled),
+          configRevision: Number(parsed.sharingState.configRevision ?? 1),
+          synced: Boolean(parsed.sharingState.synced),
+        };
       }
     } catch {
       // Fresh host without persisted compute policy yet; remains disabled by default.
@@ -210,10 +226,51 @@ export class ComputeProtectionEngine {
   private async persistState(): Promise<void> {
     try {
       await mkdir(dirname(this.statePath), { recursive: true });
-      await writeFile(this.statePath, JSON.stringify({ policy: this.policy, recoveryRoots: [...this.recoveryRoots], updatedAt: new Date().toISOString() }, null, 2));
+      await writeFile(
+        this.statePath,
+        JSON.stringify(
+          {
+            policy: this.policy,
+            sharingState: this.sharingState,
+            recoveryRoots: [...this.recoveryRoots],
+            updatedAt: new Date().toISOString(),
+          },
+          null,
+          2,
+        ),
+      );
     } catch {
       // Non-fatal in read-only test contexts
     }
+  }
+
+  async syncSharingState(next: {
+    resourceSharingEnabled: boolean;
+    configRevision: number;
+    reclaimActive?: boolean;
+  }): Promise<{ resourceSharingEnabled: boolean; configRevision: number; terminatedCount: number }> {
+    this.sharingState = {
+      resourceSharingEnabled: Boolean(next.resourceSharingEnabled),
+      configRevision: Number.isSafeInteger(next.configRevision) ? next.configRevision : this.sharingState.configRevision + 1,
+      synced: true,
+    };
+    await this.persistState();
+    let terminatedCount = 0;
+    if (!this.sharingState.resourceSharingEnabled && next.reclaimActive) {
+      terminatedCount = await this.registry.terminateAll('protection');
+    }
+    this.recordEvent(
+      this.sharingState.resourceSharingEnabled ? 'sharing_enabled' : 'sharing_disabled',
+      this.state,
+      this.state,
+      `Resource sharing synced: enabled=${this.sharingState.resourceSharingEnabled}, rev=${this.sharingState.configRevision}`,
+      { resourceSharingEnabled: this.sharingState.resourceSharingEnabled, configRevision: this.sharingState.configRevision, terminatedCount },
+    );
+    return {
+      resourceSharingEnabled: this.sharingState.resourceSharingEnabled,
+      configRevision: this.sharingState.configRevision,
+      terminatedCount,
+    };
   }
 
   approvedStorageRoots() { return [...this.policy.approvedStoragePaths]; }
@@ -232,6 +289,17 @@ export class ComputeProtectionEngine {
   allowsWorkload(spec: WorkloadSpec) {
     if (this.policy.emergencyStopActive || this.state === 'emergency_stop' || this.state === 'critical') {
       return false;
+    }
+    if (spec.selfOrigin !== true) {
+      if (
+        spec.expectedConfigRevision != null &&
+        (!this.sharingState.resourceSharingEnabled || spec.expectedConfigRevision !== this.sharingState.configRevision)
+      ) {
+        return false;
+      }
+      if (this.sharingState.synced && !this.sharingState.resourceSharingEnabled) {
+        return false;
+      }
     }
     if (spec.selfOrigin === true && !this.policy.enabled) {
       return this.state !== 'restricted';

@@ -22,30 +22,36 @@ import {
   useMobileRebalanceCompute,
   useMobileReleaseComputeReservation,
   useMobileRunComputeDiagnostic,
+  useMobileScaleComputeService,
   useMobileToggleResourceSharing,
   useMobileUpdateComputePolicy,
   useMobileUpdateComputeScheduler,
 } from './api/actions';
 import {
   useMobileComputeBatches,
+  useMobileComputeComparison,
   useMobileComputeCooperation,
   useMobileComputeDiagnostics,
   useMobileComputeImagePulls,
+  useMobileComputePlans,
   useMobileComputePolicy,
   useMobileComputePool,
   useMobileComputeProtection,
   useMobileComputeProtectionEvents,
   useMobileComputeReservations,
   useMobileComputeScheduler,
+  useMobileComputeServices,
   useMobileComputeWorkloads,
 } from './api/queries';
 
-type ComputeTab = 'overview' | 'nodes' | 'workloads' | 'cooperation' | 'scheduler' | 'policies' | 'protection' | 'allocations' | 'diagnostics' | 'activity';
+type ComputeTab = 'overview' | 'nodes' | 'planner' | 'workloads' | 'services' | 'cooperation' | 'scheduler' | 'policies' | 'protection' | 'allocations' | 'diagnostics' | 'activity';
 
 const TABS: { id: ComputeTab; labelKey: string }[] = [
   { id: 'overview', labelKey: tk('Overview') },
   { id: 'nodes', labelKey: tk('Nodes') },
+  { id: 'planner', labelKey: tk('Planner') },
   { id: 'workloads', labelKey: tk('Workloads') },
+  { id: 'services', labelKey: tk('Services') },
   { id: 'cooperation', labelKey: tk('Cooperation') },
   { id: 'scheduler', labelKey: tk('Scheduler') },
   { id: 'policies', labelKey: tk('Policies') },
@@ -104,6 +110,9 @@ export function ComputeView() {
   const [confirmStop, setConfirmStop] = useState(false);
 
   const poolQ = useMobileComputePool(serverId, tab === 'overview' || tab === 'nodes');
+  const plansQ = useMobileComputePlans(serverId, 20, tab === 'planner');
+  const compQ = useMobileComputeComparison(serverId, tab === 'planner');
+  const servicesQ = useMobileComputeServices(serverId, tab === 'services');
   const workloadsQ = useMobileComputeWorkloads(serverId, 50, tab === 'workloads');
   const batchesQ = useMobileComputeBatches(serverId, 20, tab === 'workloads');
   const pullsQ = useMobileComputeImagePulls(serverId, tab === 'workloads');
@@ -124,6 +133,7 @@ export function ComputeView() {
   const updateSchedMut = useMobileUpdateComputeScheduler(serverId);
   const toggleSharingMut = useMobileToggleResourceSharing(serverId);
   const rebalanceMut = useMobileRebalanceCompute(serverId);
+  const scaleSvcMut = useMobileScaleComputeService(serverId);
 
   const canManageSched = (!me || hasPermission(me, 'compute:scheduler:manage')) && can('compute:scheduler:manage');
   const canCancelWl = (!me || hasPermission(me, 'compute:workloads:cancel')) && can('compute:workloads:cancel');
@@ -511,7 +521,7 @@ export function ComputeView() {
               <Card key={m.peerInstallationId} style={styles.cardGap}>
                 <Text style={styles.cardTitle}>{m.displayName} ({m.connectionClass.toUpperCase()})</Text>
                 <Text style={styles.metaText}>
-                  RTT: {m.rttMs ?? '—'} ms · Loss: {m.packetLossPct ?? '—'}% · {m.throughputBytesPerSec != null ? `${((m.throughputBytesPerSec * 8) / 1e6).toFixed(1)} Mbps` : '—'}
+                  RTT: {m.rttMs ?? '—'} ms · Loss: {m.packetLossPct ?? '—'}% · {m.throughputBytesPerSec != null ? `${((m.throughputBytesPerSec * 8) / 1e6).toFixed(1)} Mbps` : '—'} ({m.networkConfidence})
                 </Text>
               </Card>
             ))}
@@ -577,8 +587,80 @@ export function ComputeView() {
                   disabled={!canManageSched}
                   onValueChange={(v) => updateSchedMut.mutate({ workStealingEnabled: v })}
                 />
+                <Switch
+                  label={t('Enable Workload Partitioning')}
+                  value={schedQ.data.partitioningEnabled}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ partitioningEnabled: v })}
+                />
+                <Switch
+                  label={t('Enable Service Replication')}
+                  value={schedQ.data.serviceReplicationEnabled}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ serviceReplicationEnabled: v })}
+                />
+                <Switch
+                  label={t('Enable Service Load Balancing')}
+                  value={schedQ.data.serviceLoadBalancingEnabled}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ serviceLoadBalancingEnabled: v })}
+                />
               </View>
             </Card>
+          </Section>
+        ) : null}
+
+        {tab === 'planner' ? (
+          <Section title={t('Workload Planner & Comparison — {name}', { name: targetName })}>
+            {compQ.data ? (
+              <Card style={styles.cardGap}>
+                <Text style={styles.cardTitle}>{t('Measured Performance Comparison')}</Text>
+                <Text style={styles.metaText}>
+                  {t('Local (avg)')}: {compQ.data.avgMeasuredLocalMs ?? '—'} ms · {t('Distributed (avg)')}: {compQ.data.avgMeasuredDistributedMs ?? '—'} ms · {t('Retained Local')}: {compQ.data.retainedLocalInefficientCount}
+                </Text>
+                <Text style={styles.metaText}>
+                  {t('Transferred')}: {fmtBytes(compQ.data.totalTransferredBytes)} · {t('Counterfactual Local Est')}: {compQ.data.avgEstimatedLocalBaselineMs ?? '—'} ms
+                </Text>
+              </Card>
+            ) : null}
+            {(plansQ.data ?? []).length === 0 ? (
+              <EmptyState title={t('No split workload plans yet')} description={t('Logical workload plans, partitions, and verified aggregations appear here.')} />
+            ) : (
+              (plansQ.data ?? []).map((p) => (
+                <Card key={p.id} style={styles.cardGap}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{p.name}</Text>
+                    <StatusPill label={`${p.chosenPlan} (${p.state})`} tone={p.state === 'completed' ? 'success' : p.state === 'running' ? 'info' : 'warning'} />
+                  </View>
+                  <Text style={styles.metaText}>
+                    {p.adapterId ?? 'custom'} · {t('Partitions')}: {p.partitionCount} · {t('Confidence')}: {p.predictionConfidence} · {p.actualDurationMs ?? '—'} ms
+                  </Text>
+                </Card>
+              ))
+            )}
+          </Section>
+        ) : null}
+
+        {tab === 'services' ? (
+          <Section title={t('Replicated Services — {name}', { name: targetName })}>
+            {(servicesQ.data ?? []).length === 0 ? (
+              <EmptyState title={t('No replicable services registered')} description={t('Register stateless HTTP services from Web Compute to manage remote replicas.')} />
+            ) : (
+              (servicesQ.data ?? []).map((s) => (
+                <Card key={s.id} style={styles.cardGap}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{s.name} (:{s.servicePort})</Text>
+                    <StatusPill label={`${s.healthyReplicaCount}/${s.activeReplicaCount} healthy`} tone={s.healthyReplicaCount > 0 ? 'success' : 'warning'} />
+                  </View>
+                  <Text style={styles.metaText}>
+                    {s.routingStrategy} · {t('Draining')}: {s.drainingReplicaCount} · {t('Requests')}: {s.totalRoutedRequests} · {s.avgResponseLatencyMs ?? '—'} ms
+                  </Text>
+                  <View style={styles.statusRow}>
+                    <Button label={t('Drain Remote')} variant="secondary" onPress={() => scaleSvcMut.mutate({ id: s.id, input: { desiredRemoteReplicas: 0, drainAction: 'drain' } })} />
+                  </View>
+                </Card>
+              ))
+            )}
           </Section>
         ) : null}
       </ScrollView>

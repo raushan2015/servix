@@ -81,7 +81,7 @@ export function ComputeCooperationView() {
                       <td className="py-[0.45rem] pr-[0.6rem] text-ink-2">{m.rttMs ?? '—'} ms (±{m.jitterMs ?? '—'} ms)</td>
                       <td className="py-[0.45rem] pr-[0.6rem] text-ink-2">{m.packetLossPct ?? '—'}%</td>
                       <td className="py-[0.45rem] text-ink-2">
-                        {m.throughputBytesPerSec != null ? `${((m.throughputBytesPerSec * 8) / 1e6).toFixed(1)} Mbps` : '—'} ({m.measurementSource})
+                        {m.throughputBytesPerSec != null ? `${((m.throughputBytesPerSec * 8) / 1e6).toFixed(1)} Mbps` : '—'} ({m.measurementSource} · {m.networkConfidence})
                       </td>
                     </tr>
                   ))}

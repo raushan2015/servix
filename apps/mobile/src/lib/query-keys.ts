@@ -101,6 +101,9 @@ export function qk(serverId: string) {
       scheduler: [serverId, 'compute', 'scheduler'] as const,
       cooperation: [serverId, 'compute', 'cooperation'] as const,
       imagePulls: [serverId, 'compute', 'image-pulls'] as const,
+      plans: (limit = 20) => [serverId, 'compute', 'plans', limit] as const,
+      comparison: [serverId, 'compute', 'comparison'] as const,
+      services: [serverId, 'compute', 'services'] as const,
     },
   };
 }

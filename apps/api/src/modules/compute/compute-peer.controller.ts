@@ -19,6 +19,7 @@ import { ReleaseComputeReservationCommand } from './reservations/commands/releas
 import { RenewComputeReservationCommand } from './reservations/commands/renew-reservation.command.js';
 import { ComputeArtifactTransferService } from './workloads/artifact-transfer.service.js';
 import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchestrator.service.js';
+import { ComputeServiceReplicationService } from './services/service-replication.service.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
 const sealedBodySchema = z.object({ sealed: z.string().min(16).max(32 * 1024 * 1024) });
@@ -74,6 +75,7 @@ export class ComputePeerController {
     private readonly releaseReservationCmd: ReleaseComputeReservationCommand,
     private readonly orchestrator: ComputeWorkloadOrchestratorService,
     private readonly artifactTransfer: ComputeArtifactTransferService,
+    private readonly serviceReplication: ComputeServiceReplicationService,
   ) {}
 
   @Post('capacity')
@@ -221,5 +223,51 @@ export class ComputePeerController {
       z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), offset: z.number().int().min(0).default(0) }),
     );
     await this.artifactTransfer.handlePeerArtifactDownload(req.connectPeer!, frame.sha256, frame.offset, res);
+  }
+
+  @Post('services/replicas')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Start an isolated stateless service replica container under an accepted reservation' })
+  async startServiceReplica(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
+    const frame = unwrapFrame(
+      req,
+      body,
+      z.object({
+        serviceId: z.string().uuid(),
+        reservationId: z.string().uuid(),
+        image: z.string().min(1).max(256),
+        imageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        servicePort: z.number().int().min(80).max(65535),
+        healthCheckPath: z.string().min(1).max(256),
+        command: z.array(z.string()).default([]),
+        arguments: z.array(z.string()).default([]),
+        cpuMillicores: z.number().int().min(100),
+        memoryBytes: z.number().int().min(32 * 1024 * 1024),
+        expectedConfigRevision: z.number().int().optional(),
+      }),
+    );
+    const result = await this.serviceReplication.handlePeerStartReplica(req.connectPeer!, frame);
+    return wrapFrame(req, result);
+  }
+
+  @Post('services/:id/forward')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Forward an authenticated L7 HTTP request to a hosted healthy replica' })
+  async forwardServiceRequest(
+    @Req() req: PeerRequest,
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(sealedBodySchema)) body: SealedBody,
+  ): Promise<{ sealed: string }> {
+    const frame = unwrapFrame(
+      req,
+      body,
+      z.object({
+        path: z.string().min(1).max(512).default('/health'),
+        method: z.enum(['GET', 'POST']).default('GET'),
+        body: z.unknown().optional(),
+      }),
+    );
+    const result = await this.serviceReplication.handlePeerForwardRequest(req.connectPeer!, id, frame);
+    return wrapFrame(req, result);
   }
 }

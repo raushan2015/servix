@@ -73,6 +73,11 @@ export const CONNECT_SCOPES = [
   'compute:scheduler:manage',
   'compute:assistance:request',
   'compute:assistance:monitor',
+  // Phase 5 Servix Compute workload splitting, adapters & service replication scopes
+  'compute:plans:manage',
+  'compute:services:read',
+  'compute:services:manage',
+  'compute:services:route',
 ] as const;
 export type ConnectScope = (typeof CONNECT_SCOPES)[number];
 
@@ -94,6 +99,10 @@ export const CONNECT_COMPUTE_SCOPES: readonly ConnectScope[] = [
   'compute:scheduler:manage',
   'compute:assistance:request',
   'compute:assistance:monitor',
+  'compute:plans:manage',
+  'compute:services:read',
+  'compute:services:manage',
+  'compute:services:route',
 ];
 
 export const CONNECT_READ_ONLY_SCOPES: readonly ConnectScope[] = [
@@ -193,6 +202,10 @@ export const CONNECT_SCOPE_CATALOG: readonly ConnectScopeCatalogItem[] = [
   { scope: 'compute:scheduler:manage', group: 'Compute', label: 'Compute Scheduler Management', description: 'Configure cooperative scheduling mode, overload thresholds and work stealing', risk: 'privileged' },
   { scope: 'compute:assistance:request', group: 'Compute', label: 'Compute Assistance Request', description: 'Request cooperative resource assistance and work-stealing handoffs', risk: 'write' },
   { scope: 'compute:assistance:monitor', group: 'Compute', label: 'Compute Assistance Monitor', description: 'View cooperative peer assistance sessions, overload state and scheduling decisions', risk: 'read' },
+  { scope: 'compute:plans:manage', group: 'Compute', label: 'Compute Workload Planning & Splitting', description: 'Create and manage adaptive workload partition plans, DAGs and result aggregations', risk: 'write' },
+  { scope: 'compute:services:read', group: 'Compute', label: 'Compute Replicated Services Read', description: 'View registered replicable services, replica health and load balancing state', risk: 'read' },
+  { scope: 'compute:services:manage', group: 'Compute', label: 'Compute Service Replication', description: 'Register, scale and manage stateless replicated service instances across nodes', risk: 'privileged' },
+  { scope: 'compute:services:route', group: 'Compute', label: 'Compute Service Traffic Routing', description: 'Forward authenticated load-balanced HTTP requests to approved remote replicas', risk: 'write' },
 ];
 
 export function deriveAccessLevel(scopes: readonly string[]): ConnectAccessLevel {

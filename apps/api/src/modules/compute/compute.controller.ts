@@ -2,7 +2,9 @@ import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res } fr
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type {
+  ComputeAdapterCatalogItemView,
   ComputeAggregatePoolView,
+  ComputeBenchmarkRunView,
   ComputeCapacityAdvertisement,
   ComputeCapacityBreakdown,
   ComputeContributionPolicyView,
@@ -12,38 +14,52 @@ import type {
   ComputeNodeHardwareInventory,
   ComputeOverloadStatusView,
   ComputePeerGrantView,
+  ComputePerformanceComparisonView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
+  ComputeRegisteredServiceView,
   ComputeReservationView,
   ComputeSchedulerConfigView,
   ComputeSchedulingDryRunView,
+  ComputeStragglerAlertView,
   ComputeWorkloadBatchView,
+  ComputeWorkloadPlanView,
   ComputeWorkloadView,
 } from '@servix/types';
 import {
   createComputeReservationSchema,
   emergencyStopComputeSchema,
+  logicalWorkloadSpecSchema,
+  registerComputeServiceSchema,
   renewComputeReservationSchema,
+  runComputeBenchmarkSchema,
   runComputeDiagnosticSchema,
+  scaleComputeServiceSchema,
   submitComputeBatchSchema,
   submitComputeWorkloadSchema,
   toggleResourceSharingSchema,
   updateComputePolicySchema,
   updateComputeSchedulerConfigSchema,
+  updateComputeServiceSchema,
   upsertComputePeerGrantSchema,
   type CreateComputeReservationInput,
   type EmergencyStopComputeInput,
+  type LogicalWorkloadSpecInput,
+  type RegisterComputeServiceInput,
   type RenewComputeReservationInput,
+  type RunComputeBenchmarkInput,
   type RunComputeDiagnosticInput,
+  type ScaleComputeServiceInput,
   type SubmitComputeBatchInput,
   type SubmitComputeWorkloadInput,
   type ToggleResourceSharingInput,
   type UpdateComputePolicyInput,
   type UpdateComputeSchedulerConfigInput,
+  type UpdateComputeServiceInput,
   type UpsertComputePeerGrantInput,
 } from '@servix/validation';
 import { z } from 'zod';
-import { currentOrgId } from '../../core/context/request-context.js';
+import { currentActor, currentOrgId } from '../../core/context/request-context.js';
 import { RequireStepUp } from '../../core/auth/step-up.js';
 import { zod } from '../../core/http/zod-validation.pipe.js';
 import { HostAgentClient } from '../../core/host-agent/host-agent.client.js';
@@ -79,6 +95,18 @@ import { SubmitComputeWorkloadCommand } from './workloads/commands/submit-worklo
 import { GetComputeWorkloadQuery } from './workloads/queries/get-workload.query.js';
 import { ListComputeBatchesQuery } from './workloads/queries/list-batches.query.js';
 import { ListComputeWorkloadsQuery } from './workloads/queries/list-workloads.query.js';
+import { ComputeLogicalWorkloadService } from './planner/logical-workload.service.js';
+import { ComputePerformanceProfilerService } from './profiler/performance-profiler.service.js';
+import { ComputeServiceReplicationService } from './services/service-replication.service.js';
+import { ComputeServiceLoadBalancerService } from './services/service-load-balancer.service.js';
+import { ComputeBenchmarkService } from './benchmarks/benchmark.service.js';
+
+const routeServiceRequestSchema = z.object({
+  path: z.string().trim().min(1).max(512).default('/health'),
+  method: z.enum(['GET', 'POST']).default('GET'),
+  body: z.unknown().optional(),
+});
+type RouteServiceRequestInput = z.infer<typeof routeServiceRequestSchema>;
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
 const limitQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
@@ -130,6 +158,11 @@ export class ComputeController {
     private readonly schedulerService: ComputeSchedulerService,
     private readonly artifactTransfer: ComputeArtifactTransferService,
     private readonly hostAgent: HostAgentClient,
+    private readonly logicalPlanner: ComputeLogicalWorkloadService,
+    private readonly profilerService: ComputePerformanceProfilerService,
+    private readonly serviceReplication: ComputeServiceReplicationService,
+    private readonly serviceLb: ComputeServiceLoadBalancerService,
+    private readonly benchmarkService: ComputeBenchmarkService,
   ) {}
 
   @Get('pool')
@@ -405,5 +438,129 @@ export class ComputeController {
     @Res() res: Response,
   ): Promise<void> {
     return this.artifactTransfer.downloadArtifactToClient(currentOrgId(), id, sha256, res);
+  }
+
+  @Get('adapters')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'List registered general-purpose Phase 5 compute workload adapters and supported operations' })
+  listAdapters(): ComputeAdapterCatalogItemView[] {
+    return this.logicalPlanner.listAdapters();
+  }
+
+  @Post('plans/dry-run')
+  @HttpCode(200)
+  @RequirePermission('compute:assistance:monitor')
+  @ApiOperation({ summary: 'Preview capability analysis, whole-workload plan comparison, and adaptive partitions without reserving resources' })
+  dryRunPlan(@Body(zod(logicalWorkloadSpecSchema)) body: LogicalWorkloadSpecInput): Promise<ComputeWorkloadPlanView> {
+    return this.logicalPlanner.dryRunPlan(currentOrgId(), body);
+  }
+
+  @Get('plans')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'List intelligent logical workload plans, partitions, DAG stages, and aggregations' })
+  listPlans(@Query(zod(limitQuery)) q: { limit: number }): Promise<ComputeWorkloadPlanView[]> {
+    return this.logicalPlanner.listPlans(currentOrgId(), q.limit);
+  }
+
+  @Post('plans')
+  @HttpCode(200)
+  @RequirePermission('compute:plans:manage')
+  @ApiOperation({ summary: 'Submit a logical workload for capability inspection, adaptive partitioning, cooperative execution, and verified result aggregation' })
+  submitPlan(@Body(zod(logicalWorkloadSpecSchema)) body: LogicalWorkloadSpecInput): Promise<ComputeWorkloadPlanView> {
+    return this.logicalPlanner.submitLogicalWorkload(currentOrgId(), currentActor().id ?? 'system', body);
+  }
+
+  @Get('plans/:id')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'Inspect a specific logical workload plan, its partitions, task graph stages, and aggregations' })
+  getPlan(@Param('id', zod(uuidParam)) id: string): Promise<ComputeWorkloadPlanView> {
+    return this.logicalPlanner.getPlan(currentOrgId(), id);
+  }
+
+  @Post('plans/:id/replan')
+  @HttpCode(200)
+  @RequirePermission('compute:plans:manage')
+  @ApiOperation({ summary: 'Re-evaluate pending unstarted partitions under current network and peer pressure conditions' })
+  replanPending(@Param('id', zod(uuidParam)) id: string): Promise<{ reassignedCount: number; reason: string }> {
+    return this.logicalPlanner.replanPendingPartitions(currentOrgId(), id);
+  }
+
+  @Get('comparison')
+  @RequirePermission('compute:assistance:monitor')
+  @ApiOperation({ summary: 'Get measured local vs distributed performance comparisons, historical profiles, stragglers, and overhead breakdowns' })
+  comparison(): Promise<ComputePerformanceComparisonView> {
+    return this.logicalPlanner.getComparisonSummary(currentOrgId());
+  }
+
+  @Post('benchmarks/run')
+  @HttpCode(200)
+  @RequirePermission('compute:plans:manage')
+  @ApiOperation({ summary: 'Execute a controlled identical-workload comparison benchmark (local-only vs distributed)' })
+  runBenchmark(@Body(zod(runComputeBenchmarkSchema)) body: RunComputeBenchmarkInput): Promise<ComputeBenchmarkRunView> {
+    return this.benchmarkService.runControlledBenchmark(currentOrgId(), currentActor().id ?? 'system', body);
+  }
+
+  @Get('stragglers')
+  @RequirePermission('compute:assistance:monitor')
+  @ApiOperation({ summary: 'Detect and inspect active slow-progressing straggler partitions' })
+  stragglers(): Promise<ComputeStragglerAlertView[]> {
+    return this.profilerService.detectStragglers(currentOrgId());
+  }
+
+  @Get('services')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'List registered stateless replicable services, active replicas, and routing tables' })
+  listServices(): Promise<ComputeRegisteredServiceView[]> {
+    return this.serviceReplication.listServices(currentOrgId());
+  }
+
+  @Post('services')
+  @HttpCode(200)
+  @RequirePermission('compute:services:manage')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Register an explicitly stateless replicable service for opt-in cooperative load balancing' })
+  registerService(@Body(zod(registerComputeServiceSchema)) body: RegisterComputeServiceInput): Promise<ComputeRegisteredServiceView> {
+    return this.serviceReplication.registerService(currentOrgId(), currentActor().id ?? 'system', body);
+  }
+
+  @Get('services/:id')
+  @RequirePermission('compute:workloads:read')
+  @ApiOperation({ summary: 'Inspect a registered replicable service, replica health, and HAProxy/Servix L7 routing state' })
+  getService(@Param('id', zod(uuidParam)) id: string): Promise<ComputeRegisteredServiceView> {
+    return this.serviceReplication.getService(currentOrgId(), id);
+  }
+
+  @Put('services/:id')
+  @RequirePermission('compute:services:manage')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Update scaling policy, routing strategy, or enabled state for a replicable service' })
+  updateService(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(updateComputeServiceSchema)) body: UpdateComputeServiceInput,
+  ): Promise<ComputeRegisteredServiceView> {
+    return this.serviceReplication.updateService(currentOrgId(), id, body);
+  }
+
+  @Post('services/:id/scale')
+  @HttpCode(200)
+  @RequirePermission('compute:services:manage')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Evaluate demand and scale local or authorized remote service replicas with graceful draining' })
+  scaleService(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(scaleComputeServiceSchema)) body: ScaleComputeServiceInput,
+  ): Promise<ComputeRegisteredServiceView> {
+    return this.serviceReplication.evaluateAndScale(currentOrgId(), id, body);
+  }
+
+  @Post('services/:id/route-test')
+  @HttpCode(200)
+  @RequirePermission('compute:services:route')
+  @ApiOperation({ summary: 'Route a health-aware load-balanced HTTP request to an eligible local or remote replica' })
+  routeService(
+    @Param('id', zod(uuidParam)) id: string,
+    @Body(zod(routeServiceRequestSchema)) body: RouteServiceRequestInput,
+  ): Promise<{ routedReplicaId: string; installationId: string; isLocal: boolean; statusCode: number; latencyMs: number; body: Record<string, unknown> | string | null }> {
+    return this.serviceLb.routeHttpRequest(currentOrgId(), id, body);
   }
 }

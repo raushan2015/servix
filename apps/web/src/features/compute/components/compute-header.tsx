@@ -17,7 +17,9 @@ import { useComputeSchedulerConfig } from '../api/queries';
 const COMPUTE_TABS = [
   { href: '/compute', labelKey: tk('Overview') },
   { href: '/compute/nodes', labelKey: tk('Nodes') },
+  { href: '/compute/planner', labelKey: tk('Planner') },
   { href: '/compute/workloads', labelKey: tk('Workloads') },
+  { href: '/compute/services', labelKey: tk('Services') },
   { href: '/compute/cooperation', labelKey: tk('Cooperation') },
   { href: '/compute/scheduler', labelKey: tk('Scheduler') },
   { href: '/compute/policies', labelKey: tk('Resource Policies') },

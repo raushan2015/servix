@@ -185,6 +185,16 @@ model Organization {
   computeWorkloadEvents       ComputeWorkloadEvent[]
   computeSchedulingDecisions  ComputeSchedulingDecision[]
   computeAssistanceSessions   ComputeAssistanceSession[]
+  computeWorkloadPlans        ComputeWorkloadPlan[]
+  computeWorkloadPartitions   ComputeWorkloadPartition[]
+  computeTaskGraphStages      ComputeTaskGraphStage[]
+  computeAggregationAttempts  ComputeAggregationAttempt[]
+  computeWorkloadProfiles     ComputeWorkloadProfile[]
+  computePerformanceSamples   ComputePerformanceSample[]
+  computeRegisteredServices   ComputeRegisteredService[]
+  computeServiceReplicas      ComputeServiceReplica[]
+  computeRoutingStates        ComputeRoutingState[]
+  computeBenchmarkRuns        ComputeBenchmarkRun[]
   members                     Member[]
   notifications               Notification[]
   services                    Service[]
@@ -1023,6 +1033,14 @@ model ComputeSchedulerConfig {
   consumptionEnabled        Boolean      @default(false)
   assistanceEnabled         Boolean      @default(false)
   workStealingEnabled       Boolean      @default(false)
+  partitioningEnabled       Boolean      @default(false)
+  serviceReplicationEnabled Boolean      @default(false)
+  serviceLoadBalancingEnabled Boolean    @default(false)
+  speculativeExecutionEnabled Boolean    @default(false)
+  maxPartitionsPerWorkload  Int          @default(32)
+  minPartitionDurationMs    Int          @default(500)
+  maxTransferOverheadPct    Float        @default(40)
+  stragglerSlowdownRatio    Float        @default(2.5)
   allowedProviders          String[]     @default([])
   cpuOverloadThresholdPct   Float        @default(80)
   memoryOverloadThresholdMb Int          @default(1024)
@@ -1129,6 +1147,14 @@ model ComputeWorkload {
   claimVersion                   Int                         @default(0)
   activeAttemptId                String?
   remoteOriginPeerInstallationId String?
+  parentPlanId                   String?
+  partitionId                    String?
+  adapterId                      String?
+  adapterVersion                 String?
+  operation                      String?
+  isPartition                    Boolean                     @default(false)
+  partitionOrder                 Int?
+  configRevisionAtClaim          Int?
   secretNames                    String[]                    @default([])
   outputManifest                 Json                        @default("[]")
   resultSummary                  Json?
@@ -1289,4 +1315,300 @@ model ComputeAssistanceSession {
 
   @@index([organizationId, role, state])
   @@map("compute_assistance_session")
+}
+
+/// Servix Compute Phase 5: logical parent workload plan & cost estimation record.
+model ComputeWorkloadPlan {
+  id                      String                     @id @default(uuid(7))
+  organizationId          String
+  originInstallationId    String
+  ownerUserId             String
+  name                    String
+  adapterId               String?
+  adapterVersion          String?
+  category                String                     @default("general")
+  operation               String
+  logicalSpec             Json
+  chosenPlan              String                     @default("local_only")
+  partitionStrategy       String                     @default("item")
+  aggregationStrategy     String                     @default("file_collection")
+  compatible              Boolean                    @default(false)
+  capabilities            String[]                   @default([])
+  totalItems              Int                        @default(0)
+  partitionCount          Int                        @default(0)
+  estimatedLocalMs        Int?
+  estimatedDistributedMs  Int?
+  estimatedTransferMs     Int                        @default(0)
+  estimatedImprovementPct Float?
+  predictionConfidence    String                     @default("unknown")
+  actualDurationMs        Int?
+  totalTransferredBytes   BigInt                     @default(0)
+  partitioningOverheadMs  Int                        @default(0)
+  aggregationOverheadMs   Int                        @default(0)
+  schedulingOverheadMs    Int                        @default(0)
+  /// planned | running | aggregating | completed | failed | cancelled | local_fallback
+  state                   String                     @default("planned")
+  selectedDestinations    String[]                   @default([])
+  reason                  String
+  outputChecksumSha256    String?
+  outputSummary           Json?
+  planCandidates          Json                       @default("[]")
+  confidenceBreakdown     Json                       @default("{}")
+  configRevision          Int                        @default(1)
+  createdAt               DateTime                   @default(now())
+  completedAt             DateTime?
+  updatedAt               DateTime                   @updatedAt
+  organization            Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  partitions              ComputeWorkloadPartition[]
+  stages                  ComputeTaskGraphStage[]
+  aggregations            ComputeAggregationAttempt[]
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("compute_workload_plan")
+}
+
+/// Servix Compute Phase 5: individual range/item/byte/file partition child of a ComputeWorkloadPlan.
+model ComputeWorkloadPartition {
+  id                     String              @id @default(uuid(7))
+  organizationId         String
+  planId                 String
+  partitionId            String
+  partitionIndex         Int
+  strategy               String
+  assignedInstallationId String
+  rangeStart             Int
+  rangeEnd               Int
+  dependsOn              String[]            @default([])
+  childWorkloadId        String?
+  state                  String              @default("planned")
+  claimVersion           Int                 @default(0)
+  estimatedDurationMs    Int                 @default(0)
+  actualDurationMs       Int?
+  inputBytes             BigInt              @default(0)
+  outputBytes            BigInt?
+  partialChecksumSha256  String?
+  partialOutput          Json?
+  failureReason          String?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  organization           Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan                   ComputeWorkloadPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, partitionId])
+  @@index([organizationId, childWorkloadId])
+  @@map("compute_workload_partition")
+}
+
+/// Servix Compute Phase 5: multi-stage DAG barrier stage for a logical plan.
+model ComputeTaskGraphStage {
+  id                  String              @id @default(uuid(7))
+  organizationId      String
+  planId              String
+  stageId             String
+  /// prepare | partition | aggregate | validate
+  stageType           String
+  dependsOn           String[]            @default([])
+  estimatedDurationMs Int                 @default(0)
+  state               String              @default("pending")
+  startedAt           DateTime?
+  completedAt         DateTime?
+  organization        Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan                ComputeWorkloadPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, stageId])
+  @@map("compute_task_graph_stage")
+}
+
+/// Servix Compute Phase 5: distributed result aggregation & verification attempt.
+model ComputeAggregationAttempt {
+  id                   String              @id @default(uuid(7))
+  organizationId       String
+  planId               String
+  strategy             String
+  status               String              @default("pending")
+  verified             Boolean             @default(false)
+  outputChecksumSha256 String?
+  aggregationMs        Int?
+  error                String?
+  resultSummary        Json?
+  createdAt            DateTime            @default(now())
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan                 ComputeWorkloadPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, planId, createdAt(sort: Desc)])
+  @@map("compute_aggregation_attempt")
+}
+
+/// Servix Compute Phase 5: aggregated workload performance profile per adapter, op, image, arch.
+model ComputeWorkloadProfile {
+  id                      String       @id @default(uuid(7))
+  organizationId          String
+  adapterId               String
+  operation               String
+  imageDigest             String
+  arch                    String
+  sampleCount             Int          @default(0)
+  avgExecutionMs          Float        @default(0)
+  p95ExecutionMs          Float?
+  avgTransferMs           Float        @default(0)
+  avgPrepMs               Float        @default(0)
+  avgAggregationMs        Float        @default(0)
+  avgThroughputItemsPerSec Float?
+  failureCount            Int          @default(0)
+  preemptionCount         Int          @default(0)
+  predictionConfidence    String       @default("unknown")
+  updatedAt               DateTime     @updatedAt
+  createdAt               DateTime     @default(now())
+  organization            Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, adapterId, operation, imageDigest, arch])
+  @@map("compute_workload_profile")
+}
+
+/// Servix Compute Phase 5: bounded historical execution sample for prediction & straggler detection.
+model ComputePerformanceSample {
+  id               String       @id @default(uuid(7))
+  organizationId   String
+  planId           String?
+  workloadId       String?
+  installationId   String
+  adapterId        String
+  operation        String
+  imageDigest      String
+  arch             String
+  inputBytes       BigInt       @default(0)
+  partitionItems   Int          @default(1)
+  cpuMillicores    Int
+  memoryBytes      BigInt
+  queueDelayMs     Int          @default(0)
+  prepDurationMs   Int          @default(0)
+  executionMs      Int
+  transferMs       Int          @default(0)
+  aggregationMs    Int          @default(0)
+  failed           Boolean      @default(false)
+  preempted        Boolean      @default(false)
+  createdAt        DateTime     @default(now())
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, adapterId, operation, createdAt(sort: Desc)])
+  @@map("compute_performance_sample")
+}
+
+/// Servix Compute Phase 5: explicitly opted-in stateless replicable service definition.
+model ComputeRegisteredService {
+  id                  String                  @id @default(uuid(7))
+  organizationId      String
+  originInstallationId String
+  ownerUserId         String
+  name                String
+  description         String?
+  enabled             Boolean                 @default(true)
+  image               String
+  imageDigest         String
+  servicePort         Int
+  healthCheckPath     String                  @default("/health")
+  command             String[]                @default([])
+  arguments           String[]                @default([])
+  envVarsEncrypted    String?
+  secretNames         String[]                @default([])
+  cpuMillicores       Int                     @default(500)
+  memoryBytes         BigInt                  @default(134217728)
+  minReplicas         Int                     @default(1)
+  maxReplicas         Int                     @default(4)
+  targetLatencyMs     Int                     @default(250)
+  scaleOutCpuPct      Float                   @default(75)
+  scaleOutCooldownSec Int                     @default(30)
+  scaleInCooldownSec  Int                     @default(60)
+  routingStrategy     String                  @default("local_preferred")
+  allowedDestinations String[]                @default([])
+  stateOwnership      String                  @default("shared_stateless")
+  lastScaledAt        DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  organization        Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  replicas            ComputeServiceReplica[]
+  routingState        ComputeRoutingState?
+
+  @@unique([organizationId, name])
+  @@map("compute_registered_service")
+}
+
+/// Servix Compute Phase 5: live local or peer-hosted container replica for a registered service.
+model ComputeServiceReplica {
+  id                String                   @id @default(uuid(7))
+  organizationId    String
+  serviceId         String
+  installationId    String
+  peerId            String?
+  isLocal           Boolean                  @default(true)
+  reservationId     String?
+  allocationId      String?
+  endpointHost      String                   @default("127.0.0.1")
+  endpointPort      Int?
+  /// starting | healthy | degraded | draining | stopped | reclaimed
+  state             String                   @default("starting")
+  /// unknown | healthy | unhealthy
+  healthStatus      String                   @default("unknown")
+  weight            Int                      @default(100)
+  activeConnections Int                      @default(0)
+  requestsServed    Int                      @default(0)
+  errorCount        Int                      @default(0)
+  avgLatencyMs      Float?
+  lastHealthCheckAt DateTime?
+  configRevision    Int                      @default(1)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  organization      Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  service           ComputeRegisteredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, serviceId, state])
+  @@map("compute_service_replica")
+}
+
+/// Servix Compute Phase 5: computed routing table & optional HAProxy config export state.
+model ComputeRoutingState {
+  id                   String                   @id @default(uuid(7))
+  organizationId       String
+  serviceId            String                   @unique
+  revision             Int                      @default(1)
+  backendKind          String                   @default("servix_l7_builtin")
+  healthyEndpoints     Json                     @default("[]")
+  drainingEndpoints    String[]                 @default([])
+  haproxyConfigPreview String                   @default("")
+  updatedAt            DateTime                 @updatedAt
+  organization         Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  service              ComputeRegisteredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@map("compute_routing_state")
+}
+
+/// Servix Compute Phase 5: reproducible local vs distributed identical-workload benchmark run.
+model ComputeBenchmarkRun {
+  id                       String       @id @default(uuid(7))
+  organizationId           String
+  suiteName                String
+  adapterId                String
+  operation                String
+  itemCount                Int
+  workloadInputBytes       BigInt       @default(0)
+  resourceSharingEnabled   Boolean      @default(false)
+  networkProfile           String       @default("default")
+  localDurationMs          Int
+  distributedDurationMs    Int?
+  estimatedLocalBaselineMs Int?
+  speedupRatio             Float?
+  totalTransferredBytes    BigInt       @default(0)
+  partitioningOverheadMs   Int          @default(0)
+  schedulingOverheadMs     Int          @default(0)
+  prepOverheadMs           Int          @default(0)
+  aggregationOverheadMs    Int          @default(0)
+  reclamationEvents        Int          @default(0)
+  retainedLocalReason      String?
+  outputVerified           Boolean      @default(true)
+  details                  Json         @default("{}")
+  createdAt                DateTime     @default(now())
+  organization             Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("compute_benchmark_run")
 }

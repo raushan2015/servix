@@ -69,3 +69,17 @@ License: Apache 2.0
 | 35 | **Orphaned workloads if destination API/DB crashes** | Host-agent persists `leaseExpiresAt`, `hardDeadlineAt`, and `leaseSeq` in workload markers, enforces monotonic lease renewals, and runs autonomous `enforceExpiredLeases()` inside `ComputeProtectionEngine.evaluateOnce()`. |
 | 36 | **Replay or zombie completion from fenced attempts** | Re-submitting terminal/active workloads to peers returns `409 WORKLOAD_ALREADY_EXECUTED`; `finalizeSuccess` runs `FOR UPDATE`, verifies `!att.fenced && wl.activeAttemptId === attemptId`, and ignores stale results. |
 | 37 | **Artifact transfer exhaustion / cache poisoning** | Chunked CAS streaming checks exact SHA-256 before promoting partial uploads (`O_NOFOLLOW`, path traversal rejection, `maxArtifactCacheBytes` LRU pruning, `maxPeerTransferBps` pacing). |
+
+---
+
+## 5. Phase 5 Splitting, Adapters, Planning & Service Replication Threat Model
+
+| # | Threat Vector | Mitigation & Enforcement Point |
+|---|---|---|
+| 38 | **False-positive partitionability inference on arbitrary workloads** | `ComputeCapabilityAnalyzer` + `ComputeWorkloadPlan` forbid splitting unknown/unregistered operations; unknown workloads default strictly to `compatible: false` and `local_only` (`capabilities: ['local_only', ...]`). |
+| 39 | **Partial output corruption / duplicate partition aggregation** | Every partial output is hashed (`SHA-256`) and validated via `aggregatePartitionResults()` (`claimVersion`, `activeAttemptId` fencing, contiguous full coverage check `verifyPartitionCoverage()`, and adapter `verifyResult()`). |
+| 40 | **Accidental speculative duplication of side-effecting jobs** | `speculativeExecutionEnabled` defaults to `false` across all installations; even when enabled, `detectStragglers()` only marks a task `eligible: true` if `idempotent && duplicateExecutionTolerant && sideEffects === 'none'`. |
+| 41 | **Cross-node config revision / stale sharing bypass** | Master switch (`resourceSharingEnabled`), Phase 5 sub-switches (`partitioningEnabled`, `serviceReplicationEnabled`, `serviceLoadBalancingEnabled`), and local `configRevision` fences are re-validated before reservation, transfer, peer submission, host-agent `prepare`, container `start`, and replica start (`403 RESOURCE_SHARING_DISABLED` / `409 SHARING_REVISION_STALE`). |
+| 42 | **Stateful database auto-replication / split-brain data loss** | `ComputeServiceReplicationService.registerService()` rejects any service where `stateOwnership !== 'shared_stateless'` with `400 STATEFUL_SERVICE_REJECTED`. |
+| 43 | **Public exposure of replicated container ports** | `DockerWorkloadDriver` validates `servicePort` (`80..65535`) & `bindHostPort` (`1024..65535`) and publishes ports **strictly on loopback (`127.0.0.1:<hostPort>:<servicePort>`)**; external peer requests traverse `PeerAuthGuard` (`/api/v1/connect/peer/compute/services/forward`) with `compute:services:route` scope instead of opening host firewall ports. |
+| 44 | **Stealing without network-aware profitability check** | `handlePeerStealRequest()` runs `scheduler.selectDestination({ trigger: 'work_steal', targetInstallationId: authenticatedPeerInstallId })` before atomic claim; unverified/stale network links (`unknown` / `estimated`) or slow transfers are declined when local execution is feasible. |

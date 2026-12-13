@@ -122,6 +122,13 @@ export interface DomainEvents {
   'compute.scheduler_updated': Base & { installationId: string; mode: string; consumptionEnabled: boolean; assistanceEnabled: boolean };
   'compute.sharing_toggled': Base & { installationId: string; enabled: boolean; drainAction: 'drain' | 'reclaim' };
   'compute.overload_state_changed': Base & { installationId: string; previousState: string; nextState: string };
+  /** Servix Compute Phase 5: logical plans, adapters, stragglers, service replication & benchmarks. */
+  'compute.plan_created': Base & { planId: string; adapterId: string; operation: string; chosenPlan: string; partitionCount: number };
+  'compute.plan_completed': Base & { planId: string; state: string; actualDurationMs: number | null };
+  'compute.service_registered': Base & { serviceId: string; name: string; image: string };
+  'compute.replica_scaled': Base & { serviceId: string; replicaId: string; installationId: string; action: 'scale_out' | 'drain' | 'reclaim' | 'stopped'; reason: string };
+  'compute.straggler_detected': Base & { planId: string; partitionId: string; installationId: string; ratio: number };
+  'compute.benchmark_completed': Base & { benchmarkId: string; suiteName: string; speedRatio: number | null };
 }
 
 export type EventName = keyof DomainEvents;

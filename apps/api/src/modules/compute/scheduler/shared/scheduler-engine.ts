@@ -1,4 +1,5 @@
 import type {
+  ComputeNetworkConfidence,
   ComputeNodeSummary,
   ComputeOverloadDimension,
   ComputeOverloadState,
@@ -225,6 +226,7 @@ export interface WorkloadSchedulingRequest {
   overloadDimensions?: ComputeOverloadDimension[];
   queuedBehindCount?: number;
   historicalLocalDurationMs?: number | null;
+  trigger?: 'submission' | 'overload' | 'work_steal' | 'retry' | 'manual' | 'partition' | 'plan';
 }
 
 export interface CandidateScoringInput {
@@ -237,6 +239,7 @@ export interface CandidateScoringInput {
   minEstimatedBenefitMs: number;
   minEstimatedImprovementPct?: number;
   assumedBandwidthBytesPerSec?: number;
+  requireVerifiedNetworkConfidence?: boolean;
   peerFailurePenalty?: number;
   networkMetrics?: ComputePeerNetworkMetricsView | null;
   cachedInputBytes?: number;
@@ -258,6 +261,18 @@ function defaultClassBandwidth(connClass: ComputePeerConnectionClass): number {
     default:
       return 5 * 1024 * 1024;
   }
+}
+
+export function resolveNetworkConfidence(
+  net: ComputePeerNetworkMetricsView | null | undefined,
+  assumedBandwidthBytesPerSec?: number,
+): ComputeNetworkConfidence {
+  if (!net) return assumedBandwidthBytesPerSec != null ? 'estimated' : 'unknown';
+  if (net.networkConfidence) return net.networkConfidence;
+  if (net.throughputBytesPerSec != null && net.measurementSource === 'measured') return 'measured';
+  if (net.throughputBytesPerSec != null && net.measurementSource === 'probe') return 'measured';
+  if (net.rttMs != null || assumedBandwidthBytesPerSec != null) return 'estimated';
+  return 'unknown';
 }
 
 /**
@@ -297,13 +312,23 @@ export function scoreCandidateNodes(
     const { node } = item;
     const net = item.networkMetrics ?? null;
     const connClass: ComputePeerConnectionClass = node.isLocal ? 'loopback' : (net?.connectionClass ?? 'unknown');
+    const networkConfidence: ComputeNetworkConfidence = node.isLocal
+      ? 'measured'
+      : resolveNetworkConfidence(net, item.assumedBandwidthBytesPerSec);
     const uncachedInputBytes = Math.max(0, req.inputBytes - (item.cachedInputBytes ?? 0));
     const expectedOutputBytes = req.expectedOutputBytes ?? Math.min(64 * 1024, Math.max(1024, Math.round(req.storageBytes * 0.05)));
+    const verifiedBps =
+      networkConfidence === 'measured' && net?.throughputBytesPerSec != null
+        ? net.throughputBytesPerSec
+        : networkConfidence === 'historical' && net?.throughputBytesPerSec != null
+          ? Math.round(net.throughputBytesPerSec * 0.85)
+          : null;
     const bw = Math.max(
       8_192,
-      net?.throughputBytesPerSec ?? item.assumedBandwidthBytesPerSec ?? defaultClassBandwidth(connClass),
+      verifiedBps ?? item.assumedBandwidthBytesPerSec ?? defaultClassBandwidth(connClass),
     );
-    const rttMs = node.isLocal ? 0 : (net?.rttMs ?? 15);
+    const baseRtt = node.isLocal ? 0 : (net?.rttMs ?? 25);
+    const rttMs = node.isLocal ? 0 : networkConfidence === 'historical' ? baseRtt + 10 : baseRtt;
     const inputTransferMs = node.isLocal || uncachedInputBytes === 0 ? 0 : Math.round((uncachedInputBytes / bw) * 1000) + rttMs;
     const outputTransferMs = node.isLocal ? 0 : Math.round((expectedOutputBytes / bw) * 1000) + rttMs;
 
@@ -317,16 +342,19 @@ export function scoreCandidateNodes(
       estimatedBenefitMs: 0,
       estimatedImprovementPct: 0,
       networkClass: connClass,
+      networkConfidence,
+      networkSampleAgeMs: node.isLocal ? 0 : (net?.sampleAgeMs ?? null),
       measuredRttMs: net?.rttMs ?? null,
-      measuredThroughputBps: net?.throughputBytesPerSec ?? null,
+      measuredThroughputBps: verifiedBps,
       cachedDependenciesUsed: (item.cachedInputBytes ?? 0) > 0 || item.imageCachedOnPeer === true,
-      telemetryMeasured: Boolean(node.inventory?.telemetryComplete && (node.isLocal || net?.measurementSource === 'measured' || net?.measurementSource === 'probe')),
+      telemetryMeasured: Boolean(node.inventory?.telemetryComplete && (node.isLocal || networkConfidence === 'measured' || networkConfidence === 'historical')),
     };
 
     const reject = (reason: string) => {
       scored.push({ ...base, eligible: false, score: -1, rejectionReason: reason });
     };
 
+    const isExplicitManualPlacement = req.trigger === 'manual' && Boolean(req.targetInstallationId);
     if (req.targetInstallationId && node.installationId !== req.targetInstallationId) {
       reject('Target server pinned to a different installation');
       continue;
@@ -501,10 +529,25 @@ export function scoreCandidateNodes(
 
     const minPct = item.minEstimatedImprovementPct ?? 10;
     const enforceBenefitGate =
-      !req.targetInstallationId &&
+      !isExplicitManualPlacement &&
       item.mode !== 'manual' &&
       (item.mode === 'balanced_execution' || item.mode === 'automatic_assistance' || item.mode === 'local_preferred');
-    const localCanRun = localCandidate != null && (localCandidate.node.inventory?.memory.availableBytes ?? 0) >= req.memoryBytes;
+    const localCanRun =
+      localCandidate != null &&
+      localCandidate.node.inventory?.capabilities.dockerIsolationSupported !== false &&
+      (localCandidate.node.inventory?.memory.availableBytes ?? 0) >= req.memoryBytes;
+
+    if (
+      enforceBenefitGate &&
+      localCanRun &&
+      (networkConfidence === 'unknown' ||
+        (networkConfidence === 'estimated' && item.requireVerifiedNetworkConfidence !== false))
+    ) {
+      reject(
+        `Network measurement confidence is "${networkConfidence}"; preferring local execution where feasible`,
+      );
+      continue;
+    }
 
     if (enforceBenefitGate && localCanRun && (estimatedBenefitMs < item.minEstimatedBenefitMs || estimatedImprovementPct < minPct)) {
       reject(

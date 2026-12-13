@@ -211,16 +211,38 @@ describe('Servix Compute Phase 4 Overload & Cooperative Scheduler', () => {
       hopCount: 0,
     };
 
+    const measuredLan = {
+      peerId: 'p-b',
+      peerInstallationId: 'node-b',
+      displayName: 'Remote B',
+      connectionClass: 'lan' as const,
+      rttMs: 1.5,
+      jitterMs: 0.2,
+      packetLossPct: 0,
+      throughputBytesPerSec: 120 * 1024 * 1024,
+      measurementSource: 'measured' as const,
+      networkConfidence: 'measured' as const,
+      sampleAgeMs: 1000,
+      measuredAt: new Date().toISOString(),
+    };
+
     const idleRes = scoreCandidateNodes(req, [
       { node: local, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: false, minEstimatedBenefitMs: 500 },
-      { node: remote, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: false, minEstimatedBenefitMs: 500 },
+      { node: remote, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: false, minEstimatedBenefitMs: 500, networkMetrics: measuredLan },
     ]);
     expect(idleRes.selected?.installationId).toBe('node-a');
 
     local.inventory!.cpu.utilizationPct = 94;
-    const overloadedRes = scoreCandidateNodes(req, [
+    const unknownNetRes = scoreCandidateNodes(req, [
       { node: local, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500 },
       { node: remote, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500 },
+    ]);
+    expect(unknownNetRes.selected?.installationId).toBe('node-a');
+    expect(unknownNetRes.all.find((c) => c.installationId === 'node-b')?.rejectionReason).toContain('confidence');
+
+    const overloadedRes = scoreCandidateNodes(req, [
+      { node: local, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500 },
+      { node: remote, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500, networkMetrics: measuredLan },
     ]);
     expect(overloadedRes.selected?.installationId).toBe('node-b');
 

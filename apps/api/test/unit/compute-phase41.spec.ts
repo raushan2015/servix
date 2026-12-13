@@ -379,6 +379,9 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
 
     const { orchestrator } = makeOrchestrator({
       prisma: {
+        computeWorkload: {
+          findMany: vi.fn().mockResolvedValue([...workloadMap.values()]),
+        },
         $transaction: vi.fn(async (cb: (t: unknown) => Promise<unknown>) => cb(tx)),
       },
     });

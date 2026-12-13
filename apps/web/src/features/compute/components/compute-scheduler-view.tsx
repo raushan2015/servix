@@ -41,6 +41,14 @@ export function ComputeSchedulerView() {
         consumptionEnabled: cfg.consumptionEnabled,
         assistanceEnabled: cfg.assistanceEnabled,
         workStealingEnabled: cfg.workStealingEnabled,
+        partitioningEnabled: cfg.partitioningEnabled,
+        serviceReplicationEnabled: cfg.serviceReplicationEnabled,
+        serviceLoadBalancingEnabled: cfg.serviceLoadBalancingEnabled,
+        speculativeExecutionEnabled: cfg.speculativeExecutionEnabled,
+        maxPartitionsPerWorkload: cfg.maxPartitionsPerWorkload,
+        minPartitionDurationMs: cfg.minPartitionDurationMs,
+        maxTransferOverheadPct: cfg.maxTransferOverheadPct,
+        stragglerSlowdownRatio: cfg.stragglerSlowdownRatio,
         cpuOverloadThresholdPct: cfg.cpuOverloadThresholdPct,
         memoryOverloadThresholdMb: cfg.memoryOverloadThresholdMb,
         cpuPsiOverloadThreshold: cfg.cpuPsiOverloadThreshold,
@@ -165,6 +173,26 @@ export function ComputeSchedulerView() {
             <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
               <input type="checkbox" disabled={!canManage} checked={cfg.workStealingEnabled} onChange={(e) => setDraft({ ...draft, workStealingEnabled: e.target.checked })} />
               {t('Enable Safe Pending-Task Work Stealing')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.partitioningEnabled} onChange={(e) => setDraft({ ...draft, partitioningEnabled: e.target.checked })} />
+              {t('Enable Automatic Workload Partitioning')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.serviceReplicationEnabled} onChange={(e) => setDraft({ ...draft, serviceReplicationEnabled: e.target.checked })} />
+              {t('Enable Stateless Service Replication')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.serviceLoadBalancingEnabled} onChange={(e) => setDraft({ ...draft, serviceLoadBalancingEnabled: e.target.checked })} />
+              {t('Enable Cooperative Load Balancing')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.speculativeExecutionEnabled} onChange={(e) => setDraft({ ...draft, speculativeExecutionEnabled: e.target.checked })} />
+              {t('Allow Speculative Straggler Retries (Idempotent Only)')}
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('Max Partitions / Workload')}
+              <input type="number" disabled={!canManage} min={1} max={256} value={cfg.maxPartitionsPerWorkload} onChange={(e) => setDraft({ ...draft, maxPartitionsPerWorkload: Number(e.target.value) })} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
             </label>
             <label className="block text-[0.78rem] text-ink-2">
               {t('CPU Overload Threshold (%)')}

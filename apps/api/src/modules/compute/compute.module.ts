@@ -39,6 +39,13 @@ import { GetComputeWorkloadQuery } from './workloads/queries/get-workload.query.
 import { ListComputeBatchesQuery } from './workloads/queries/list-batches.query.js';
 import { ListComputeWorkloadsQuery } from './workloads/queries/list-workloads.query.js';
 import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchestrator.service.js';
+import { ComputeAdapterRegistryService } from './adapters/adapter-registry.service.js';
+import { ComputeCapabilityAnalyzer } from './adapters/capability-analyzer.service.js';
+import { ComputeLogicalWorkloadService } from './planner/logical-workload.service.js';
+import { ComputePerformanceProfilerService } from './profiler/performance-profiler.service.js';
+import { ComputeServiceLoadBalancerService } from './services/service-load-balancer.service.js';
+import { ComputeServiceReplicationService } from './services/service-replication.service.js';
+import { ComputeBenchmarkService } from './benchmarks/benchmark.service.js';
 
 @Module({
   imports: [ConnectModule],
@@ -81,6 +88,13 @@ import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchest
     GetComputeOverloadStatusQuery,
     GetComputeCooperationSummaryQuery,
     TriggerComputeRebalanceCommand,
+    ComputeAdapterRegistryService,
+    ComputeCapabilityAnalyzer,
+    ComputePerformanceProfilerService,
+    ComputeLogicalWorkloadService,
+    ComputeServiceLoadBalancerService,
+    ComputeServiceReplicationService,
+    ComputeBenchmarkService,
   ],
 })
 export class ComputeModule {}

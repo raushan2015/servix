@@ -105,6 +105,13 @@ export class ComputeArtifactTransferService {
     const chunkSize = Math.max(32 * 1024, opts.chunkBytes ?? DEFAULT_CHUNK_BYTES);
 
     for (const item of opts.inputs) {
+      const schedCfg = await this.prisma.computeSchedulerConfig.findUnique({
+        where: { organizationId: opts.orgId },
+        select: { resourceSharingEnabled: true },
+      });
+      if (!schedCfg?.resourceSharingEnabled) {
+        throw problem(403, 'RESOURCE_SHARING_DISABLED', 'Resource sharing disabled before artifact transfer');
+      }
       const decodedBytes = item.dataBase64 ? Buffer.from(item.dataBase64, 'base64') : null;
       const totalBytes = decodedBytes ? decodedBytes.length : (item.sizeBytes ?? 0);
 
@@ -297,6 +304,13 @@ export class ComputeArtifactTransferService {
     if (!ctx.peer.inboundPermissions.includes('compute:artifacts:transfer')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:artifacts:transfer permission');
     }
+    const schedCfg = await this.prisma.computeSchedulerConfig.findUnique({
+      where: { organizationId: ctx.identity.organizationId },
+      select: { resourceSharingEnabled: true },
+    });
+    if (!schedCfg?.resourceSharingEnabled) {
+      throw problem(403, 'RESOURCE_SHARING_DISABLED', 'Destination resource sharing is disabled');
+    }
     const qs = new URLSearchParams({ sha256 });
     if (uploadId) qs.set('uploadId', uploadId);
     return this.hostAgent.get<{ cached: boolean; sizeBytes: number; partialBytes: number }>(
@@ -328,6 +342,13 @@ export class ComputeArtifactTransferService {
     }
 
     const resvCheck = await this.prisma.$transaction(async (tx) => {
+      const schedCfg = await tx.computeSchedulerConfig.findUnique({
+        where: { organizationId: ctx.identity.organizationId },
+        select: { resourceSharingEnabled: true },
+      });
+      if (!schedCfg?.resourceSharingEnabled) {
+        throw problem(403, 'RESOURCE_SHARING_DISABLED', 'Destination resource sharing is disabled');
+      }
       const resv = await lockReservation(tx, meta.reservationId, ctx.identity.organizationId);
       if (!resv) throw notFound('Reservation');
       if (resv.requestingInstallationId !== ctx.peer.peerInstallationId) {
@@ -375,6 +396,13 @@ export class ComputeArtifactTransferService {
       !ctx.peer.inboundPermissions.includes('compute:workloads:read')
     ) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:artifacts:transfer permission');
+    }
+    const schedCfg = await this.prisma.computeSchedulerConfig.findUnique({
+      where: { organizationId: ctx.identity.organizationId },
+      select: { resourceSharingEnabled: true },
+    });
+    if (!schedCfg?.resourceSharingEnabled) {
+      throw problem(403, 'RESOURCE_SHARING_DISABLED', 'Destination resource sharing is disabled');
     }
     const art = await this.prisma.computeArtifact.findFirst({
       where: {

@@ -6,6 +6,9 @@ export interface WorkloadSpec {
   reservationId?: string;
   leaseExpiresAt?: number;
   leaseSeq?: number;
+  expectedConfigRevision?: number;
+  servicePort?: number;
+  bindHostPort?: number;
   image: string;
   imageDigest?: string;
   command?: string[];
@@ -27,8 +30,8 @@ export interface WorkloadSpec {
 export interface ComputeRuntimeDriver extends ManagedWorkloadExecutor {
   validate(spec: unknown): WorkloadSpec;
   prepare(spec: unknown): Promise<{ allocationId: string; state: string }>;
-  start(id: string): Promise<{ allocationId: string; state: string }>;
-  getStatus(id: string): Promise<{ allocationId: string; state: string; exitCode?: number }>;
+  start(id: string): Promise<{ allocationId: string; state: string; hostPort?: number }>;
+  getStatus(id: string): Promise<{ allocationId: string; state: string; exitCode?: number; hostPort?: number }>;
   readLogs(id: string, tail?: number): Promise<{ logs: string }>;
   cancel(id: string): Promise<CleanupVerificationResult>;
   terminate(id: string): Promise<CleanupVerificationResult>;

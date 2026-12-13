@@ -1166,6 +1166,11 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
     expect(reverseWl.status).toBe(200);
     await eventually(async () => {
       const st = await nodeB!.client.get(`/compute/workloads/${reverseWl.body.id}`);
+      if (st.body.state === 'failed' || st.body.state === 'outcome_unknown') {
+        const logsA = (procLogsByProc.get(nodeA!.proc) ?? []).join('');
+        const logsB = (procLogsByProc.get(nodeB!.proc) ?? []).join('');
+        throw new Error(`Reverse workload failed: reason=${st.body.failureReason} attempts=${JSON.stringify(st.body.attempts)}\nLogsA=${logsA}\nLogsB=${logsB}`);
+      }
       expect(st.body.state).toBe('completed');
       expect(st.body.executionInstallationId).toBe(nodeA!.installationId);
       expect(Buffer.from(st.body.resultSummary.outputsInline[0].dataBase64, 'base64').toString('utf8')).toBe('brother');

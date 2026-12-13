@@ -489,6 +489,7 @@ interface SpawnedNode {
 }
 
 const activeProcs = new Set<ChildProcess>();
+const procLogsByProc = new Map<ChildProcess, string[]>();
 const activeDbs: Array<{ dbName: string; adminUrl: string }> = [];
 let sharedRedisBaseUrl = '';
 
@@ -562,6 +563,14 @@ async function launchApiProcess(dbUrl: string, redisDbIndex: number, hostAgent: 
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   activeProcs.add(proc);
+  const logs: string[] = [];
+  procLogsByProc.set(proc, logs);
+  const pushLog = (c: Buffer) => {
+    logs.push(c.toString('utf8'));
+    if (logs.length > 80) logs.shift();
+  };
+  proc.stdout?.on('data', pushLog);
+  proc.stderr?.on('data', pushLog);
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     try {
@@ -1004,7 +1013,11 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
       expect(streamWl.status).toBe(200);
       await eventually(async () => {
         const st = await nodeA!.client.get(`/compute/workloads/${streamWl.body.id}`);
-        if (st.body.state === 'failed') throw new Error(`Streamed workload failed: ${st.body.failureReason}`);
+        if (st.body.state === 'failed') {
+          const logsB = (procLogsByProc.get(nodeB!.proc) ?? []).join('');
+          const logsA = (procLogsByProc.get(nodeA!.proc) ?? []).join('');
+          throw new Error(`Streamed workload failed: ${st.body.failureReason}\nattempts=${JSON.stringify(st.body.attempts)}\nNodeBLogs=${logsB}\nNodeALogs=${logsA}`);
+        }
         expect(st.body.state).toBe('completed');
         expect(st.body.executionInstallationId).toBe(nodeB!.installationId);
       }, 45_000, 300);

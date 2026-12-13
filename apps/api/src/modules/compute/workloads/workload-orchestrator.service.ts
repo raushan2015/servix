@@ -152,7 +152,17 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     orgId: string,
     ownerUserId: string,
     input: SubmitComputeWorkloadInput,
-    opts?: { batchId?: string | null; deferDispatch?: boolean },
+    opts?: {
+      batchId?: string | null;
+      deferDispatch?: boolean;
+      parentPlanId?: string | null;
+      partitionId?: string | null;
+      adapterId?: string | null;
+      adapterVersion?: string | null;
+      operation?: string | null;
+      isPartition?: boolean;
+      partitionOrder?: number | null;
+    },
   ): Promise<ComputeWorkloadView> {
     validateWorkloadDefinition(input);
     const identity = await this.identityService.ensureIdentity(orgId);
@@ -206,6 +216,13 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           originInstallationId: identity.installationId,
           executionInstallationId: targetHint,
           batchId: opts?.batchId ?? null,
+          parentPlanId: opts?.parentPlanId ?? null,
+          partitionId: opts?.partitionId ?? null,
+          adapterId: opts?.adapterId ?? null,
+          adapterVersion: opts?.adapterVersion ?? null,
+          operation: opts?.operation ?? null,
+          isPartition: opts?.isPartition ?? false,
+          partitionOrder: opts?.partitionOrder ?? null,
           ownerUserId,
           idempotencyKey,
           name: input.name,
@@ -508,6 +525,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           }
           const targetId = placement.selected.installationId;
           const claimed = await this.prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`SELECT id FROM compute_scheduler_config WHERE "organizationId" = ${orgId} FOR UPDATE`;
+            const liveCfg = await tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId } });
+            if (!liveCfg?.resourceSharingEnabled || liveCfg.mode === 'disabled') return false;
             await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${wl.id} FOR UPDATE`;
             const fresh = await tx.computeWorkload.findUnique({ where: { id: wl.id } });
             if (!fresh || fresh.state !== 'queued') return false;
@@ -517,6 +537,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
               data: {
                 state: 'scheduling',
                 executionInstallationId: targetId,
+                configRevisionAtClaim: liveCfg.configRevision,
                 claimVersion: { increment: 1 },
               },
             });
@@ -653,11 +674,25 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
       const leaseSecs = Math.min(600, Math.max(45, wl.maxDurationSec + 30));
       let leaseSeq = 1;
+      let expectedConfigRevision: number | undefined;
+      if (!isSelf) {
+        const curSched = await this.scheduler.ensureConfig(orgId);
+        if (!curSched.resourceSharingEnabled) {
+          await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => undefined);
+          await this.handleAttemptInterruption(orgId, wl, 'Resource sharing disabled before runtime preparation', {
+            attemptId,
+            preempted: true,
+          });
+          return;
+        }
+        expectedConfigRevision = curSched.configRevision;
+      }
       await this.hostAgent.post('/v1/compute/workloads/prepare', {
         allocationId,
         reservationId,
         leaseExpiresAt: Date.now() + leaseSecs * 1000,
         leaseSeq,
+        ...(expectedConfigRevision != null ? { expectedConfigRevision } : {}),
         image: wl.image,
         imageDigest: wl.imageDigest,
         command: wl.command,
@@ -682,12 +717,23 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         })),
       });
 
-      // Final pre-start check: abort cleanly if cancelled while staging inputs
+      // Final pre-start check: abort cleanly if cancelled or sharing disabled while staging inputs
       const preStart = await this.prisma.computeWorkload.findUnique({ where: { id: wl.id } });
       if (!preStart || preStart.state === 'cancel_requested' || preStart.state === 'cancelled') {
         await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => undefined);
         await this.markFinalWorkloadState(orgId, wl.id, attemptId, 'cancelled', 'Cancelled prior to container start');
         return;
+      }
+      if (!isSelf) {
+        const startCfg = await this.scheduler.ensureConfig(orgId);
+        if (!startCfg.resourceSharingEnabled || (expectedConfigRevision != null && startCfg.configRevision !== expectedConfigRevision)) {
+          await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => undefined);
+          await this.handleAttemptInterruption(orgId, wl, 'Resource sharing disabled prior to execution startup', {
+            attemptId,
+            preempted: true,
+          });
+          return;
+        }
       }
 
       await this.hostAgent.post('/v1/compute/workloads/start', { allocationId });
@@ -819,12 +865,23 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     let submittedToRemote = false;
 
     try {
-      const [wl, peer] = await Promise.all([
+      const [wl, peer, schedCfg] = await Promise.all([
         this.prisma.computeWorkload.findUnique({ where: { id: workloadId } }),
         this.prisma.connectPeer.findUnique({ where: { id: peerId } }),
+        this.scheduler.ensureConfig(orgId),
       ]);
       if (!wl || !peer || peer.trustStatus !== 'trusted') {
         if (wl) await this.handleAttemptInterruption(orgId, wl, 'Selected peer is unavailable');
+        return;
+      }
+      if (
+        !schedCfg.resourceSharingEnabled ||
+        (wl.configRevisionAtClaim != null && wl.configRevisionAtClaim !== schedCfg.configRevision)
+      ) {
+        await this.prisma.computeWorkload.update({
+          where: { id: wl.id },
+          data: { state: 'queued', executionInstallationId: null },
+        });
         return;
       }
 
@@ -891,6 +948,21 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         env = JSON.parse(this.secrets.open(wl.envVarsEncrypted)) as Record<string, string>;
       }
 
+      const cfgBeforeTransfer = await this.scheduler.ensureConfig(orgId);
+      if (!cfgBeforeTransfer.resourceSharingEnabled || (wl.configRevisionAtClaim != null && wl.configRevisionAtClaim !== cfgBeforeTransfer.configRevision)) {
+        await this.peerClient.callTrustedPeer({
+          identity,
+          peer,
+          method: 'POST',
+          path: `/api/v1/connect/peer/compute/reservations/${reservationId}/release`,
+          body: {},
+          timeoutMs: 6_000,
+        }).catch(() => undefined);
+        await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'cancelled', failureReason: 'Sharing disabled prior to transfer', endedAt: new Date() } }).catch(() => undefined);
+        await this.prisma.computeWorkload.update({ where: { id: wl.id }, data: { state: 'queued', executionInstallationId: null } });
+        return;
+      }
+
       const transferStart = Date.now();
       const rawInputs = (Array.isArray(wl.inputArtifacts) ? wl.inputArtifacts : []) as PeerSubmitWorkloadInput['spec']['inputArtifacts'];
       const staged = await this.artifactTransfer.stageInputsOnPeer({
@@ -901,6 +973,21 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         reservationId,
         inputs: rawInputs,
       });
+
+      const cfgBeforeSubmit = await this.scheduler.ensureConfig(orgId);
+      if (!cfgBeforeSubmit.resourceSharingEnabled || (wl.configRevisionAtClaim != null && wl.configRevisionAtClaim !== cfgBeforeSubmit.configRevision)) {
+        await this.peerClient.callTrustedPeer({
+          identity,
+          peer,
+          method: 'POST',
+          path: `/api/v1/connect/peer/compute/reservations/${reservationId}/release`,
+          body: {},
+          timeoutMs: 6_000,
+        }).catch(() => undefined);
+        await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'cancelled', failureReason: 'Sharing disabled prior to peer submission', endedAt: new Date() } }).catch(() => undefined);
+        await this.prisma.computeWorkload.update({ where: { id: wl.id }, data: { state: 'queued', executionInstallationId: null } });
+        return;
+      }
 
       await this.prisma.computeWorkload.update({
         where: { id: wl.id },
@@ -1279,6 +1366,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     if (!cfg.resourceSharingEnabled || !policy.enabled || policy.emergencyStopActive) {
       throw problem(403, 'RESOURCE_SHARING_DISABLED', 'Destination server has disabled resource sharing or contribution');
     }
+    if (input.expectedConfigRevision != null && input.expectedConfigRevision !== cfg.configRevision) {
+      throw conflict('SHARING_REVISION_STALE', 'Sharing configuration revision changed before workload admission');
+    }
     const activeFromPeer = await this.prisma.computeWorkload.count({
       where: {
         organizationId: orgId,
@@ -1579,7 +1669,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     return mapWorkload(updated);
   }
 
-  /** Atomic pending-task work stealing endpoint bound to authenticated peer identity. */
+  /** Atomic pending-task work stealing endpoint bound to authenticated peer identity & authoritative network-aware scheduler. */
   async handlePeerStealRequest(ctx: AuthenticatedPeerContext, input: PeerStealRequestInput) {
     if (!ctx.peer.inboundPermissions.includes('compute:assistance:request')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:assistance:request permission');
@@ -1592,6 +1682,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     const orgId = ctx.identity.organizationId;
     const cfg = await this.scheduler.ensureConfig(orgId);
     if (!cfg.resourceSharingEnabled || !cfg.workStealingEnabled || !cfg.consumptionEnabled || cfg.mode === 'disabled') {
+      return { claimed: [] };
+    }
+    if (input.expectedConfigRevision != null && input.expectedConfigRevision !== cfg.configRevision) {
       return { claimed: [] };
     }
     if (cfg.allowedProviders.length > 0 && !cfg.allowedProviders.includes(authenticatedPeerInstallId)) {
@@ -1608,71 +1701,105 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     if (overload.queuedCount === 0) return { claimed: [] };
     if (cfg.mode === 'automatic_assistance' && overload.state === 'normal') return { claimed: [] };
 
-    const claimed = await this.prisma.$transaction(async (tx) => {
-      const eligible = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM compute_workload
-        WHERE "organizationId" = ${orgId}
-          AND "originInstallationId" = ${ctx.identity.installationId}
-          AND "hopCount" = 0
-          AND "workStealEligible" = true
-          AND state = 'queued'
-          AND "distributionStrategy" <> 'local_only'
-          AND "dataLocality" <> 'strict_local'
-          AND "cpuMillicores" <= ${input.availableCpuMillicores}
-          AND "memoryBytes" <= ${BigInt(input.availableMemoryBytes)}
-        ORDER BY priority DESC, "createdAt" ASC
-        LIMIT ${Math.min(10, input.maxTasks * 3)}
-        FOR UPDATE SKIP LOCKED
-      `;
-      if (!eligible.length) return [];
+    const candidates = await this.prisma.computeWorkload.findMany({
+      where: {
+        organizationId: orgId,
+        originInstallationId: ctx.identity.installationId,
+        hopCount: 0,
+        workStealEligible: true,
+        state: 'queued',
+        distributionStrategy: { not: 'local_only' },
+        dataLocality: { not: 'strict_local' },
+        cpuMillicores: { lte: input.availableCpuMillicores },
+        memoryBytes: { lte: BigInt(input.availableMemoryBytes) },
+      },
+      include: {
+        attempts: true,
+        dependencies: { include: { dependsOnWorkload: { select: { id: true, state: true } } } },
+      },
+      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+      take: Math.min(10, input.maxTasks * 3),
+    });
+    if (!candidates.length) return { claimed: [] };
 
-      const out: Array<{ id: string; spec: Record<string, unknown> }> = [];
-      for (const { id } of eligible) {
-        if (out.length >= input.maxTasks) break;
-        const wl = await tx.computeWorkload.findUnique({
-          where: { id },
-          include: { dependencies: { include: { dependsOnWorkload: { select: { id: true, state: true } } } } },
-        });
-        if (!wl) continue;
-        if (wl.dependencies.some((d) => d.dependsOnWorkload.state !== 'completed')) continue;
-        if (wl.executionInstallationId && wl.executionInstallationId !== authenticatedPeerInstallId) continue;
-        if (wl.allowedDestinations.length > 0 && !wl.allowedDestinations.includes(authenticatedPeerInstallId)) continue;
-        if (wl.requiredArch && peerArch && wl.requiredArch !== peerArch) continue;
-        if (wl.requiredArch && !peerArch) continue;
-        if (input.availableStorageBytes != null && Number(wl.storageBytes) > input.availableStorageBytes) continue;
-        if (!input.supportedRuntimes.includes(wl.runtime as 'docker' | 'restricted_host' | 'kvm_libvirt')) continue;
+    const claimed: Array<{ id: string; spec: Record<string, unknown> }> = [];
+    for (const candidate of candidates) {
+      if (claimed.length >= input.maxTasks) break;
+      if (candidate.dependencies.some((d) => d.dependsOnWorkload.state !== 'completed')) continue;
+      if (candidate.executionInstallationId && candidate.executionInstallationId !== authenticatedPeerInstallId) continue;
+      if (candidate.allowedDestinations.length > 0 && !candidate.allowedDestinations.includes(authenticatedPeerInstallId)) continue;
+      if (candidate.requiredArch && peerArch && candidate.requiredArch !== peerArch) continue;
+      if (candidate.requiredArch && !peerArch) continue;
+      if (input.availableStorageBytes != null && Number(candidate.storageBytes) > input.availableStorageBytes) continue;
+      if (!input.supportedRuntimes.includes(candidate.runtime as 'docker' | 'restricted_host' | 'kvm_libvirt')) continue;
+      if (
+        !isRemoteExecutionEligible(candidate.capabilities, candidate.distributionStrategy, candidate.hopCount, {
+          dataLocality: candidate.dataLocality,
+          sideEffects: candidate.sideEffects,
+          idempotent: candidate.idempotent,
+        })
+      ) {
+        continue;
+      }
+
+      // Mandatory Phase 4.1 gate: EVERY steal claim must pass the exact same authoritative
+      // network-aware performance-benefit & confidence evaluation as push offloading.
+      const placement = await this.scheduler.selectDestination({
+        orgId,
+        workload: mapWorkload(candidate),
+        targetInstallationId: authenticatedPeerInstallId,
+        trigger: 'work_steal',
+        refreshPeers: false,
+        persistDecision: true,
+      });
+      if (!placement.selected || placement.selected.installationId !== authenticatedPeerInstallId || placement.decision !== 'stolen') {
+        continue;
+      }
+
+      const atomicClaim = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT id FROM compute_scheduler_config WHERE "organizationId" = ${orgId} FOR UPDATE`;
+        const liveCfg = await tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId } });
         if (
-          !isRemoteExecutionEligible(wl.capabilities, wl.distributionStrategy, wl.hopCount, {
-            dataLocality: wl.dataLocality,
-            sideEffects: wl.sideEffects,
-            idempotent: wl.idempotent,
-          })
+          !liveCfg?.resourceSharingEnabled ||
+          !liveCfg.workStealingEnabled ||
+          !liveCfg.consumptionEnabled ||
+          liveCfg.mode === 'disabled' ||
+          liveCfg.configRevision !== cfg.configRevision
         ) {
-          continue;
+          return null;
+        }
+        await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${candidate.id} FOR UPDATE`;
+        const fresh = await tx.computeWorkload.findUnique({ where: { id: candidate.id } });
+        if (!fresh || fresh.state !== 'queued' || (fresh.executionInstallationId && fresh.executionInstallationId !== authenticatedPeerInstallId)) {
+          return null;
         }
         await tx.computeWorkload.update({
-          where: { id },
+          where: { id: candidate.id },
           data: {
             state: 'scheduling',
             executionInstallationId: authenticatedPeerInstallId,
+            configRevisionAtClaim: liveCfg.configRevision,
             claimVersion: { increment: 1 },
           },
         });
         await tx.computeWorkloadEvent.create({
           data: {
             organizationId: orgId,
-            workloadId: id,
+            workloadId: candidate.id,
             eventType: 'work_stolen',
             previousState: 'queued',
             nextState: 'scheduling',
             actorInstallationId: authenticatedPeerInstallId,
-            detail: `Pending task atomically claimed by authenticated peer ${ctx.peer.displayName} via work stealing`,
+            detail: `Pending task atomically claimed by authenticated peer ${ctx.peer.displayName} after network-aware work stealing evaluation`,
           },
         });
-        out.push({ id, spec: { name: wl.name, cpuMillicores: wl.cpuMillicores, memoryBytes: Number(wl.memoryBytes) } });
-      }
-      return out;
-    });
+        return {
+          id: candidate.id,
+          spec: { name: fresh.name, cpuMillicores: fresh.cpuMillicores, memoryBytes: Number(fresh.memoryBytes) },
+        };
+      });
+      if (atomicClaim) claimed.push(atomicClaim);
+    }
 
     for (const item of claimed) {
       this.bus.emit('compute.workload_stolen', {
@@ -1755,6 +1882,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           continue;
         }
 
+        const linkMetrics = this.networkMonitor.getPeerMetrics(peer);
+        if (linkMetrics.networkConfidence === 'unknown' || linkMetrics.networkConfidence === 'estimated') {
+          await this.networkMonitor.maybeProbePeer(identity, peer).catch(() => undefined);
+        }
+        const net = this.networkMonitor.getPeerMetrics(peer);
+        if (net.packetLossPct != null && net.packetLossPct > 25) {
+          continue;
+        }
         attemptedPeers++;
         try {
           const res = await this.peerClient.callTrustedPeer<{ claimed: string[] }>({

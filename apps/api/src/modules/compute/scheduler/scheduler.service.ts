@@ -62,7 +62,38 @@ export class ComputeSchedulerService {
 
   async getConfig(orgId: string): Promise<ComputeSchedulerConfigView> {
     const cfg = await this.ensureConfig(orgId);
-    return mapSchedulerConfig(cfg);
+    const [workloads, replicas] = await Promise.all([
+      this.prisma.computeWorkload?.count
+        ? this.prisma.computeWorkload.count({
+            where: {
+              organizationId: orgId,
+              executionInstallationId: { not: cfg.installationId },
+              originInstallationId: cfg.installationId,
+              state: { in: ['reserving', 'transferring', 'preparing', 'running', 'collecting_results'] },
+            },
+          })
+        : Promise.resolve(0),
+      this.prisma.computeServiceReplica?.count
+        ? this.prisma.computeServiceReplica.count({
+            where: {
+              organizationId: orgId,
+              state: { in: ['starting', 'healthy', 'degraded', 'draining'] },
+              OR: [{ isLocal: false }, { installationId: { not: cfg.installationId } }],
+            },
+          })
+        : Promise.resolve(0),
+    ]);
+    return mapSchedulerConfig(cfg, { workloads, replicas });
+  }
+
+  private async syncHostSharingState(enabled: boolean, configRevision: number, reclaimActive: boolean): Promise<void> {
+    await this.hostAgent
+      .post('/v1/compute/sharing/sync', {
+        resourceSharingEnabled: enabled,
+        configRevision,
+        reclaimActive,
+      })
+      .catch(() => undefined);
   }
 
   async toggleResourceSharing(orgId: string, input: ToggleResourceSharingInput): Promise<ComputeSchedulerConfigView> {
@@ -74,6 +105,12 @@ export class ComputeSchedulerService {
         configRevision: { increment: 1 },
       },
     });
+
+    await this.syncHostSharingState(
+      updated.resourceSharingEnabled,
+      updated.configRevision,
+      !updated.resourceSharingEnabled && input.drainAction === 'reclaim',
+    );
 
     if (!input.resourceSharingEnabled) {
       await this.handleSharingDisabled(orgId, updated.installationId, input.drainAction);
@@ -117,7 +154,16 @@ export class ComputeSchedulerService {
       },
     });
 
-    if (drainAction === 'reclaim') {
+    if (drainAction === 'drain') {
+      await this.prisma.computeServiceReplica?.updateMany({
+        where: {
+          organizationId: orgId,
+          state: { in: ['starting', 'healthy', 'degraded'] },
+          isLocal: false,
+        },
+        data: { state: 'draining', weight: 0 },
+      });
+    } else if (drainAction === 'reclaim') {
       const activeIncoming = await this.prisma.computeReservation.findMany({
         where: {
           organizationId: orgId,
@@ -133,6 +179,14 @@ export class ComputeSchedulerService {
           await this.hostAgent.post(`/v1/compute/${endpoint}/terminate`, { allocationId: r.allocation.id }).catch(() => undefined);
         }
       }
+      await this.prisma.computeServiceReplica?.updateMany({
+        where: {
+          organizationId: orgId,
+          state: { in: ['starting', 'healthy', 'degraded', 'draining'] },
+          isLocal: false,
+        },
+        data: { state: 'reclaimed', healthStatus: 'unhealthy', weight: 0 },
+      });
       await this.policyService.startupReconcile().catch(() => undefined);
     }
   }
@@ -147,6 +201,14 @@ export class ComputeSchedulerService {
         consumptionEnabled: input.consumptionEnabled ?? cfg.consumptionEnabled,
         assistanceEnabled: input.assistanceEnabled ?? cfg.assistanceEnabled,
         workStealingEnabled: input.workStealingEnabled ?? cfg.workStealingEnabled,
+        partitioningEnabled: input.partitioningEnabled ?? cfg.partitioningEnabled,
+        serviceReplicationEnabled: input.serviceReplicationEnabled ?? cfg.serviceReplicationEnabled,
+        serviceLoadBalancingEnabled: input.serviceLoadBalancingEnabled ?? cfg.serviceLoadBalancingEnabled,
+        speculativeExecutionEnabled: input.speculativeExecutionEnabled ?? cfg.speculativeExecutionEnabled,
+        maxPartitionsPerWorkload: input.maxPartitionsPerWorkload ?? cfg.maxPartitionsPerWorkload,
+        minPartitionDurationMs: input.minPartitionDurationMs ?? cfg.minPartitionDurationMs,
+        maxTransferOverheadPct: input.maxTransferOverheadPct ?? cfg.maxTransferOverheadPct,
+        stragglerSlowdownRatio: input.stragglerSlowdownRatio ?? cfg.stragglerSlowdownRatio,
         allowedProviders: input.allowedProviders ?? cfg.allowedProviders,
         cpuOverloadThresholdPct: input.cpuOverloadThresholdPct ?? cfg.cpuOverloadThresholdPct,
         memoryOverloadThresholdMb: input.memoryOverloadThresholdMb ?? cfg.memoryOverloadThresholdMb,
@@ -167,6 +229,11 @@ export class ComputeSchedulerService {
         configRevision: { increment: 1 },
       },
     });
+    await this.syncHostSharingState(
+      updated.resourceSharingEnabled,
+      updated.configRevision,
+      !updated.resourceSharingEnabled && input.drainAction === 'reclaim',
+    );
     if (input.resourceSharingEnabled === false && cfg.resourceSharingEnabled) {
       await this.handleSharingDisabled(orgId, updated.installationId, input.drainAction ?? 'drain');
       this.bus.emit('compute.sharing_toggled', {
@@ -494,6 +561,7 @@ export class ComputeSchedulerService {
         overloadDimensions: overload.dimensions,
         queuedBehindCount: overload.queuedCount,
         historicalLocalDurationMs: avgHist(cfg.installationId),
+        trigger: opts.trigger,
       },
       adjustedNodes.map((node) => ({
         node,

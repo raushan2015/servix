@@ -219,3 +219,38 @@ Before building **Servix Compute Phase 4** (General-Purpose Cooperative Distribu
 - **CRIU (`checkpoint-restore/criu`, GPL-2.0):** Enables process/container freeze-and-restore on **homogeneous kernels, ABIs, and ISAs**, but cannot checkpoint arbitrary `io_uring`, live hardware bindings, or differing kernel/CPU architectures cleanly.
 - **Incus (`lxc/incus`, Apache 2.0):** Candidate optional system-container / VM runtime backend beyond Phase 4 without forcing an extra host daemon today.
 - **Popcorn Linux (`popcornlinux.org` + H-Container / `CRIU-RTX`):** Compiler-assisted heterogeneous-ISA state transformation (`x86_64 <-> ARM64`) requiring custom toolchains and kernels—explicitly **out of scope** for Phase 4; Servix instead requires explicit `arch` matching (`node.arch === workload.requiredArch`) and architectural compatibility checks during candidate selection.
+
+---
+
+## 5. Phase 5 Intelligent Workload Splitting, Task Graphs & Service Replication Research Addendum
+
+Before implementing **Servix Compute Phase 5** (Workload Adapters, Adaptive Partitioning, Whole-Workload Planning, DAG Stage Aggregation, Performance Profiling, and Controlled Stateless Service Replication & L7 Load Balancing), the following nine systems were evaluated for algorithms, operational trade-offs, and license compatibility:
+
+### 5.1 Dask Distributed (`dask/distributed`, BSD-3-Clause)
+- **Architectural Focus:** Dynamic task graphs, worker occupancy estimation, communication cost vs compute ratio (`tick` heuristics), work stealing (`distributed/stealing.py`), straggler handling, and bounded task sizing.
+- **Adopted for Servix (`apps/api/src/modules/compute/planner/`):** Whole-workload completion modeling incorporating input transfer latency/bandwidth, remote queue wait, shared bottleneck multiplier, and `minPartitionDurationMs` / `maxTransferOverheadPct` bounds to avoid pathological tiny partitions.
+- **Rejected:** Python pickle arbitrary code serialization across nodes (Servix uses declarative JSON adapter inputs and SHA-256 content-addressed inputs inside sandboxed Docker containers).
+
+### 5.2 Ray (`ray-project/ray`, Apache 2.0)
+- **Architectural Focus:** Distributed task dependency DAGs, object store locality, worker failure fencing, and dynamic execution plans.
+- **Adopted for Servix:** Acyclic stage graphs (`prepare -> partition[0..n] -> aggregate -> validate`), critical-path analysis (`dag-engine.ts`), and attempt/claim fencing inside PostgreSQL before accepting partial outputs (`result-aggregator.ts`).
+- **Rejected:** Treating logical placement tags as sufficient isolation or embedding a mandatory cluster-wide Plasma/GCS control plane.
+
+### 5.3 Apache Spark (`apache/spark`, Apache 2.0)
+- **Architectural Focus:** Coarse-grained input partitioning (`CoalescedRDDPartition`), speculative task execution (`spark.speculation`), stage retries, and deterministic output committer semantics.
+- **Adopted for Servix:** Contiguous item/range/file/byte-range partitioning proportional to node effective capacity (`partition-engine.ts`), plus opt-in straggler detection & strict speculative guard (`profiler/performance-profiler.service.ts`: disabled by default via `speculativeExecutionEnabled: false`, permitted **only** when `idempotent && duplicateExecutionTolerant` and latency exceeds configurable percentile/multiplier threshold).
+- **Rejected:** Mandatory JVM executor pools or automatic speculative duplication on workloads with unknown side effects.
+
+### 5.4 HTCondor (`htcondor/htcondor`, Apache 2.0) & HashiCorp Nomad (`hashicorp/nomad`, BSL 1.1)
+- **Architectural Focus:** Owner authority, preemption propagation, independent reservation leases, and modular task-driver contracts (Nomad studied strictly conceptually due to BSL 1.1).
+- **Adopted for Servix:** Destination config/policy revision fencing, host-agent loopback-bound container replica deployment (`127.0.0.1:<hostPort>:<servicePort>`), and re-evaluation of unstarted partitions (`replanPendingPartitions`) without thrashing active running containers.
+
+### 5.5 FFmpeg (`FFmpeg/FFmpeg`, LGPL-2.1+ / GPL)
+- **Architectural Focus:** Safe keyframe/segment demuxing (`-f segment` / time-range timestamps) vs concatenation (`concat` demuxer requiring matching codec, sample rate, pixel format, timebase, and stream layout).
+- **Adopted for Servix (`apps/api/src/modules/compute/adapters/media-processing.adapter.ts`):** Explicit container/PCM/FFmpeg segment metadata validation before merging (`media-processing.adapter.ts`), refusing incompatible codecs/parameters or timestamp overlaps instead of blindly concatenating raw byte ranges (`ffprobe` + `ffmpeg` deterministic verification when binary present, plus pure PCM lossless validation).
+
+### 5.6 HAProxy (`haproxy/haproxy`, GPL-2.0 / LGPL-2.1 libraries), Traefik (`traefik/traefik`, MIT), Envoy (`envoyproxy/envoy`, Apache 2.0)
+- **Architectural Focus:** Active health checks, weighted/least-latency traffic routing, outlier ejection, graceful connection draining, circuit breaking, and backpressure.
+- **Adopted for Servix (`apps/api/src/modules/compute/services/`):**
+  - Built-in lightweight Node/TypeScript L7 reverse proxy (`service-load-balancer.service.ts`) supporting `local_preferred`, `weighted_health`, and `lowest_latency` routing, active `/health` checks, circuit ejection on unhealthy replicas, local loopback forwarding (`127.0.0.1:<hostPort>`), and PeerAuth HTTP forwarding (`/api/v1/connect/peer/compute/services/forward`).
+  - Exportable **HAProxy** configuration fragment generation (`haproxyConfigPreview`) on every `ComputeRoutingState` so operators can optionally delegate high-throughput edge traffic to native HAProxy without making HAProxy/Traefik/Envoy a mandatory runtime dependency.

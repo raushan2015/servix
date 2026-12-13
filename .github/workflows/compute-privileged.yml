@@ -38,16 +38,33 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      - name: Verify privileged kernel, cgroups v2, Docker, and netem prerequisites
+        run: |
+          test "$(id -u)" -eq 0 || { echo "Must run privileged runner as root or CAP_SYS_ADMIN"; exit 1; }
+          test -f /sys/fs/cgroup/cgroup.controllers || { echo "Linux cgroups v2 unavailable"; exit 1; }
+          for ctrl in cpu memory io pids; do
+            grep -qw "$ctrl" /sys/fs/cgroup/cgroup.controllers || { echo "Missing cgroup v2 controller: $ctrl"; exit 1; }
+          done
+          docker info --format '{{.CgroupVersion}}' | grep -qx '2' || { echo "Docker cgroups v2 required"; exit 1; }
+          which ip tc >/dev/null || { echo "iproute2/tc required for netem validation"; exit 1; }
+
       - name: Build packages and host-agent
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @servix/types --filter @servix/validation --filter @servix/events --filter @servix/permissions --filter @servix/database --filter @servix/host-agent --filter @servix/api build
 
-      - name: Verify host-agent OS-level cgroups v2, runtime isolation & hardening tests (must have 0 skips on privileged host)
+      - name: Verify host-agent OS-level cgroups v2, runtime isolation & hardening tests (must have 0 skips)
         run: |
-          pnpm --filter @servix/host-agent exec vitest run test/compute-enforcement.test.ts test/compute-runtime.test.ts test/compute-hardening.test.ts test/compute-phase41.test.ts test/compute-cgroup-race.test.ts
+          pnpm --filter @servix/host-agent exec vitest run \
+            test/compute-enforcement.test.ts \
+            test/compute-runtime.test.ts \
+            test/compute-hardening.test.ts \
+            test/compute-phase41.test.ts \
+            test/compute-cgroup-race.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/host-agent-priv.json"
+          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/host-agent-priv.json"
 
-      - name: Run privileged Phase 3, Phase 4, and Phase 4.1 Compute integration tests
+      - name: Run privileged Phase 3, Phase 4, Phase 4.1, and Phase 5 Compute integration tests (0 skips enforced)
         run: |
           CI_REDIS_PORT=$(node -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
           redis-server --port "$CI_REDIS_PORT" --bind 127.0.0.1 --save '' --appendonly no --daemonize yes --dir "$RUNNER_TEMP" --logfile "$RUNNER_TEMP/redis-priv.log"
@@ -56,12 +73,23 @@ jobs:
             redis-cli -p "$CI_REDIS_PORT" ping >/dev/null 2>&1 && break
             sleep 0.2
           done
-          TEST_REDIS_URL="redis://127.0.0.1:$CI_REDIS_PORT/15" pnpm --filter @servix/api exec vitest run test/compute.e2e.ts test/compute-phase4.e2e.ts test/compute-phase41.e2e.ts
+          TEST_REDIS_URL="redis://127.0.0.1:$CI_REDIS_PORT/15" pnpm --filter @servix/api exec vitest run \
+            test/compute.e2e.ts \
+            test/compute-phase4.e2e.ts \
+            test/compute-phase41.e2e.ts \
+            test/compute-phase5.e2e.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/api-priv.json"
+          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/api-priv.json"
         env:
           TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
 
-      - name: Run controlled Phase 4.1 cooperative benchmarks, kernel netem & production protection test
+      - name: Run controlled Phase 5 cooperative benchmarks, kernel netem & production protection test
         if: inputs.run_benchmarks
         run: |
-          node scripts/bench-compute-phase41.mjs
           node scripts/test-compute-netem.mjs
+          node scripts/bench-compute-phase5.mjs
+
+      - name: Run independent QEMU/KVM multi-kernel VM validation
+        if: inputs.run_multi_vm_validation
+        run: |
+          node scripts/test-compute-multi-vm.mjs

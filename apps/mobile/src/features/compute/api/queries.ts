@@ -5,11 +5,14 @@ import type {
   ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
   ComputeImagePullStatusView,
+  ComputePerformanceComparisonView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
+  ComputeRegisteredServiceView,
   ComputeReservationView,
   ComputeSchedulerConfigView,
   ComputeWorkloadBatchView,
+  ComputeWorkloadPlanView,
   ComputeWorkloadView,
 } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
@@ -124,5 +127,35 @@ export function useMobileComputeImagePulls(serverId: string, enabled = true) {
     queryFn: () => api<{ pulls: ComputeImagePullStatusView[] }>('/compute/images/pulls'),
     enabled: Boolean(serverId) && enabled && can('compute:workloads:read'),
     refetchInterval: 3_000,
+  });
+}
+
+export function useMobileComputePlans(serverId: string, limit = 20, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.plans(limit),
+    queryFn: () => api<ComputeWorkloadPlanView[]>(`/compute/plans?limit=${limit}`),
+    enabled: Boolean(serverId) && enabled && can('compute:workloads:read'),
+    refetchInterval: 5_000,
+  });
+}
+
+export function useMobileComputeComparison(serverId: string, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.comparison,
+    queryFn: () => api<ComputePerformanceComparisonView>('/compute/comparison'),
+    enabled: Boolean(serverId) && enabled && can('compute:assistance:monitor'),
+    refetchInterval: 10_000,
+  });
+}
+
+export function useMobileComputeServices(serverId: string, enabled = true) {
+  const { scopeId, api, can } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.services,
+    queryFn: () => api<ComputeRegisteredServiceView[]>('/compute/services'),
+    enabled: Boolean(serverId) && enabled && can('compute:workloads:read'),
+    refetchInterval: 5_000,
   });
 }

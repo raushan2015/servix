@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { ConnectIdentity, ConnectPeer } from '@servix/database';
-import type { ComputePeerConnectionClass, ComputePeerNetworkMetricsView } from '@servix/types';
+import type { ComputeNetworkConfidence, ComputePeerConnectionClass, ComputePeerNetworkMetricsView } from '@servix/types';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { PeerClientService } from '../../connect/shared/peer-client.service.js';
 
@@ -17,11 +17,14 @@ interface LinkSampleState {
   recentOutcomes: boolean[];
   lastProbeAtMs: number;
   lastMeasuredAtMs: number | null;
+  lastTransferMeasuredAtMs: number | null;
 }
 
 const MAX_WINDOW = 16;
 const PROBE_COOLDOWN_MS = 45_000;
 const PROBE_PAYLOAD_BYTES = 16 * 1024;
+export const NETWORK_MEASURED_TTL_MS = 120_000;
+export const NETWORK_HISTORICAL_TTL_MS = 900_000;
 
 export function classifyPeerAddress(address: string): ComputePeerConnectionClass {
   let host = address;
@@ -85,6 +88,7 @@ export class ComputeNetworkMonitorService {
       recentOutcomes: [],
       lastProbeAtMs: 0,
       lastMeasuredAtMs: peer.lastLatencyMs != null ? Date.now() : null,
+      lastTransferMeasuredAtMs: null,
     };
     this.peers.set(peer.peerInstallationId, created);
     return created;
@@ -113,10 +117,13 @@ export class ComputeNetworkMonitorService {
       const bps = Math.max(1024, Math.round((sample.bytes / sample.durationMs) * 1000));
       st.throughputBytesPerSec = st.throughputBytesPerSec == null ? bps : Math.round(st.throughputBytesPerSec * 0.65 + bps * 0.35);
       st.measurementSource = sample.source ?? 'measured';
+      st.lastTransferMeasuredAtMs = Date.now();
     } else if (sample.success && st.measurementSource === 'unavailable') {
       st.measurementSource = sample.source ?? 'probe';
     }
-    st.lastMeasuredAtMs = Date.now();
+    if (sample.success || st.lastMeasuredAtMs == null) {
+      st.lastMeasuredAtMs = Date.now();
+    }
   }
 
   /** Run a bounded 16 KiB echo probe at most once per 45s per peer when fresh transfer measurements are absent. */
@@ -165,11 +172,29 @@ export class ComputeNetworkMonitorService {
     return peers.map((p) => this.getPeerMetrics(p));
   }
 
-  private toView(st: LinkSampleState): ComputePeerConnectionClass extends never ? never : ComputePeerNetworkMetricsView {
+  private toView(st: LinkSampleState): ComputePeerNetworkMetricsView {
     const packetLossPct =
       st.recentOutcomes.length > 0
         ? Math.round((st.recentOutcomes.filter((ok) => !ok).length / st.recentOutcomes.length) * 1000) / 10
         : null;
+    const now = Date.now();
+    const refTs = st.lastTransferMeasuredAtMs ?? st.lastMeasuredAtMs;
+    const sampleAgeMs = refTs != null ? Math.max(0, now - refTs) : null;
+    let networkConfidence: ComputeNetworkConfidence = 'unknown';
+    if (st.throughputBytesPerSec != null && st.lastTransferMeasuredAtMs != null && sampleAgeMs != null) {
+      if (sampleAgeMs <= NETWORK_MEASURED_TTL_MS) {
+        networkConfidence = 'measured';
+      } else if (sampleAgeMs <= NETWORK_HISTORICAL_TTL_MS) {
+        networkConfidence = 'historical';
+      } else {
+        networkConfidence = 'estimated';
+      }
+    } else if (st.rttMs != null && st.measurementSource !== 'unavailable') {
+      networkConfidence = 'estimated';
+    }
+    if (packetLossPct != null && packetLossPct >= 100) {
+      networkConfidence = 'unknown';
+    }
     return {
       peerId: st.peerId,
       peerInstallationId: st.peerInstallationId,
@@ -180,6 +205,8 @@ export class ComputeNetworkMonitorService {
       packetLossPct,
       throughputBytesPerSec: st.throughputBytesPerSec,
       measurementSource: st.measurementSource,
+      networkConfidence,
+      sampleAgeMs,
       measuredAt: st.lastMeasuredAtMs ? new Date(st.lastMeasuredAtMs).toISOString() : null,
     };
   }

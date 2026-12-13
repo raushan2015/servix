@@ -32,7 +32,10 @@ import type {
 } from '@servix/types';
 import { mapAllocation } from './compute-mapper.js';
 
-export function mapSchedulerConfig(row: ComputeSchedulerConfig): ComputeSchedulerConfigView {
+export function mapSchedulerConfig(
+  row: ComputeSchedulerConfig,
+  drainingCounts?: { workloads?: number; replicas?: number },
+): ComputeSchedulerConfigView {
   return {
     id: row.id,
     installationId: row.installationId,
@@ -41,6 +44,16 @@ export function mapSchedulerConfig(row: ComputeSchedulerConfig): ComputeSchedule
     consumptionEnabled: row.consumptionEnabled,
     assistanceEnabled: row.assistanceEnabled,
     workStealingEnabled: row.workStealingEnabled,
+    partitioningEnabled: row.partitioningEnabled,
+    serviceReplicationEnabled: row.serviceReplicationEnabled,
+    serviceLoadBalancingEnabled: row.serviceLoadBalancingEnabled,
+    speculativeExecutionEnabled: row.speculativeExecutionEnabled,
+    maxPartitionsPerWorkload: row.maxPartitionsPerWorkload,
+    minPartitionDurationMs: row.minPartitionDurationMs,
+    maxTransferOverheadPct: row.maxTransferOverheadPct,
+    stragglerSlowdownRatio: row.stragglerSlowdownRatio,
+    ...(drainingCounts?.workloads != null ? { activeDrainingWorkloads: drainingCounts.workloads } : {}),
+    ...(drainingCounts?.replicas != null ? { activeDrainingReplicas: drainingCounts.replicas } : {}),
     allowedProviders: row.allowedProviders,
     cpuOverloadThresholdPct: row.cpuOverloadThresholdPct,
     memoryOverloadThresholdMb: row.memoryOverloadThresholdMb,

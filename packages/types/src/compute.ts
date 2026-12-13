@@ -814,6 +814,7 @@ export interface ComputeWorkloadBatchView {
 }
 
 export type ComputePeerConnectionClass = 'loopback' | 'lan' | 'vpn' | 'internet' | 'unknown';
+export type ComputeNetworkConfidence = 'measured' | 'historical' | 'estimated' | 'unknown';
 
 export interface ComputePeerNetworkMetricsView {
   peerId: string;
@@ -825,6 +826,8 @@ export interface ComputePeerNetworkMetricsView {
   packetLossPct: number | null;
   throughputBytesPerSec: number | null;
   measurementSource: 'measured' | 'probe' | 'unavailable';
+  networkConfidence: ComputeNetworkConfidence;
+  sampleAgeMs: number | null;
   measuredAt: string | null;
 }
 
@@ -836,6 +839,16 @@ export interface ComputeSchedulerConfigView {
   consumptionEnabled: boolean;
   assistanceEnabled: boolean;
   workStealingEnabled: boolean;
+  partitioningEnabled: boolean;
+  serviceReplicationEnabled: boolean;
+  serviceLoadBalancingEnabled: boolean;
+  speculativeExecutionEnabled: boolean;
+  maxPartitionsPerWorkload: number;
+  minPartitionDurationMs: number;
+  maxTransferOverheadPct: number;
+  stragglerSlowdownRatio: number;
+  activeDrainingWorkloads?: number;
+  activeDrainingReplicas?: number;
   allowedProviders: string[];
   cpuOverloadThresholdPct: number;
   memoryOverloadThresholdMb: number;
@@ -905,6 +918,8 @@ export interface ComputeSchedulingCandidateView {
   envPrepMs?: number;
   cachedDependenciesUsed?: boolean;
   networkClass?: ComputePeerConnectionClass;
+  networkConfidence?: ComputeNetworkConfidence;
+  networkSampleAgeMs?: number | null;
   measuredRttMs?: number | null;
   measuredThroughputBps?: number | null;
   telemetryMeasured?: boolean;
@@ -986,4 +1001,281 @@ export interface ComputeCooperationSummaryView {
   peerNetworkMetrics?: ComputePeerNetworkMetricsView[];
   sessions: ComputeAssistanceSessionView[];
   recentDecisions: ComputeSchedulingDecisionView[];
+}
+
+// ---------------------------------------------------------------------------
+// Servix Compute Phase 5: Intelligent Splitting, Adapters, Profiling & Services
+// ---------------------------------------------------------------------------
+
+export const COMPUTE_EXECUTION_PLANS = [
+  'local_only',
+  'complete_remote_offload',
+  'local_plus_one_remote',
+  'local_plus_multi_remote',
+  'remote_only',
+] as const;
+export type ComputeExecutionPlanKind = (typeof COMPUTE_EXECUTION_PLANS)[number];
+
+export const COMPUTE_PARTITION_STRATEGIES = [
+  'item',
+  'range',
+  'file',
+  'byte_range',
+  'application_defined',
+  'dependency_aware',
+] as const;
+export type ComputePartitionStrategyKind = (typeof COMPUTE_PARTITION_STRATEGIES)[number];
+
+export const COMPUTE_AGGREGATION_STRATEGIES = [
+  'ordered_concat',
+  'file_collection',
+  'associative_numeric',
+  'record_merge',
+  'media_assembly',
+  'custom',
+] as const;
+export type ComputeAggregationStrategyKind = (typeof COMPUTE_AGGREGATION_STRATEGIES)[number];
+
+export interface ComputeAdapterCatalogItemView {
+  adapterId: string;
+  version: string;
+  supportedCategories: string[];
+  supportedOperations: string[];
+  capabilityDefaults: string[];
+}
+
+export interface ComputeWholeWorkloadPlanCandidateView {
+  plan: ComputeExecutionPlanKind;
+  feasible: boolean;
+  estimatedMs: number | null;
+  reasons: string[];
+  allocations: Record<string, number>;
+  inputTransferMs: number;
+  outputTransferMs: number;
+  criticalExecutionMs: number;
+}
+
+export interface ComputeTaskGraphStageView {
+  id: string;
+  stageId: string;
+  stageType: 'prepare' | 'partition' | 'aggregate' | 'validate';
+  dependsOn: string[];
+  estimatedDurationMs: number;
+  state: 'pending' | 'ready' | 'running' | 'completed' | 'failed' | 'blocked';
+}
+
+export interface ComputeWorkloadPartitionView {
+  id: string;
+  partitionId: string;
+  partitionIndex: number;
+  strategy: ComputePartitionStrategyKind;
+  assignedInstallationId: string;
+  assignedServerName: string | null;
+  rangeStart: number;
+  rangeEnd: number;
+  dependsOn: string[];
+  childWorkloadId: string | null;
+  state: string;
+  claimVersion: number;
+  estimatedDurationMs: number;
+  actualDurationMs: number | null;
+  inputBytes: number;
+  outputBytes: number | null;
+  partialChecksumSha256: string | null;
+  failureReason: string | null;
+}
+
+export interface ComputeAggregationAttemptView {
+  id: string;
+  strategy: ComputeAggregationStrategyKind;
+  status: 'pending' | 'completed' | 'failed';
+  verified: boolean;
+  outputChecksumSha256: string | null;
+  aggregationMs: number | null;
+  error: string | null;
+  resultSummary: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ComputeWorkloadPlanView {
+  id: string;
+  name: string;
+  adapterId: string | null;
+  adapterVersion: string | null;
+  operation: string;
+  chosenPlan: ComputeExecutionPlanKind;
+  partitionStrategy: ComputePartitionStrategyKind;
+  aggregationStrategy: ComputeAggregationStrategyKind;
+  compatible: boolean;
+  capabilities: string[];
+  totalItems: number;
+  partitionCount: number;
+  estimatedLocalMs: number | null;
+  estimatedDistributedMs: number | null;
+  estimatedTransferMs: number;
+  estimatedImprovementPct: number | null;
+  predictionConfidence: ComputeNetworkConfidence;
+  actualDurationMs: number | null;
+  totalTransferredBytes: number;
+  partitioningOverheadMs: number;
+  aggregationOverheadMs: number;
+  schedulingOverheadMs: number;
+  state: 'planned' | 'running' | 'aggregating' | 'completed' | 'failed' | 'cancelled' | 'local_fallback';
+  selectedDestinations: string[];
+  reason: string;
+  outputChecksumSha256: string | null;
+  outputSummary: Record<string, unknown> | null;
+  planCandidates: ComputeWholeWorkloadPlanCandidateView[];
+  confidenceBreakdown: Record<string, ComputeNetworkConfidence>;
+  partitions?: ComputeWorkloadPartitionView[];
+  stages?: ComputeTaskGraphStageView[];
+  aggregations?: ComputeAggregationAttemptView[];
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface ComputeWorkloadProfileView {
+  id: string;
+  adapterId: string;
+  operation: string;
+  imageDigest: string;
+  arch: string;
+  sampleCount: number;
+  avgExecutionMs: number;
+  p95ExecutionMs: number | null;
+  avgTransferMs: number;
+  avgPrepMs: number;
+  avgAggregationMs: number;
+  avgThroughputItemsPerSec: number | null;
+  failureCount: number;
+  preemptionCount: number;
+  predictionConfidence: ComputeNetworkConfidence;
+  updatedAt: string;
+}
+
+export interface ComputeStragglerAlertView {
+  planId: string;
+  partitionId: string;
+  workloadId: string;
+  installationId: string;
+  serverName: string | null;
+  elapsedMs: number;
+  expectedMs: number;
+  slowdownRatio: number;
+  actionTaken: 'reduced_weight' | 'reassigned_pending' | 'speculative_duplicate' | 'monitored';
+  detectedAt: string;
+}
+
+export interface ComputeRegisteredServiceView {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  image: string;
+  imageDigest: string;
+  servicePort: number;
+  healthCheckPath: string;
+  command: string[];
+  arguments: string[];
+  cpuMillicores: number;
+  memoryBytes: number;
+  minReplicas: number;
+  maxReplicas: number;
+  targetLatencyMs: number;
+  scaleOutCpuPct: number;
+  scaleInCooldownSec: number;
+  scaleOutCooldownSec: number;
+  routingStrategy: 'local_preferred' | 'weighted_health' | 'lowest_latency';
+  allowedDestinations: string[];
+  secretNames: string[];
+  activeReplicaCount: number;
+  healthyReplicaCount: number;
+  drainingReplicaCount: number;
+  totalRoutedRequests: number;
+  totalRoutedErrors: number;
+  avgResponseLatencyMs: number | null;
+  lastScaledAt: string | null;
+  replicas?: ComputeServiceReplicaView[];
+  routingState?: ComputeRoutingStateView | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ComputeServiceReplicaView {
+  id: string;
+  serviceId: string;
+  installationId: string;
+  serverName: string | null;
+  isLocal: boolean;
+  reservationId: string | null;
+  allocationId: string | null;
+  endpointHost: string;
+  endpointPort: number | null;
+  state: 'starting' | 'healthy' | 'degraded' | 'draining' | 'stopped' | 'reclaimed';
+  healthStatus: 'unknown' | 'healthy' | 'unhealthy';
+  weight: number;
+  activeConnections: number;
+  requestsServed: number;
+  errorCount: number;
+  avgLatencyMs: number | null;
+  lastHealthCheckAt: string | null;
+  createdAt: string;
+}
+
+export interface ComputeRoutingStateView {
+  serviceId: string;
+  revision: number;
+  backendKind: 'servix_l7_builtin' | 'haproxy_exported';
+  localPreferred: boolean;
+  healthyEndpoints: Array<{ replicaId: string; installationId: string; weight: number; avgLatencyMs: number | null; isLocal: boolean }>;
+  drainingEndpoints: string[];
+  haproxyConfigPreview: string;
+  updatedAt: string;
+}
+
+export interface ComputeBenchmarkRunView {
+  id: string;
+  suiteName: string;
+  adapterId: string;
+  operation: string;
+  itemCount: number;
+  workloadInputBytes: number;
+  resourceSharingEnabled: boolean;
+  networkProfile: string;
+  localDurationMs: number;
+  distributedDurationMs: number | null;
+  estimatedLocalBaselineMs: number | null;
+  speedupRatio: number | null;
+  totalTransferredBytes: number;
+  partitioningOverheadMs: number;
+  schedulingOverheadMs: number;
+  prepOverheadMs: number;
+  aggregationOverheadMs: number;
+  reclamationEvents: number;
+  retainedLocalReason: string | null;
+  outputVerified: boolean;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ComputePerformanceComparisonView {
+  generatedAt: string;
+  resourceSharingEnabled: boolean;
+  measuredLocalPlansCount: number;
+  measuredDistributedPlansCount: number;
+  retainedLocalInefficientCount: number;
+  totalTransferredBytes: number;
+  avgMeasuredLocalMs: number | null;
+  avgEstimatedLocalBaselineMs: number | null;
+  avgMeasuredDistributedMs: number | null;
+  avgTransferMs: number | null;
+  avgPrepMs: number | null;
+  avgSchedulingMs: number | null;
+  avgPartitioningMs: number | null;
+  avgAggregationMs: number | null;
+  reclamationEventsCount: number;
+  recentPlans: ComputeWorkloadPlanView[];
+  profiles: ComputeWorkloadProfileView[];
+  stragglers: ComputeStragglerAlertView[];
+  benchmarks: ComputeBenchmarkRunView[];
 }

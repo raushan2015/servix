@@ -241,6 +241,11 @@ export const qk = {
     overload: ['compute', 'overload'] as const,
     cooperation: ['compute', 'cooperation'] as const,
     imagePulls: ['compute', 'image-pulls'] as const,
+    adapters: ['compute', 'adapters'] as const,
+    plans: (limit = 30) => ['compute', 'plans', limit] as const,
+    comparison: ['compute', 'comparison'] as const,
+    stragglers: ['compute', 'stragglers'] as const,
+    services: ['compute', 'services'] as const,
   },
   scoped: (serverId: string, baseKey: readonly unknown[]) =>
     serverId === 'local' ? baseKey : (['remote', serverId, ...baseKey] as const),

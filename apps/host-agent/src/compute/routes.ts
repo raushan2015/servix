@@ -90,6 +90,14 @@ export function computeRoutes(deps: {
       return deps.protection.clearEmergencyStop();
     },
 
+    'POST /v1/compute/sharing/sync': async ({ body }) => {
+      return deps.protection.syncSharingState({
+        resourceSharingEnabled: Boolean(body.resourceSharingEnabled),
+        configRevision: Number(body.configRevision ?? 1),
+        reclaimActive: Boolean(body.reclaimActive),
+      });
+    },
+
     'POST /v1/compute/reconcile': async ({ body }) => {
       if (body.allocationIds !== undefined) {
         if (!Array.isArray(body.allocationIds)) throw new Error('Invalid reconciliation allocation IDs');

@@ -93,3 +93,15 @@ This audit inspects actual source files, runtime enforcement paths, database sch
 2. **KVM/libvirt Runtime Status:** Capability detection inspects KVM/libvirt availability, but general-purpose VM workload orchestration is explicitly disabled and unadvertised (`kvm_libvirt driver not registered in this phase`).
 3. **Non-Cgroup Resource Overhead:** Docker daemon image pulls (`docker pull`), streaming artifact I/O, compression, and API scheduling work run outside individual workload cgroups; Servix bounds impact through `allowImagePull: false` defaults, registry/pattern allowlists, `maxConcurrentImagePulls`, `maxArtifactCacheBytes`, and `maxPeerTransferBps` pacing.
 4. **Live Process Checkpointing & Distributed Memory:** Stateful live process migration (CRIU), distributed shared RAM, and distributed GPU memory remain future phases outside Phase 4.1.
+
+---
+
+## 5. Phase 4.1 Completion Gate Closure (Verified Prior to Enabling Phase 5)
+
+| Gate Requirement | Resolution Implemented | Verification |
+|---|---|---|
+| **Network-Aware Work Stealing** | `handlePeerStealRequest` invokes `scheduler.selectDestination({ trigger: 'work_steal', targetInstallationId: authenticatedPeerInstallId })` before atomic claim; push and pull share one evaluation path (`only trigger === 'manual'` with target skips benefit threshold). | `compute-phase41.e2e.ts`, `compute-scheduler.spec.ts` |
+| **Measurement Confidence & Freshness** | `ComputeNetworkMonitorService` tracks `networkConfidence` (`measured` <= 120s, `historical` <= 900s, `estimated`, `unknown`) and `sampleAgeMs`. Scheduler derates `historical` (`0.85x` BW, `+10ms` RTT) and retains locally when local is feasible and confidence is insufficient. | `network-monitor.service.ts`, `compute-scheduler.spec.ts` |
+| **Master Switch & Revision Fencing** | `resourceSharingEnabled` defaults to `false`, re-checked at reservation, work steal, artifact stream, peer submission, host-agent `prepare` (`expectedConfigRevision` + `/v1/compute/sharing/sync`), container `start`, and replica start. Cross-node RPCs no longer leak origin `configRevision` to compare against destination `configRevision`. | `compute-phase4.e2e.ts` (B->A reversal), `compute-phase41.e2e.ts` |
+| **Zero-Skip Privileged CI Gate** | `.github/workflows/compute-privileged.yml` verifies Linux kernel, cgroups v2, Docker, and `netem` prerequisites, executes Vitest with `--reporter=json`, and fails via `scripts/assert-no-skipped-tests.mjs` if any test is skipped. | `compute-privileged.yml` (`15/15` E2E tests passed, `0` skipped) |
+| **Independent Kernel Validation** | `scripts/test-compute-multi-vm.mjs` boots 3 separate Alpine `6.18.56-0-virt` QEMU/KVM VMs (`servix-vm-a`, `servix-vm-b`, `servix-vm-c`) alongside the host kernel (`7.0.0-48-generic`), verifies 4 unique `/proc/sys/kernel/random/boot_id` values, guest cgroups v2 limits, heterogeneous `[0,60)+[60,90)+[90,120)` execution, and reciprocal reverse execution (`run_multi_vm_validation`). | `node scripts/test-compute-multi-vm.mjs` (`exit 0`, SHA-256 verified) |

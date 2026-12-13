@@ -1,4 +1,5 @@
 import type {
+  ComputeAdapterCatalogItemView,
   ComputeAggregatePoolView,
   ComputeCapacityBreakdown,
   ComputeContributionPolicyView,
@@ -8,11 +9,15 @@ import type {
   ComputeNodeHardwareInventory,
   ComputeOverloadStatusView,
   ComputePeerGrantView,
+  ComputePerformanceComparisonView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
+  ComputeRegisteredServiceView,
   ComputeReservationView,
   ComputeSchedulerConfigView,
+  ComputeStragglerAlertView,
   ComputeWorkloadBatchView,
+  ComputeWorkloadPlanView,
   ComputeWorkloadView,
 } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
@@ -181,5 +186,59 @@ export function useComputeImagePulls(enabled = true) {
     queryFn: () => sApi<{ pulls: ComputeImagePullStatusView[] }>('/compute/images/pulls'),
     enabled,
     refetchInterval: 3_000,
+  });
+}
+
+export function useComputeAdapters(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.adapters),
+    queryFn: () => sApi<ComputeAdapterCatalogItemView[]>('/compute/adapters'),
+    enabled,
+  });
+}
+
+export function useComputePlans(limit = 30, enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.plans(limit)),
+    queryFn: () => sApi<ComputeWorkloadPlanView[]>(`/compute/plans?limit=${limit}`),
+    enabled,
+    refetchInterval: 5_000,
+  });
+}
+
+export function useComputeComparison(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.comparison),
+    queryFn: () => sApi<ComputePerformanceComparisonView>('/compute/comparison'),
+    enabled,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useComputeStragglers(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.stragglers),
+    queryFn: () => sApi<ComputeStragglerAlertView[]>('/compute/stragglers'),
+    enabled,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useComputeServices(enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, qk.compute.services),
+    queryFn: () => sApi<ComputeRegisteredServiceView[]>('/compute/services'),
+    enabled,
+    refetchInterval: 5_000,
   });
 }

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import net from 'node:net';
 import { stat, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -12,8 +13,20 @@ import { WorkloadLaunchFence, unverified, type CleanupVerificationResult, type W
 
 const exec = promisify(execFile);
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
-const allowedKeys = new Set(['allocationId', 'reservationId', 'leaseExpiresAt', 'leaseSeq', 'image', 'imageDigest', 'networkAccess', 'selfOrigin', 'command', 'arguments', 'env', 'inputs',
+const allowedKeys = new Set(['allocationId', 'reservationId', 'leaseExpiresAt', 'leaseSeq', 'expectedConfigRevision', 'servicePort', 'bindHostPort', 'image', 'imageDigest', 'networkAccess', 'selfOrigin', 'command', 'arguments', 'env', 'inputs',
   'cpuMillicores', 'memoryBytes', 'maxStorageBytes', 'diskReadBps', 'diskWriteBps', 'pidsLimit', 'maxDurationSec', 'maxLogBytes']);
+
+async function pickEphemeralLoopbackPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+    srv.on('error', reject);
+  });
+}
 const forbiddenEnvPrefixes = ['LD_', 'DOCKER_', 'NODE_OPTIONS', 'PYTHONPATH', 'PATH', 'HOME'];
 const bounds = {
   cpuMillicores: [10, 64000], memoryBytes: [6 * 1024 ** 2, 64 * 1024 ** 3], maxStorageBytes: [1, 10 * 1024 ** 3],
@@ -33,6 +46,7 @@ interface Job {
   state: 'preparing' | 'preparing_env' | 'prepared' | 'starting' | 'running' | 'reconciling';
   containerId?: string;
   cgroupPath?: string;
+  hostPort?: number;
   inputBytes: number;
   timer?: NodeJS.Timeout;
   leaseTimer?: NodeJS.Timeout;
@@ -105,6 +119,12 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
     }
     if (spec.diskWriteBps != null && (!Number.isSafeInteger(spec.diskWriteBps) || spec.diskWriteBps < 1024 || spec.diskWriteBps > 100 * 1024 ** 3)) {
       throw new Error('Invalid workload limit: diskWriteBps');
+    }
+    if (spec.servicePort != null && (!Number.isSafeInteger(spec.servicePort) || spec.servicePort < 80 || spec.servicePort > 65535)) {
+      throw new Error('Invalid workload limit: servicePort');
+    }
+    if (spec.bindHostPort != null && (!Number.isSafeInteger(spec.bindHostPort) || spec.bindHostPort < 1024 || spec.bindHostPort > 65535)) {
+      throw new Error('Invalid workload limit: bindHostPort');
     }
     if (spec.inputs !== undefined && (!Array.isArray(spec.inputs) || spec.inputs.length > 128 || spec.inputs.some(item =>
       !item || typeof item !== 'object' || Object.keys(item).some(k => !['relativePath', 'sha256', 'dataBase64', 'format', 'transferMode'].includes(k)) ||
@@ -216,13 +236,21 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         }
         // Restricted egress uses a site-provisioned internal Docker network. Only an
         // operator-provisioned proxy on that isolated network can forward traffic.
-        const network = spec.networkAccess === 'restricted_egress' ? 'servix-restricted-egress' : 'none';
-        if (network !== 'none' && (await dockerCommandOk(['network', 'inspect', '--format', '{{.Internal}} {{.Driver}}', network])).trim() !== 'true bridge') {
+        // Approved replicated stateless service replicas bind loopback only (127.0.0.1:<hostPort>:<servicePort>).
+        const network = spec.servicePort != null
+          ? 'bridge'
+          : spec.networkAccess === 'restricted_egress'
+            ? 'servix-restricted-egress'
+            : 'none';
+        if (network === 'servix-restricted-egress' && (await dockerCommandOk(['network', 'inspect', '--format', '{{.Internal}} {{.Driver}}', network])).trim() !== 'true bridge') {
           throw new Error('Restricted egress network must be an internal bridge');
         }
+        const hostPort = spec.servicePort != null ? (spec.bindHostPort ?? await pickEphemeralLoopbackPort()) : undefined;
+        job.hostPort = hostPort;
         const args = ['create', '--pull=never', '--name', name(id), '--label', 'servix.compute.allocation=' + id,
           '--user=65534:65534', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--read-only', '--no-healthcheck',
-          '--network=' + network, '--cgroup-parent', parent, '--cpus', String(spec.cpuMillicores / 1000),
+          '--network=' + network, ...(hostPort != null && spec.servicePort != null ? ['--publish', `127.0.0.1:${hostPort}:${spec.servicePort}`] : []),
+          '--cgroup-parent', parent, '--cpus', String(spec.cpuMillicores / 1000),
           '--memory', String(spec.memoryBytes), '--memory-swap', String(spec.memoryBytes), '--pids-limit', String(spec.pidsLimit),
           '--log-driver=json-file', '--log-opt', 'max-size=' + spec.maxLogBytes, '--log-opt', 'max-file=1',
           '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=' + Math.min(Math.floor(spec.memoryBytes / 4), 16777216)];
@@ -311,10 +339,10 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
 
   async getStatus(id: string) {
     const job = this.job(id);
-    if (job.state !== 'running') return { allocationId: id, state: job.state };
+    if (job.state !== 'running') return { allocationId: id, state: job.state, hostPort: job.hostPort };
     const info = await inspectContainer(job.containerId!, id);
     if (!info) throw new Error('Managed container missing');
-    return { allocationId: id, state: info.State.Status, exitCode: info.State.ExitCode };
+    return { allocationId: id, state: info.State.Status, exitCode: info.State.ExitCode, hostPort: job.hostPort };
   }
 
   async readLogs(id: string, tail = 200) {

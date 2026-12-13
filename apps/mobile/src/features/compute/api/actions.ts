@@ -1,12 +1,16 @@
 import type {
   ComputeContributionPolicyView,
   ComputeDiagnosticRunView,
+  ComputeRegisteredServiceView,
   ComputeReservationView,
   ComputeSchedulerConfigView,
+  ComputeWorkloadPlanView,
   ComputeWorkloadView,
 } from '@servix/types';
 import type {
+  LogicalWorkloadSpecInput,
   RunComputeDiagnosticInput,
+  ScaleComputeServiceInput,
   SubmitComputeWorkloadInput,
   ToggleResourceSharingInput,
   UpdateComputePolicyInput,
@@ -173,5 +177,33 @@ export function useMobileToggleResourceSharing(serverId: string) {
         qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
       ]);
     },
+  });
+}
+
+export function useMobileSubmitLogicalPlan(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (body: LogicalWorkloadSpecInput) =>
+      api<ComputeWorkloadPlanView>('/compute/plans', {
+        method: 'POST',
+        body: JSON.stringify(body),
+        remoteActionLabel: `Plan & Split Workload (${body.name})`,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileScaleComputeService(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: ScaleComputeServiceInput }) =>
+      api<ComputeRegisteredServiceView>(`/compute/services/${encodeURIComponent(id)}/scale`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+        remoteActionLabel: 'Scale Replicated Service',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
   });
 }

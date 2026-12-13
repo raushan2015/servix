@@ -54,6 +54,13 @@ export const PERMISSIONS = [
   'compute:scheduler:manage',
   'compute:assistance:request',
   'compute:assistance:monitor',
+  /**
+   * Servix Compute Phase 5: intelligent splitting, adapters, replication & load balancing.
+   */
+  'compute:plans:manage',
+  'compute:services:read',
+  'compute:services:manage',
+  'compute:services:route',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

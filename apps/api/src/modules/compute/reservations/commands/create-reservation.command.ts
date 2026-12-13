@@ -64,7 +64,7 @@ export class CreateComputeReservationCommand {
 
             const [policy, schedCfg] = await Promise.all([
               tx.computeContributionPolicy.findUniqueOrThrow({ where: { organizationId: orgId } }),
-              tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId }, select: { resourceSharingEnabled: true } }),
+              tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId }, select: { resourceSharingEnabled: true, configRevision: true } }),
             ]);
             const now = new Date();
             const expiresAt = new Date(now.getTime() + opts.input.leaseSeconds * 1000);
@@ -98,6 +98,14 @@ export class CreateComputeReservationCommand {
             const masterSharingOn = Boolean(schedCfg?.resourceSharingEnabled);
             if (!isSelfOrigin && (!masterSharingOn || !policy.enabled || policy.mode === 'disabled')) {
               return failReject('CONTRIBUTION_DISABLED');
+            }
+            if (
+              !isSelfOrigin &&
+              opts.input.expectedConfigRevision != null &&
+              schedCfg &&
+              opts.input.expectedConfigRevision !== schedCfg.configRevision
+            ) {
+              return failReject('SHARING_REVISION_STALE');
             }
             if (policy.emergencyStopActive) {
               return failReject('EMERGENCY_STOP_ACTIVE');
