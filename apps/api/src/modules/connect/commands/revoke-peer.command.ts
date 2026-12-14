@@ -1,3 +1,4 @@
+import { revokePeerReservations } from '../../compute/reservations/revoke-peer-reservations.js';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConnectPeerView } from '@servix/types';
 import { currentOrgId } from '../../../core/context/request-context.js';
@@ -33,6 +34,12 @@ export class RevokePeerCommand {
     // Revoke locally and erase stored peer secrets immediately before touching the network.
     this.streamRegistry.terminateByPeer(peer.id);
     const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_contribution_policy WHERE "organizationId" = ${orgId} FOR UPDATE`;
+      await tx.computePeerGrant.updateMany({
+        where: { organizationId: orgId, peerId: peer.id },
+        data: { enabled: false, revokedAt: new Date() },
+      });
+      await revokePeerReservations(tx, orgId, peer.peerInstallationId);
       await tx.connectPeerGrant.deleteMany({ where: { peerId: peer.id } });
       await tx.connectPermissionRequest.updateMany({
         where: { peerId: peer.id, status: 'pending_approval' },

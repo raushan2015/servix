@@ -64,7 +64,7 @@ async function inspectCgroupEntry<T>(path: string, inspect: () => Promise<T>): P
 }
 
 export function formatCpuQuotaPct(millicores: number): string {
-  const pct = Math.max(1, Math.round(millicores / 10));
+  const pct = Math.max(1, Math.round(millicores) / 10);
   return `${pct}%`;
 }
 
@@ -215,166 +215,83 @@ export class ComputeCgroupManager {
       };
     }
 
+    const systemd = caps.cgroupHierarchy === 'systemd_slice';
+    const hierarchyPath = systemd ? this.systemdSliceName : this.cgroupfsBaseDir;
     const cpuWeight = Math.min(10000, Math.max(1, input.cpuWeight ?? 50));
-    const memMax = Math.max(16 * 1024 * 1024, input.maxMemoryBytes);
-    const memHigh = Math.max(12 * 1024 * 1024, Math.floor(memMax * 0.85));
-    const pidsMax = Math.max(4, input.maxPids);
-
-    if (caps.cgroupHierarchy === 'systemd_slice') {
-      const props = [
-        `CPUQuota=${formatCpuQuotaPct(Math.max(100, input.maxCpuMillicores))}`,
-        `CPUWeight=${cpuWeight}`,
-        `MemoryHigh=${memHigh}`,
-        `MemoryMax=${memMax}`,
-        'MemorySwapMax=0',
-        `TasksMax=${pidsMax}`,
-      ];
-      if (input.maxDiskReadBps || input.maxDiskWriteBps) {
-        const storagePath = input.approvedStoragePaths[0] ?? '/var/lib/servix/compute';
-        const majMin = await resolveBlockMajorMinor(storagePath);
-        if (majMin && caps.ioMaxSupported) {
-          if (input.maxDiskReadBps) props.push(`IOReadBandwidthMax=/dev/block/${majMin} ${input.maxDiskReadBps}`);
-          if (input.maxDiskWriteBps) props.push(`IOWriteBandwidthMax=/dev/block/${majMin} ${input.maxDiskWriteBps}`);
-        } else {
-          unsupportedControls.push('io_max_device_unresolved');
-        }
-      }
-
-      const res = await hostCmd(['systemctl', 'set-property', '--runtime', this.systemdSliceName, ...props], 5_000);
-      if (res.code !== 0) {
-        return {
-          appliedRevision: input.policyRevision,
-          verified: false,
-          appliedAt: new Date().toISOString(),
-          hierarchyPath: this.systemdSliceName,
-          cpuQuotaMillicores: null,
-          cpuWeight: null,
-          memoryHighBytes: null,
-          memoryMaxBytes: null,
-          memorySwapMaxBytes: null,
-          diskReadBps: null,
-          diskWriteBps: null,
-          pidsMax: null,
-          unsupportedControls,
-          error: res.err || 'systemctl set-property failed',
-        };
-      }
-
-      // Read back from systemd properties (since empty slice dirs are removed by systemd until a child runs)
-      const show = await hostCmd(
-        [
-          'systemctl',
-          'show',
-          this.systemdSliceName,
-          '-p',
-          'CPUQuotaPerSecUSec',
-          '-p',
-          'CPUWeight',
-          '-p',
-          'MemoryHigh',
-          '-p',
-          'MemoryMax',
-          '-p',
-          'MemorySwapMax',
-          '-p',
-          'TasksMax',
-        ],
-        4_000,
-      );
-      const kv = parseSystemdShow(show.out);
-      const readCpu = parseSystemdDurationToMillicores(kv.CPUQuotaPerSecUSec);
-      const readMemMax = parseSystemdBytes(kv.MemoryMax);
-      const readMemHigh = parseSystemdBytes(kv.MemoryHigh);
-      const readSwapMax = parseSystemdBytes(kv.MemorySwapMax);
-      const readTasksMax = kv.TasksMax && /^\d+$/.test(kv.TasksMax) ? Number(kv.TasksMax) : null;
-      const readWeight = kv.CPUWeight && /^\d+$/.test(kv.CPUWeight) ? Number(kv.CPUWeight) : null;
-
-      return {
-        appliedRevision: input.policyRevision,
-        verified: readCpu != null && readMemMax != null && readTasksMax != null,
-        appliedAt: new Date().toISOString(),
-        hierarchyPath: this.systemdSliceName,
-        cpuQuotaMillicores: readCpu,
-        cpuWeight: readWeight,
-        memoryHighBytes: readMemHigh,
-        memoryMaxBytes: readMemMax,
-        memorySwapMaxBytes: readSwapMax,
-        diskReadBps: input.maxDiskReadBps,
-        diskWriteBps: input.maxDiskWriteBps,
-        pidsMax: readTasksMax,
-        unsupportedControls,
-        error: null,
-      };
-    }
-
-    // Direct cgroupfs v2 fallback (OpenRC or cgroupfs test environment)
+    const memMax = input.maxMemoryBytes;
+    const memHigh = Math.floor(memMax * 0.85 / 4096) * 4096;
+    const pidsMax = input.maxPids;
     try {
-      await this.ensureCgroupfsDir(this.cgroupfsBaseDir);
-      const periodUs = 100_000;
-      const quotaUs = Math.max(10_000, Math.round((input.maxCpuMillicores / 1000) * periodUs));
-      if (caps.cpuQuotaSupported) {
-        await writeFile(`${this.cgroupfsBaseDir}/cpu.max`, `${quotaUs} ${periodUs}\n`);
-        await writeFile(`${this.cgroupfsBaseDir}/cpu.weight`, `${cpuWeight}\n`).catch(() => undefined);
-      } else {
-        unsupportedControls.push('cpu.max');
+      if (input.maxCpuMillicores < 50 || memMax < 16 * 1024 ** 2 || pidsMax < 4) {
+        throw new Error('Enabled policy is below the minimum enforceable workload size');
       }
-      if (caps.memoryMaxSupported) {
-        await writeFile(`${this.cgroupfsBaseDir}/memory.high`, `${memHigh}\n`).catch(() => undefined);
-        await writeFile(`${this.cgroupfsBaseDir}/memory.max`, `${memMax}\n`);
-        await writeFile(`${this.cgroupfsBaseDir}/memory.swap.max`, '0\n').catch(() => undefined);
-        await writeFile(`${this.cgroupfsBaseDir}/memory.oom.group`, '1\n').catch(() => undefined);
+      const dir = await this.resolveParentCgroupDir(caps);
+      if (!dir) throw new Error('Managed cgroup is unavailable');
+      const requestedIo = input.maxDiskReadBps != null || input.maxDiskWriteBps != null;
+      const device = requestedIo && caps.ioMaxSupported
+        ? await resolveBlockMajorMinor(input.approvedStoragePaths[0] ?? '/var/lib/servix/compute') : null;
+      if (requestedIo && !device) unsupportedControls.push('io.max');
+
+      if (systemd) {
+        const props = [
+          `CPUQuota=${formatCpuQuotaPct(input.maxCpuMillicores)}`,
+          `CPUWeight=${cpuWeight}`,
+          `MemoryHigh=${memHigh}`,
+          `MemoryMax=${memMax}`,
+          'MemorySwapMax=0',
+          `TasksMax=${pidsMax}`,
+        ];
+        if (device && input.maxDiskReadBps) props.push(`IOReadBandwidthMax=/dev/block/${device} ${input.maxDiskReadBps}`);
+        if (device && input.maxDiskWriteBps) props.push(`IOWriteBandwidthMax=/dev/block/${device} ${input.maxDiskWriteBps}`);
+        const applied = await hostCmd(['systemctl', 'set-property', '--runtime', this.systemdSliceName, ...props], 5_000);
+        if (applied.code !== 0) throw new Error(applied.err || 'systemctl set-property failed');
+        // An inactive slice has unit properties but no kernel controls yet.
+        const started = await hostCmd(['systemctl', 'start', this.systemdSliceName], 5_000);
+        if (started.code !== 0) throw new Error(started.err || 'Cannot activate compute slice');
       } else {
-        unsupportedControls.push('memory.max');
-      }
-      if (caps.pidsMaxSupported) {
-        await writeFile(`${this.cgroupfsBaseDir}/pids.max`, `${pidsMax}\n`);
-      } else {
-        unsupportedControls.push('pids.max');
-      }
-      if ((input.maxDiskReadBps || input.maxDiskWriteBps) && caps.ioMaxSupported) {
-        const majMin = await resolveBlockMajorMinor(input.approvedStoragePaths[0] ?? '/var/lib/servix/compute');
-        if (majMin) {
-          const parts = [majMin];
-          if (input.maxDiskReadBps) parts.push(`rbps=${input.maxDiskReadBps}`);
-          if (input.maxDiskWriteBps) parts.push(`wbps=${input.maxDiskWriteBps}`);
-          await writeFile(`${this.cgroupfsBaseDir}/io.max`, `${parts.join(' ')}\n`).catch(() => unsupportedControls.push('io.max'));
-        } else {
-          unsupportedControls.push('io.max');
+        await this.ensureCgroupfsDir(dir);
+        const limits: Record<string, string | number> = {
+          'cpu.max': `${input.maxCpuMillicores * 100} 100000`,
+          'cpu.weight': cpuWeight,
+          'memory.high': memHigh,
+          'memory.max': memMax,
+          'memory.swap.max': 0,
+          'pids.max': pidsMax,
+        };
+        if (device) {
+          limits['io.max'] = `${device} rbps=${input.maxDiskReadBps ?? 'max'} wbps=${input.maxDiskWriteBps ?? 'max'}`;
         }
+        for (const [name, value] of Object.entries(limits)) {
+          await writeFile(join(dir, name), String(value) + '\n').catch(() => unsupportedControls.push(name));
+        }
+        await writeFile(join(dir, 'memory.oom.group'), '1\n').catch(() => undefined);
       }
 
-      // Read back from kernel
-      const [cpuRaw, weightRaw, memHighRaw, memMaxRaw, swapRaw, pidsRaw] = await Promise.all([
-        read(`${this.cgroupfsBaseDir}/cpu.max`),
-        readNum(`${this.cgroupfsBaseDir}/cpu.weight`),
-        readNum(`${this.cgroupfsBaseDir}/memory.high`),
-        readNum(`${this.cgroupfsBaseDir}/memory.max`),
-        readNum(`${this.cgroupfsBaseDir}/memory.swap.max`),
-        readNum(`${this.cgroupfsBaseDir}/pids.max`),
+      const [cpu, weight, high, max, swap, pids, io] = await Promise.all([
+        read(join(dir, 'cpu.max')), readNum(join(dir, 'cpu.weight')), readNum(join(dir, 'memory.high')),
+        readNum(join(dir, 'memory.max')), readNum(join(dir, 'memory.swap.max')), readNum(join(dir, 'pids.max')),
+        device ? read(join(dir, 'io.max')) : null,
       ]);
-      const readCpu = parseCpuMax(cpuRaw);
+      const line = io?.split('\n').find(entry => entry.startsWith(device + ' '));
+      const diskReadBps = Number(line?.match(/\brbps=(\d+)\b/)?.[1]) || null;
+      const diskWriteBps = Number(line?.match(/\bwbps=(\d+)\b/)?.[1]) || null;
+      const cpuQuotaMillicores = parseCpuMax(cpu);
+      const verified = unsupportedControls.length === 0 && cpuQuotaMillicores === input.maxCpuMillicores &&
+        weight === cpuWeight && high === memHigh && max === memMax && swap === 0 && pids === pidsMax &&
+        (input.maxDiskReadBps == null || diskReadBps === input.maxDiskReadBps) &&
+        (input.maxDiskWriteBps == null || diskWriteBps === input.maxDiskWriteBps);
       return {
-        appliedRevision: input.policyRevision,
-        verified: (!caps.cpuQuotaSupported || readCpu != null) && (!caps.memoryMaxSupported || memMaxRaw != null),
-        appliedAt: new Date().toISOString(),
-        hierarchyPath: this.cgroupfsBaseDir,
-        cpuQuotaMillicores: readCpu,
-        cpuWeight: weightRaw,
-        memoryHighBytes: memHighRaw,
-        memoryMaxBytes: memMaxRaw,
-        memorySwapMaxBytes: swapRaw,
-        diskReadBps: input.maxDiskReadBps,
-        diskWriteBps: input.maxDiskWriteBps,
-        pidsMax: pidsRaw,
-        unsupportedControls,
-        error: null,
+        appliedRevision: input.policyRevision, verified, appliedAt: new Date().toISOString(), hierarchyPath,
+        cpuQuotaMillicores, cpuWeight: weight, memoryHighBytes: high, memoryMaxBytes: max,
+        memorySwapMaxBytes: swap, pidsMax: pids, diskReadBps, diskWriteBps, unsupportedControls,
+        error: verified ? null : 'Kernel cgroup controls differ from the requested compute policy',
       };
     } catch (err) {
       return {
         appliedRevision: input.policyRevision,
         verified: false,
         appliedAt: new Date().toISOString(),
-        hierarchyPath: this.cgroupfsBaseDir,
+        hierarchyPath,
         cpuQuotaMillicores: null,
         cpuWeight: null,
         memoryHighBytes: null,
@@ -400,14 +317,16 @@ export class ComputeCgroupManager {
         ['systemctl', 'set-property', '--runtime', this.systemdSliceName, `CPUQuota=${formatCpuQuotaPct(clamped)}`],
         4_000,
       );
-      return res.code === 0;
+      if (res.code !== 0) return false;
+      const dir = await this.resolveParentCgroupDir(caps);
+      return !!dir && parseCpuMax(await read(`${dir}/cpu.max`)) === clamped;
     }
 
     if (caps.cgroupHierarchy === 'cgroupfs_v2' && (await exists(this.cgroupfsBaseDir))) {
       const periodUs = 100_000;
       const quotaUs = Math.max(5_000, Math.round((clamped / 1000) * periodUs));
       await writeFile(`${this.cgroupfsBaseDir}/cpu.max`, `${quotaUs} ${periodUs}\n`);
-      return true;
+      return parseCpuMax(await read(`${this.cgroupfsBaseDir}/cpu.max`)) === clamped;
     }
 
     return false;
@@ -628,38 +547,4 @@ export class ComputeCgroupManager {
     }
     return out;
   }
-}
-
-function parseSystemdShow(out: string): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const line of out.split('\n')) {
-    const idx = line.indexOf('=');
-    if (idx <= 0) continue;
-    map[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
-  }
-  return map;
-}
-
-function parseSystemdDurationToMillicores(raw: string | undefined): number | null {
-  if (!raw || raw === 'infinity') return null;
-  const trimmed = raw.trim();
-  if (trimmed.endsWith('ms')) {
-    const ms = Number(trimmed.slice(0, -2));
-    return Number.isFinite(ms) ? Math.round(ms) : null;
-  }
-  if (trimmed.endsWith('s')) {
-    const sec = Number(trimmed.slice(0, -1));
-    return Number.isFinite(sec) ? Math.round(sec * 1000) : null;
-  }
-  if (trimmed.endsWith('us')) {
-    const us = Number(trimmed.slice(0, -2));
-    return Number.isFinite(us) ? Math.round(us / 1000) : null;
-  }
-  return null;
-}
-
-function parseSystemdBytes(raw: string | undefined): number | null {
-  if (!raw || raw === 'infinity') return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
 }

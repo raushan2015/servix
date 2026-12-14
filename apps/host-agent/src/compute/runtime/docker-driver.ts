@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import net from 'node:net';
-import { stat, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { stat, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { ComputeCgroupManager, isCgroupTeardownError, parseCpuMax, resolveBlockDevicePath } from '../cgroups/cgroup-manager.js';
 import { collectOutputManifest, stageArtifacts } from '../isolation/artifacts.js';
@@ -57,14 +58,14 @@ const name = (id: string) => 'servix-workload-' + id;
 const markerDir = (root: string) => join(root, 'docker-allocations');
 const workspace = (root: string, id: string) => join(root, 'workspaces', 'alloc-' + id);
 
-async function unmountJobDirectories(job: Job) {
+async function unmountJobDirectories(job: Pick<Job, 'dir' | 'id'>) {
   const mounts = await readFile('/proc/self/mountinfo', 'utf8');
   for (const child of ['outputs', 'tmp']) {
     const dir = join(job.dir, child);
     const escaped = dir.replace(/\\/g, '\\134').replace(/ /g, '\\040');
-    const line = mounts.split('\n').find(item => item.split(' ')[4] === escaped);
-    if (!line) continue;
-    if (!line.includes(` - tmpfs servix-${job.id} `)) throw new Error('Unexpected workspace mount');
+    const matches = mounts.split('\n').filter(item => item.split(' ')[4] === escaped);
+    if (!matches.length) continue;
+    if (matches.length !== 1 || !matches[0]!.includes(` - tmpfs servix-${job.id} `)) throw new Error('Unexpected workspace mount');
     await exec('umount', ['--', dir]);
   }
 }
@@ -133,7 +134,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
   }
 
   activeCount() { return this.jobs.size; }
-  listActive() { return [...this.jobs.keys()].map(allocationId => ({ allocationId })); }
+  listActive() { return [...this.jobs.entries()].map(([allocationId, job]) => ({ allocationId, selfOrigin: job.spec?.selfOrigin })); }
 
   private locked<T>(id: string, fn: () => Promise<T>): Promise<T> {
     const previous = this.operations.get(id) ?? Promise.resolve();
@@ -163,7 +164,11 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
     }
     if (!this.mayStart(spec)) throw new Error('Allocation unavailable: protection policy blocked admission');
     const now = Date.now();
-    const hardDeadlineAt = now + (spec.maxDurationSec + 15) * 1000;
+    if (spec.leaseExpiresAt != null && (!Number.isSafeInteger(spec.leaseExpiresAt) || spec.leaseExpiresAt <= now)) {
+      throw new Error('Invalid or expired workload lease');
+    }
+    if (spec.servicePort != null && !spec.leaseExpiresAt) throw new Error('Service replicas require an explicit lease');
+    const hardDeadlineAt = spec.servicePort != null ? Number.MAX_SAFE_INTEGER : now + (spec.maxDurationSec + 15) * 1000;
     const leaseExpiresAt = typeof spec.leaseExpiresAt === 'number' && spec.leaseExpiresAt > now ? spec.leaseExpiresAt : hardDeadlineAt + 30_000;
     const job: Job = {
       id,
@@ -198,7 +203,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         markerOwned = true;
         await createIsolatedWorkspace({ allocationId: id, approvedPaths: [root] });
         dirOwned = true;
-        job.inputBytes = await stageArtifacts(root, join(job.dir, 'inputs'), spec.inputs ?? [], spec.maxStorageBytes);
+        job.inputBytes = await stageArtifacts(root, join(job.dir, 'inputs'), spec.inputs ?? [], spec.maxStorageBytes, this.maxArtifactCacheBytes());
         this.admit(job);
         job.state = 'preparing_env';
         await this.imagePreparer.ensureImage(spec.image, id);
@@ -290,7 +295,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         if (!info) throw new Error('Created container missing');
         job.containerId = info.Id;
         job.cgroupPath = containerCgroup(info, this.cgroups);
-        await writeFile(job.marker, JSON.stringify({
+        await writeFile(job.marker + '.next', JSON.stringify({
           id: info.Id,
           parent,
           reservationId: job.reservationId,
@@ -298,11 +303,14 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
           hardDeadlineAt: job.hardDeadlineAt,
           leaseSeq: job.leaseSeq,
         }), { mode: 0o600 });
+        await rename(job.marker + '.next', job.marker);
         this.verifySettings(info, job, spec, parent, network);
         this.admit(job);
         if (Date.now() >= job.leaseExpiresAt) throw new Error('Reservation lease expired before container start');
-        job.timer = setTimeout(() => { void this.terminateExecution(id, 'timeout'); }, spec.maxDurationSec * 1000);
-        job.timer.unref();
+        if (spec.servicePort == null) {
+          job.timer = setTimeout(() => { void this.terminateExecution(id, 'timeout'); }, spec.maxDurationSec * 1000);
+          job.timer.unref();
+        }
         const leaseRemainingMs = Math.max(100, job.leaseExpiresAt - Date.now());
         job.leaseTimer = setTimeout(() => { void this.terminateExecution(id, 'timeout'); }, leaseRemainingMs);
         job.leaseTimer.unref();
@@ -338,10 +346,16 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
           Number(pids) !== spec.pidsLimit) throw new Error('Kernel limit readback mismatch');
     } catch (error) {
       if (!isCgroupTeardownError(error)) throw error;
-      const info = await inspectContainer(job.containerId!, job.id);
-      if (!info || info.Id !== job.containerId || info.State.Status !== 'exited' || info.State.Running !== false) {
-        throw new Error('Cannot verify kernel limits without a confirmed container exit', { cause: error });
+      // Short jobs can lose their cgroup before Docker publishes the exit.
+      // Retry only that transition, always against the same owned container.
+      for (const delay of [0, 10, 25, 50, 100, 200]) {
+        if (delay) await sleep(delay);
+        const info = await inspectContainer(job.containerId!, job.id);
+        if (!info || info.Id !== job.containerId) break;
+        if (info.State.Status === 'exited' && info.State.Running === false) return;
+        if (info.State.Status !== 'running' || !info.State.Running || job.stopping) break;
       }
+      throw new Error('Cannot verify kernel limits without a confirmed container exit', { cause: error });
     }
   }
 
@@ -351,7 +365,9 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
     if (job.stopping) return { allocationId: id, state: 'reconciling', hostPort: job.hostPort };
     const info = await inspectContainer(job.containerId!, id);
     if (!info) throw new Error('Managed container missing');
-    return { allocationId: id, state: info.State.Status, exitCode: info.State.ExitCode, hostPort: job.hostPort };
+    const stats = job.spec?.servicePort && info.State.Running ? await this.inspectResources(id).catch(() => null) : null;
+    return { allocationId: id, state: info.State.Status, exitCode: info.State.ExitCode, hostPort: job.hostPort,
+      ...(stats?.cpuUsageUsec != null ? { cpuUsageUsec: stats.cpuUsageUsec } : {}) };
   }
 
   async readLogs(id: string, tail = 200) {
@@ -406,14 +422,8 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
       clearTimeout(job.leaseTimer);
       job.leaseTimer = setTimeout(() => { void this.terminateExecution(job.id, 'timeout'); }, Math.max(100, job.leaseExpiresAt - now));
       job.leaseTimer.unref();
-      await writeFile(job.marker, JSON.stringify({
-        id: job.containerId ?? '',
-        parent: job.cgroupPath ?? '',
-        reservationId: job.reservationId,
-        leaseExpiresAt: job.leaseExpiresAt,
-        hardDeadlineAt: job.hardDeadlineAt,
-        leaseSeq: job.leaseSeq,
-      }), { mode: 0o600 }).catch(() => undefined);
+      // Restart always reclaims the container. Preserve the immutable Docker identity
+      // and cgroup parent recorded before start, even if a renewal is interrupted.
       return { allocationId: job.id, leaseExpiresAt: job.leaseExpiresAt, leaseSeq: job.leaseSeq };
     });
   }
@@ -449,6 +459,8 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
       const proof = { allocationId: id, ok, terminated: containerRemoved && cg.killed, remainingPids: cg.remainingPids,
         cgroupRemoved, workspaceRemoved, containerRemoved, error: ok ? null : 'Workload cleanup incomplete' };
       if (ok) {
+        await rm(job.marker + '.env', { force: true });
+        await rm(job.marker + '.next', { force: true });
         await rm(job.marker, { force: true });
         clearTimeout(job.timer);
         clearTimeout(job.leaseTimer);
@@ -471,7 +483,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
       let remainingPids = 0;
       let cgroupRemoved = true;
       for (const entry of managed) {
-        if (entry.allocationId !== id && !entry.cgroupPath.includes(id)) continue;
+        if (entry.allocationId !== id) continue;
         const cg = await this.cgroups.killAndRemoveAllocation({ cgroupPath: entry.cgroupPath });
         remainingPids += Math.max(0, cg.remainingPids);
         if (!cg.killed || cg.remainingPids !== 0 || !(await pathAbsent(entry.cgroupPath))) {
@@ -495,9 +507,19 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
         const wsDir = workspace(root, id);
         const mkFile = join(markerDir(root), id);
         if (!(await pathAbsent(wsDir))) {
-          if (!(await removeIsolatedWorkspace(wsDir))) workspaceRemoved = false;
+          await assertManagedDirectory(join(root, 'workspaces'));
+          await unmountJobDirectories({ id, dir: wsDir });
+          if (!(await removeIsolatedWorkspace(wsDir))) {
+            workspaceRemoved = false;
+            continue;
+          }
         }
-        await rm(mkFile, { force: true }).catch(() => undefined);
+        if (!(await pathAbsent(markerDir(root)))) {
+          await assertManagedDirectory(markerDir(root));
+          await rm(mkFile + '.env', { force: true });
+          await rm(mkFile + '.next', { force: true });
+          await rm(mkFile, { force: true });
+        }
         if (!(await pathAbsent(mkFile))) workspaceRemoved = false;
       }
       if (!workspaceRemoved) {
@@ -558,14 +580,21 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
       if (await pathAbsent(markers)) continue;
       await assertManagedDirectory(root);
       await assertManagedDirectory(markers);
+      const seen = new Set<string>();
       for (const entry of await readdir(markers, { withFileTypes: true })) {
-        const id = allocationKey(entry.name);
         if (!entry.isFile()) throw new Error('Invalid recovery marker');
+        const id = allocationKey(entry.name.replace(/\.(env|next)$/, ''));
+        if (seen.has(id)) continue;
+        seen.add(id);
         const result = await this.locked(id, async () => {
           const current = this.jobs.get(id);
           if (current) return current.state === 'reconciling' ? this.remove(current) : undefined;
           const marker = join(markers, id);
-          if (await pathAbsent(marker)) return;
+          if (await pathAbsent(marker)) {
+            await rm(marker + '.env', { force: true });
+            await rm(marker + '.next', { force: true });
+            return;
+          }
           const raw = await readFile(marker, 'utf8');
           const job: Job = {
             id,
@@ -585,12 +614,18 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
             if (record.id && !/^[a-f0-9]{64}$/.test(record.id)) throw new Error('Invalid container recovery ID');
             if (record.id) {
               job.containerId = record.id;
-              job.cgroupPath = containerCgroup({ Id: record.id, HostConfig: { CgroupParent: record.parent } } as ContainerInspection, this.cgroups);
+              // Older renewals recorded the full cgroup path. Accept only the exact
+              // path derived from this container and a configured parent.
+              for (const parent of [this.cgroups.systemdSliceName, this.cgroups.cgroupfsBaseDir.slice('/sys/fs/cgroup'.length)]) {
+                const path = containerCgroup({ Id: record.id, HostConfig: { CgroupParent: parent } } as ContainerInspection, this.cgroups);
+                if (record.parent === parent || record.parent === path) job.cgroupPath = path;
+              }
+              if (!job.cgroupPath) throw new Error('Unexpected container cgroup parent');
             }
           }
           this.jobs.set(id, job);
           return this.remove(job);
-        });
+        }).catch(() => unverified(id, 'Cannot reconcile allocation marker'));
         if (result) results.push(result);
       }
     }

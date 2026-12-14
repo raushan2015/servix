@@ -20,9 +20,9 @@ export function isCurrentGrant(grant: (ComputePeerGrant & { expiresAt?: Date | n
 }
 
 export async function authorizeReservation(
-  tx: Prisma.TransactionClient, id: string, caller: PeerReservationCaller | undefined, renewal: boolean,
+  tx: Prisma.TransactionClient, id: string, caller: PeerReservationCaller | undefined, renewal: boolean, internalOrgId?: string,
 ) {
-  const orgId = caller?.orgId ?? currentOrgId();
+  const orgId = caller?.orgId ?? internalOrgId ?? currentOrgId();
   await tx.$executeRaw`SELECT id FROM compute_contribution_policy WHERE "organizationId" = ${orgId} FOR UPDATE`;
   const row = await lockReservation(tx, id, orgId);
   if (!row) throw notFound('Reservation');
@@ -48,7 +48,15 @@ export async function authorizeReservation(
       throw problem(403, 'PEER_GRANT_DENIED', 'Peer compute grant does not authorize this reservation');
     }
   }
-  if (renewal && (!policy.enabled || policy.emergencyStopActive)) {
+  const selfOrigin = row.requestingInstallationId === policy.installationId && row.workloadCategory !== 'diagnostic';
+  if (renewal && !selfOrigin) {
+    await tx.$executeRaw`SELECT id FROM compute_scheduler_config WHERE "organizationId" = ${orgId} FOR SHARE`;
+    const config = await tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId } });
+    if (!config?.resourceSharingEnabled || (row.workloadCategory === 'service_replica' && !config.serviceReplicationEnabled)) {
+      throw conflict('RESERVATION_NOT_RENEWABLE', 'Sharing is disabled for this reservation');
+    }
+  }
+  if (renewal && ((!policy.enabled && !selfOrigin) || policy.emergencyStopActive)) {
     throw conflict('RESERVATION_NOT_RENEWABLE', 'Contribution is disabled or emergency stop is active');
   }
   return row;

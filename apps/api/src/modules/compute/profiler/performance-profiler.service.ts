@@ -166,37 +166,6 @@ export class ComputePerformanceProfilerService {
     });
   }
 
-  async lookupHistoricalEstimate(opts: {
-    orgId: string;
-    adapterId: string;
-    operation: string;
-    arch?: string | null;
-  }): Promise<{
-    avgExecutionMs: number | null;
-    avgThroughputItemsPerSec: number | null;
-    avgPrepMs: number | null;
-    confidence: ComputeNetworkConfidence;
-  }> {
-    const profile = await this.prisma.computeWorkloadProfile.findFirst({
-      where: {
-        organizationId: opts.orgId,
-        adapterId: opts.adapterId,
-        operation: opts.operation,
-        ...(opts.arch ? { arch: opts.arch } : {}),
-      },
-      orderBy: { sampleCount: 'desc' },
-    });
-    if (!profile) {
-      return { avgExecutionMs: null, avgThroughputItemsPerSec: null, avgPrepMs: null, confidence: 'unknown' };
-    }
-    return {
-      avgExecutionMs: profile.avgExecutionMs,
-      avgThroughputItemsPerSec: profile.avgThroughputItemsPerSec,
-      avgPrepMs: profile.avgPrepMs,
-      confidence: (profile.predictionConfidence as ComputeNetworkConfidence) ?? 'unknown',
-    };
-  }
-
   async listProfiles(orgId: string): Promise<ComputeWorkloadProfileView[]> {
     const rows = await this.prisma.computeWorkloadProfile.findMany({
       where: { organizationId: orgId },

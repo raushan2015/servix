@@ -886,6 +886,8 @@ export interface ComputeSchedulerConfigView {
   lastAssistanceAt: string | null;
   lastEvaluatedAt: string | null;
   configRevision: number;
+  appliedSharingRevision?: number | null;
+  sharingCleanupPending?: boolean;
   updatedAt: string;
 }
 

@@ -1,3 +1,4 @@
+import { stopFixtureSlice } from './setup/compute-slice.js';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
@@ -153,6 +154,7 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
     policyRev: 1,
   };
 
+  cgroupSuffix += randomUUID().slice(0, 8);
   const cleanSuffix = `${tag}${cgroupSuffix}`.replace(/[^a-zA-Z0-9]/g, '');
   const cgroups = new ComputeCgroupManager({
     cgroupfsBaseDir: `/sys/fs/cgroup/servix-p41-${tag}-${cgroupSuffix}`,
@@ -196,6 +198,7 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
           const out = await artifacts.uploadStream({
             root: storageRoot,
             sha256: url.searchParams.get('sha256') ?? '',
+            retainOutput: url.searchParams.get('retainOutput') === '1',
             uploadId: url.searchParams.get('uploadId') ?? '',
             offset: Number(url.searchParams.get('offset') ?? 0),
             totalBytes: Number(url.searchParams.get('totalBytes') ?? 0),
@@ -215,7 +218,7 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
           return;
         }
         if (req.method === 'GET' && url.pathname === '/v1/compute/artifacts/status') {
-          return okJson(await artifacts.getStatus(storageRoot, url.searchParams.get('sha256') ?? '', url.searchParams.get('uploadId') ?? undefined));
+          return okJson(await artifacts.getStatus(storageRoot, url.searchParams.get('sha256') ?? '', url.searchParams.get('uploadId') ?? undefined, url.searchParams.get('verify') === '1'));
         }
         if (req.method === 'DELETE' && url.pathname === '/v1/compute/artifacts/partial') {
           await artifacts.deletePartial(storageRoot, url.searchParams.get('uploadId') ?? '');
@@ -328,6 +331,9 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
           });
         }
 
+        if (req.method === 'POST' && url.pathname === '/v1/compute/sharing/sync') {
+          return okJson({ resourceSharingEnabled: body.resourceSharingEnabled, configRevision: body.configRevision });
+        }
         if (req.method === 'POST' && url.pathname === '/v1/compute/policy/sync') {
           state.enabled = Boolean(body.enabled);
           state.emergencyStop = Boolean(body.emergencyStopActive);
@@ -467,6 +473,7 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
       await registry.terminateAll('emergency_stop').catch(() => undefined);
       server.closeAllConnections?.();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      await stopFixtureSlice(cgroups.systemdSliceName);
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     },
   };
@@ -892,7 +899,7 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
       await nodeA!.client.get('/compute/pool?refresh=1');
       await nodeC!.client.get('/compute/pool?refresh=1');
 
-      // Dry-run network-aware decision under overload: huge 1.5GB payload retained locally due to transfer overhead
+      // Dry-run network-aware decision under overload: a 384 MiB input requires more than a connectivity probe
       const dryHuge = await nodeA!.client.post('/compute/scheduler/dry-run', {
         name: 'dry-huge-transfer',
         category: 'data_processing',
@@ -914,11 +921,10 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
       expect(dryHuge.body.wouldDistribute).toBe(false);
       expect(dryHuge.body.decision).toBe('scheduled_local');
       expect(dryHuge.body.reason).toMatch(/retained|local/i);
-      const remoteCand = dryHuge.body.candidates.find((c: any) => !c.isLocal);
-      if (remoteCand) {
-        expect(remoteCand.eligible).toBe(false);
-        expect(remoteCand.rejectionReason).toMatch(/Estimated remote|yields|requires|slower|benefit|transfer/i);
-      }
+      const remoteCand = dryHuge.body.candidates.find((c: any) => c.installationId === nodeB!.installationId);
+      expect(remoteCand).toMatchObject({ eligible: false, networkConfidence: 'estimated' });
+      expect(remoteCand.estimatedTransferMs).toBeGreaterThan(0);
+      expect(remoteCand.rejectionReason).toContain('Network measurement confidence');
 
       const autoTasks = Array.from({ length: 12 }, (_, idx) => {
         const n = idx + 1;
@@ -981,6 +987,7 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
       // 4. Scalable Chunked Binary Artifact Upload (> 128 KiB), Remote Execution, and Binary Download
       const bigInput = randomBytes(140 * 1024);
       const bigSha = sha256Hex(bigInput);
+      const resultSha = sha256Hex(Buffer.concat([bigInput, Buffer.from('done')]));
       const upRes = await nodeA!.client.uploadRaw(
         `/api/v1/compute/workloads/artifacts/upload?sha256=${bigSha}&totalBytes=${bigInput.length}`,
         bigInput,
@@ -994,7 +1001,7 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
         runtime: 'docker',
         image: pinnedImg,
         imageDigest: pinnedDigest,
-        command: ['sh', '-c', 'cp /workspace/inputs/blob.bin /workspace/outputs/copy.bin'],
+        command: ['sh', '-c', '(cat /workspace/inputs/blob.bin; printf done) > /workspace/outputs/copy.bin'],
         inputArtifacts: [{ relativePath: 'blob.bin', sha256: bigSha, sizeBytes: bigInput.length, transferMode: 'stream' }],
         outputDeclarations: [{ relativePath: 'copy.bin', required: true }],
         cpuMillicores: 250,
@@ -1034,10 +1041,11 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
       expect(Array.isArray(streamWlDetail.body.artifacts)).toBe(true);
       expect(streamWlDetail.body.artifacts.some((a: any) => a.transferStatus === 'complete' && a.sha256 === bigSha)).toBe(true);
 
-      const dl = await nodeA!.client.downloadRaw(`/api/v1/compute/workloads/${streamWl.body.id}/artifacts/${bigSha}/download`);
-      expect(dl.status).toBe(200);
-      expect(sha256Hex(dl.data)).toBe(bigSha);
-      expect(dl.data.length).toBe(bigInput.length);
+      // Destroy only the test origin copy and require recovery before disconnecting the peer.
+      await rm(join(haA!.storageRoot, 'cache', 'sha256', resultSha));
+      const repaired = await nodeA!.client.downloadRaw(`/api/v1/compute/workloads/${streamWl.body.id}/artifacts/${resultSha}/download`);
+      expect(repaired.status).toBe(200);
+      expect(sha256Hex(repaired.data)).toBe(resultSha);
 
       // 5. Autonomous host-agent lease enforcement when destination API process dies!
       const allocId = `lease-die-${randomUUID().slice(0, 8)}`;
@@ -1071,11 +1079,19 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
         expect(haB!.driver.activeCount()).toBe(0);
       }, 10_000, 200);
 
+      // A must have the verified result even while B is offline.
+      const dl = await nodeA!.client.downloadRaw(`/api/v1/compute/workloads/${streamWl.body.id}/artifacts/${resultSha}/download`);
+      expect(dl.status).toBe(200);
+      expect(sha256Hex(dl.data)).toBe(resultSha);
+      expect(dl.data.length).toBe(bigInput.length + 4);
+
       // Restart B & verify disabling sharing with reclaim revokes/blocks incoming sharing cleanly
       nodeB!.proc = await launchApiProcess(nodeB!.dbUrl, nodeB!.redisDbIndex, haB!, 'B', nodeB!.port);
       const turnOff = await nodeB!.client.put('/compute/sharing', { resourceSharingEnabled: false, drainAction: 'reclaim' });
       expect(turnOff.status).toBe(200);
       expect(turnOff.body.resourceSharingEnabled).toBe(false);
+      expect(turnOff.body.appliedSharingRevision).toBe(turnOff.body.configRevision);
+      expect(turnOff.body.sharingCleanupPending).toBe(false);
     },
     300_000,
   );

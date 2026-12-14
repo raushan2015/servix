@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
-import { Readable, Transform } from 'node:stream';
+import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { Injectable } from '@nestjs/common';
+import type { Redis } from 'ioredis';
+import { REDIS } from '../../../core/redis/redis.module.js';
+import { peerTransferLimiter } from './shared/peer-transfer-limiter.js';
+import { Inject, Injectable } from '@nestjs/common';
 import type { ConnectIdentity, ConnectPeer } from '@servix/database';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -38,40 +41,6 @@ export interface TransferableInputArtifact {
   transferMode?: 'inline' | 'stream' | 'cached';
 }
 
-function createRateLimitTransform(bps: number | null | undefined): Transform {
-  if (!bps || bps <= 0) {
-    return new Transform({
-      transform(chunk, _enc, cb) {
-        cb(null, chunk);
-      },
-    });
-  }
-  let windowStart = Date.now();
-  let bytesInWindow = 0;
-  return new Transform({
-    transform(chunk: Buffer, _enc, cb) {
-      bytesInWindow += chunk.length;
-      const elapsed = Math.max(1, Date.now() - windowStart);
-      const expectedMs = (bytesInWindow / bps) * 1000;
-      if (expectedMs > elapsed) {
-        setTimeout(() => {
-          if (Date.now() - windowStart >= 1000) {
-            windowStart = Date.now();
-            bytesInWindow = 0;
-          }
-          cb(null, chunk);
-        }, Math.min(2000, expectedMs - elapsed));
-      } else {
-        if (elapsed >= 1000) {
-          windowStart = Date.now();
-          bytesInWindow = 0;
-        }
-        cb(null, chunk);
-      }
-    },
-  });
-}
-
 /**
  * Scalable, resumable, encrypted binary artifact transfer for Servix Compute.
  * Avoids buffering multi-megabyte payloads in Base64 JSON or PostgreSQL.
@@ -83,7 +52,15 @@ export class ComputeArtifactTransferService {
     private readonly peerClient: PeerClientService,
     private readonly hostAgent: HostAgentClient,
     private readonly networkMonitor: ComputeNetworkMonitorService,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
+
+  private async transferLimit(organizationId: string) {
+    const policy = await this.prisma.computeContributionPolicy.findUnique({
+      where: { organizationId }, select: { maxPeerTransferBps: true },
+    });
+    return policy?.maxPeerTransferBps ? Number(policy.maxPeerTransferBps) : null;
+  }
 
   /**
    * Ensure input artifacts > 16 KiB or flagged as `stream` are pre-staged onto the destination peer
@@ -101,6 +78,7 @@ export class ComputeArtifactTransferService {
   }): Promise<{ inputs: TransferableInputArtifact[]; totalBytesTransferred: number; durationMs: number }> {
     const out: TransferableInputArtifact[] = [];
     let totalBytesTransferred = 0;
+    const maxBps = opts.inputs.length ? opts.maxPeerTransferBps ?? await this.transferLimit(opts.orgId) : null;
     const started = performance.now();
     const chunkSize = Math.max(32 * 1024, opts.chunkBytes ?? DEFAULT_CHUNK_BYTES);
 
@@ -171,7 +149,7 @@ export class ComputeArtifactTransferService {
               offset,
               totalBytes,
             },
-            maxBps: opts.maxPeerTransferBps,
+            maxBps,
           });
           totalBytesTransferred += totalBytes - offset;
           offset = totalBytes;
@@ -189,7 +167,7 @@ export class ComputeArtifactTransferService {
             offset,
             totalBytes,
           },
-          maxBps: opts.maxPeerTransferBps,
+          maxBps,
         });
         totalBytesTransferred += end - offset;
         offset = end;
@@ -290,7 +268,7 @@ export class ComputeArtifactTransferService {
           },
         );
         req.on('error', (err) => reject(problem(502, 'PEER_UNREACHABLE', err.message)));
-        const limiter = createRateLimitTransform(opts.maxBps);
+        const limiter = peerTransferLimiter(this.redis, opts.identity.organizationId, opts.maxBps);
         const enc = createEncryptTransform(key, 1);
         pipeline(opts.source, limiter, enc, req).catch(reject);
       });
@@ -357,8 +335,18 @@ export class ComputeArtifactTransferService {
       if (!['accepted', 'active'].includes(resv.state) || resv.expiresAt <= new Date()) {
         throw problem(409, 'RESERVATION_NOT_READY', 'Reservation is not active for artifact transfer');
       }
-      if (BigInt(meta.totalBytes) > resv.storageBytes) {
-        throw badRequest('ARTIFACT_STORAGE_EXCEEDED', 'Artifact size exceeds reservation storage allocation');
+      const staged = (resv.stagedInputs ?? {}) as Record<string, { size: number; uploadId: string }>;
+      const prior = staged[meta.sha256];
+      if (prior && (prior.uploadId !== meta.uploadId || prior.size !== meta.totalBytes)) {
+        throw badRequest('ARTIFACT_UPLOAD_MISMATCH', 'Resumed upload must match the reserved artifact');
+      }
+      if (!prior) {
+        const bytes = Object.values(staged).reduce((sum, entry) => sum + BigInt(entry.size), BigInt(meta.totalBytes));
+        if (bytes > resv.storageBytes || Object.keys(staged).length >= 64) {
+          throw badRequest('ARTIFACT_STORAGE_EXCEEDED', 'Staged inputs exceed the reservation allocation');
+        }
+        staged[meta.sha256] = { size: meta.totalBytes, uploadId: meta.uploadId };
+        await tx.computeReservation.update({ where: { id: resv.id }, data: { stagedInputs: staged } });
       }
       return { maxBytes: Number(resv.storageBytes) };
     });
@@ -370,8 +358,9 @@ export class ComputeArtifactTransferService {
 
     const key = deriveStreamSessionKey(ctx.peerSecret, ctx.nonce, cleanPath);
     const dec = createDecryptTransform(key, 1);
-    const limiter = createRateLimitTransform(policy?.maxPeerTransferBps ? Number(policy.maxPeerTransferBps) : null);
-    req.pipe(dec).pipe(limiter);
+    const limiter = peerTransferLimiter(this.redis, ctx.identity.organizationId, policy?.maxPeerTransferBps ? Number(policy.maxPeerTransferBps) : null);
+    const received = pipeline(req, dec, limiter);
+    void received.catch(() => undefined);
     try {
       const qs = new URLSearchParams({
         sha256: meta.sha256,
@@ -380,10 +369,15 @@ export class ComputeArtifactTransferService {
         totalBytes: String(meta.totalBytes),
         maxBytes: String(resvCheck.maxBytes),
       });
-      return await this.hostAgent.streamPut<{ sha256: string; sizeBytes: number; bytesReceived: number; complete: boolean }>(
+      const saved = await this.hostAgent.streamPut<{ sha256: string; sizeBytes: number; bytesReceived: number; complete: boolean }>(
         `/v1/compute/artifacts/upload?${qs.toString()}`,
         limiter,
       );
+      await received;
+      return saved;
+    } catch (err) {
+      limiter.destroy();
+      throw err;
     } finally {
       key.fill(0);
     }
@@ -425,22 +419,39 @@ export class ComputeArtifactTransferService {
     const key = deriveStreamSessionKey(ctx.peerSecret, ctx.nonce, cleanPath);
     const enc = createEncryptTransform(key, 2);
     try {
-      await pipeline(agentRes, enc, toRes);
+      const limit = await this.transferLimit(ctx.identity.organizationId);
+      await pipeline(agentRes, peerTransferLimiter(this.redis, ctx.identity.organizationId, limit), enc, toRes);
     } finally {
       key.fill(0);
     }
+  }
+
+  private async ensureOriginCopy(orgId: string, producer: string | null, sha256: string, size: number) {
+    const status = await this.hostAgent.get<{ cached: boolean; sizeBytes: number }>(
+      `/v1/compute/artifacts/status?sha256=${encodeURIComponent(sha256)}&verify=1`,
+    );
+    if (status.cached && status.sizeBytes === size) return;
+    const peer = producer && await this.prisma.connectPeer.findFirst({
+      where: { organizationId: orgId, peerInstallationId: producer, trustStatus: 'trusted' },
+    });
+    if (!peer) throw problem(502, 'ARTIFACT_UNAVAILABLE', 'No trusted producer for the missing output');
+    await this.retainPeerOutput(orgId, peer.id, sha256, size);
   }
 
   /** Pull a peer-stored output artifact stream directly to an HTTP Response on origin (no DB/RAM blob buffering). */
   async downloadArtifactToClient(orgId: string, workloadId: string, sha256: string, toRes: Response): Promise<void> {
     const art = await this.prisma.computeArtifact.findFirst({
       where: { organizationId: orgId, workloadId, sha256 },
+      orderBy: { direction: 'desc' },
       include: { workload: { select: { executionInstallationId: true, attempts: { orderBy: { attemptNumber: 'desc' }, take: 1 } } } },
     });
     if (!art) throw notFound('Workload artifact');
 
     if (art.storageRef?.startsWith('inline:')) {
       const buf = Buffer.from(art.storageRef.slice('inline:'.length), 'base64');
+      if (BigInt(buf.length) !== art.sizeBytes || createHash('sha256').update(buf).digest('hex') !== sha256) {
+        throw badRequest('ARTIFACT_CHECKSUM_MISMATCH', 'Inline artifact size or checksum mismatch');
+      }
       toRes.setHeader('content-type', 'application/octet-stream');
       toRes.setHeader('content-length', String(buf.length));
       toRes.setHeader('content-disposition', `attachment; filename="${art.relativePath.split('/').pop() || 'artifact.bin'}"`);
@@ -450,7 +461,10 @@ export class ComputeArtifactTransferService {
 
     const identity = await this.prisma.connectIdentity.findUnique({ where: { organizationId: orgId } });
     const execId = art.workload.executionInstallationId;
-    if (!identity || !execId || execId === identity.installationId) {
+    if (art.storageRef?.startsWith('origin-cas:')) {
+      await this.ensureOriginCopy(orgId, execId, sha256, Number(art.sizeBytes));
+    }
+    if (art.storageRef?.startsWith('origin-cas:') || !identity || !execId || execId === identity.installationId) {
       toRes.setHeader('content-disposition', `attachment; filename="${art.relativePath.split('/').pop() || 'artifact.bin'}"`);
       await this.hostAgent.download(`/v1/compute/artifacts/download?sha256=${encodeURIComponent(sha256)}&offset=0`, toRes);
       return;
@@ -461,6 +475,36 @@ export class ComputeArtifactTransferService {
     });
     if (!peer) throw problem(502, 'PEER_UNREACHABLE', 'Destination peer holding artifact is unavailable');
 
+    await this.readPeerOutput(identity, peer, sha256, Number(art.sizeBytes), async (stream) => {
+      toRes.setHeader('content-type', 'application/octet-stream');
+      toRes.setHeader('cache-control', 'private, no-store');
+      await pipeline(stream, toRes);
+    });
+  }
+
+  async retainPeerOutput(orgId: string, peerId: string, sha256: string, size: number) {
+    const [identity, peer] = await Promise.all([
+      this.prisma.connectIdentity.findUniqueOrThrow({ where: { organizationId: orgId } }),
+      this.prisma.connectPeer.findFirstOrThrow({ where: { id: peerId, organizationId: orgId, trustStatus: 'trusted' } }),
+    ]);
+    const qs = new URLSearchParams({
+      sha256, retainOutput: '1', uploadId: `result-${randomUUID()}`, offset: '0', totalBytes: String(size), maxBytes: String(size),
+    });
+    await this.readPeerOutput(identity, peer, sha256, size, async (stream) => {
+      const saved = await this.hostAgent.streamPut<{ complete: boolean; retained: boolean; sha256: string; sizeBytes: number }>(
+        `/v1/compute/artifacts/upload?${qs.toString()}`, stream, String(size),
+      );
+      if (!saved.complete || !saved.retained || saved.sha256 !== sha256 || saved.sizeBytes !== size) {
+        throw new Error('Origin did not confirm the verified output');
+      }
+    });
+  }
+
+  private async readPeerOutput(
+    identity: ConnectIdentity, peer: ConnectPeer, sha256: string, expectedBytes: number,
+    consume: (stream: Readable) => Promise<void>,
+  ) {
+    const limit = await this.transferLimit(identity.organizationId);
     const cleanPath = '/api/v1/connect/peer/compute/artifacts/download';
     const prepared = await this.peerClient.prepareSignedPeerStreamRequest({
       identity,
@@ -507,16 +551,32 @@ export class ComputeArtifactTransferService {
           },
           (res) => {
             if ((res.statusCode ?? 500) >= 300) {
+              res.resume();
               reject(problem(res.statusCode ?? 502, 'PEER_DOWNLOAD_FAILED', 'Remote artifact download failed'));
               return;
             }
-            toRes.setHeader('content-type', 'application/octet-stream');
-            toRes.setHeader('content-disposition', `attachment; filename="${art.relativePath.split('/').pop() || 'artifact.bin'}"`);
-            toRes.setHeader('cache-control', 'private, no-store');
             const dec = createDecryptTransform(key, 2);
-            pipeline(res, dec, toRes).then(() => resolve(), reject);
+            const hash = createHash('sha256');
+            let received = 0;
+            const verify = new Transform({
+              transform(chunk: Buffer, _, done) {
+                received += chunk.length;
+                if (received > expectedBytes) return done(new Error('Artifact exceeds declared size'));
+                hash.update(chunk);
+                done(null, chunk);
+              },
+              flush(done) {
+                if (received !== expectedBytes || hash.digest('hex') !== sha256) {
+                  return done(new Error('Remote output size or checksum mismatch'));
+                }
+                done();
+              },
+            });
+            Promise.all([pipeline(res, dec, peerTransferLimiter(this.redis, identity.organizationId, limit), verify), consume(verify)])
+              .then(() => resolve(), (err) => { verify.destroy(); res.destroy(); reject(err); });
           },
         );
+        req.on('timeout', () => req.destroy(new Error('Peer output download timed out')));
         req.on('error', reject);
         req.write(sealedBody);
         req.end();
@@ -551,12 +611,16 @@ export class ComputeArtifactTransferService {
   ): Promise<Buffer> {
     const art = await this.prisma.computeArtifact.findFirst({
       where: { organizationId: orgId, workloadId, sha256 },
+      orderBy: { direction: 'desc' },
       include: { workload: { select: { executionInstallationId: true } } },
     });
     if (!art) throw notFound('Workload artifact');
 
     if (art.storageRef?.startsWith('inline:')) {
       const buf = Buffer.from(art.storageRef.slice('inline:'.length), 'base64');
+      if (BigInt(buf.length) !== art.sizeBytes || createHash('sha256').update(buf).digest('hex') !== sha256) {
+        throw badRequest('ARTIFACT_CHECKSUM_MISMATCH', 'Inline artifact size or checksum mismatch');
+      }
       if (buf.length > maxBytes) throw badRequest('ARTIFACT_TOO_LARGE', 'Artifact exceeds memory read budget');
       return buf;
     }
@@ -566,7 +630,10 @@ export class ComputeArtifactTransferService {
     const chunks: Buffer[] = [];
     let total = 0;
 
-    if (!identity || !execId || execId === identity.installationId) {
+    if (art.storageRef?.startsWith('origin-cas:')) {
+      await this.ensureOriginCopy(orgId, execId, sha256, Number(art.sizeBytes));
+    }
+    if (art.storageRef?.startsWith('origin-cas:') || !identity || !execId || execId === identity.installationId) {
       const stream = await this.hostAgent.streamGet(`/v1/compute/artifacts/download?sha256=${encodeURIComponent(sha256)}&offset=0`);
       for await (const c of stream) {
         const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
@@ -586,80 +653,12 @@ export class ComputeArtifactTransferService {
     });
     if (!peer) throw problem(502, 'PEER_UNREACHABLE', 'Destination peer holding artifact is unavailable');
 
-    const cleanPath = '/api/v1/connect/peer/compute/artifacts/download';
-    const prepared = await this.peerClient.prepareSignedPeerStreamRequest({
-      identity,
-      peer,
-      method: 'POST',
-      path: cleanPath,
+    if (art.sizeBytes > maxBytes) throw badRequest('ARTIFACT_TOO_LARGE', 'Artifact exceeds memory read budget');
+    await this.readPeerOutput(identity, peer, sha256, Number(art.sizeBytes), async (stream) => {
+      await pipeline(stream, new Writable({
+        write(chunk: Buffer, _, done) { chunks.push(chunk); done(); },
+      }));
     });
-    const ts = prepared.headers['x-servix-timestamp']!;
-    const nonce = prepared.headers['x-servix-nonce']!;
-    const sealedBody = JSON.stringify({
-      sealed: sealPeerMessage(
-        prepared.peerSecret,
-        nonce,
-        `${identity.installationId}:${peer.peerInstallationId}:${ts}:${cleanPath}`,
-        JSON.stringify({ sha256, offset: 0 }),
-      ),
-    });
-    const key = deriveStreamSessionKey(prepared.peerSecret, nonce, cleanPath);
-    const target = prepared.targets[0];
-    if (!target) {
-      key.fill(0);
-      throw problem(502, 'PEER_UNREACHABLE', 'Peer unreachable');
-    }
-
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const transport = target.url.protocol === 'https:' ? https : http;
-        const req = transport.request(
-          {
-            host: target.pinnedIp,
-            port: target.port,
-            family: target.family,
-            method: 'POST',
-            path: cleanPath,
-            timeout: 120_000,
-            headers: {
-              ...prepared.headers,
-              host: target.url.host,
-              'x-servix-raw-stream': '1',
-              'content-type': 'application/json',
-              'content-length': Buffer.byteLength(sealedBody, 'utf8'),
-            },
-            ...(target.url.protocol === 'https:' ? { servername: target.url.hostname, rejectUnauthorized: true } : {}),
-          },
-          (res) => {
-            if ((res.statusCode ?? 500) >= 300) {
-              reject(problem(res.statusCode ?? 502, 'PEER_DOWNLOAD_FAILED', 'Remote artifact download failed'));
-              return;
-            }
-            const dec = createDecryptTransform(key, 2);
-            res.pipe(dec);
-            dec.on('data', (c: Buffer) => {
-              total += c.length;
-              if (total > maxBytes) {
-                dec.destroy(new Error('Artifact exceeds maxBytes'));
-                return;
-              }
-              chunks.push(c);
-            });
-            dec.on('end', () => resolve());
-            dec.on('error', reject);
-          },
-        );
-        req.on('error', reject);
-        req.write(sealedBody);
-        req.end();
-      });
-      const full = Buffer.concat(chunks);
-      if (createHash('sha256').update(full).digest('hex') !== sha256) {
-        throw badRequest('ARTIFACT_CHECKSUM_MISMATCH', 'Remote artifact checksum mismatch');
-      }
-      return full;
-    } finally {
-      key.fill(0);
-    }
+    return Buffer.concat(chunks);
   }
 }

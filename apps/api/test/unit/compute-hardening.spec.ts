@@ -80,6 +80,7 @@ function fixture() {
     $queryRaw: lock,
     connectIdentity: { findUnique: () => ({ installationId: 'local' }) },
     computePeerGrant: { findUnique: () => ({ ...grant }) },
+    computeSchedulerConfig: { findUnique: async () => ({ resourceSharingEnabled: true }) },
     computeContributionPolicy: {
       findUnique: () => ({ ...policy }), findUniqueOrThrow: () => ({ ...policy }),
     },
@@ -114,7 +115,7 @@ function fixture() {
   const host = { post: vi.fn(async (_path: string, _body?: object): Promise<unknown> => verified) };
   const bus = { emit: vi.fn() };
   const releaseCommand = new ReleaseComputeReservationCommand(db as never, host as never, bus as never);
-  const renewCommand = new RenewComputeReservationCommand(db as never);
+  const renewCommand = new RenewComputeReservationCommand(db as never, host as never);
   const release = (options = peer) => releaseCommand.execute(reservation.id, options);
   const renew = (options = peer) => renewCommand.execute(reservation.id, { leaseSeconds: 120 }, options);
   const service = new ComputePolicyService(
@@ -258,6 +259,15 @@ describe('reservation authorization and locking', () => {
 });
 
 describe('reservation reconciliation', () => {
+  it('leaves a live workload with an unexpired lease for the workload supervisor', async () => {
+    const f = fixture();
+    f.allocation.workloadCategory = 'batch';
+    f.host.post.mockResolvedValue({ ...emptyHost, activeAllocationIds: [f.allocation.id] });
+    await f.service.startupReconcile();
+    expect(f.reservation.state).toBe('active');
+    expect(f.host.post).not.toHaveBeenCalledWith('/v1/compute/workloads/terminate', expect.anything());
+  });
+
   it('preserves stale allocations through an outage and recovers them on a periodic tick', async () => {
     const f = fixture();
     f.host.post.mockRejectedValue(new Error('host unavailable'));
@@ -311,6 +321,7 @@ describe('reservation reconciliation', () => {
   it('calls the workload runtime when a stale general-purpose allocation is still present', async () => {
     const f = fixture();
     f.allocation.workloadCategory = 'batch';
+    f.reservation.expiresAt = new Date(0);
     f.host.post.mockImplementation(async path => path === '/v1/compute/reconcile'
       ? { ...emptyHost, activeAllocationIds: [f.allocation.id] } : verified);
     await f.service.startupReconcile();
@@ -329,4 +340,13 @@ describe('reservation reconciliation', () => {
     expect(f.allocation.state).toBe('running');
     expect(f.reservation.releasedAt).toBeNull();
   });
+});
+
+it('blocks peer renewal after the master switch is disabled', async () => {
+  const f = fixture();
+  const expires = f.reservation.expiresAt;
+  Object.assign(f.tx, { computeSchedulerConfig: { findUnique: async () => ({ resourceSharingEnabled: false }) } });
+  await expect(f.renew()).rejects.toMatchObject({ status: 409 });
+  expect(f.reservation.expiresAt).toEqual(expires);
+  expect(f.host.post).not.toHaveBeenCalled();
 });

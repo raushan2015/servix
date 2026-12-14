@@ -32,8 +32,6 @@ export type PeerRequest = Request & { connectPeer?: AuthenticatedPeerContext };
  */
 @Injectable()
 export class PeerAuthGuard implements CanActivate {
-  private readonly memoryNonces = new Map<string, number>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBox,
@@ -47,13 +45,7 @@ export class PeerAuthGuard implements CanActivate {
       const ok = await this.redis.set(key, '1', 'EX', NONCE_TTL_S, 'NX');
       return ok === 'OK';
     } catch {
-      const now = Date.now();
-      for (const [k, exp] of this.memoryNonces) {
-        if (exp <= now) this.memoryNonces.delete(k);
-      }
-      if (this.memoryNonces.has(key)) return false;
-      this.memoryNonces.set(key, now + NONCE_TTL_S * 1000);
-      return true;
+      throw problem(503, 'PEER_REPLAY_STORE_UNAVAILABLE', 'Unable to confirm peer request freshness');
     }
   }
 
@@ -102,19 +94,6 @@ export class PeerAuthGuard implements CanActivate {
       throw problem(404, 'CONNECT_IDENTITY_NOT_FOUND', 'Target installation identity was not found');
     }
 
-    const freshNonce = await this.claimNonce(peerId, nonce);
-    if (!freshNonce) {
-      await this.recorder.record({
-        orgId: identity.organizationId,
-        peerInstallationId: peerId,
-        kind: 'suspicious_attempt',
-        detail: 'Rejected replayed peer request nonce',
-        eventName: 'connect.suspicious_attempt',
-        eventPayload: { source: peerId, reason: 'Replay nonce detected' },
-      }).catch(() => undefined);
-      throw problem(401, 'PEER_REPLAY_DETECTED', 'Replay nonce detected');
-    }
-
     const peer = await this.prisma.connectPeer.findUnique({
       where: { organizationId_peerInstallationId: { organizationId: identity.organizationId, peerInstallationId: peerId } },
     });
@@ -148,6 +127,19 @@ export class PeerAuthGuard implements CanActivate {
         eventPayload: { peerInstallationId: peer.peerInstallationId, peerName: peer.displayName, reason: 'Invalid Ed25519 signature' },
       }).catch(() => undefined);
       throw problem(401, 'PEER_SIGNATURE_INVALID', 'Peer signature verification failed');
+    }
+
+    const freshNonce = await this.claimNonce(peerId, nonce);
+    if (!freshNonce) {
+      await this.recorder.record({
+        orgId: identity.organizationId,
+        peerInstallationId: peerId,
+        kind: 'suspicious_attempt',
+        detail: 'Rejected replayed peer request nonce',
+        eventName: 'connect.suspicious_attempt',
+        eventPayload: { source: peerId, reason: 'Replay nonce detected' },
+      }).catch(() => undefined);
+      throw problem(401, 'PEER_REPLAY_DETECTED', 'Replay nonce detected');
     }
 
     const currentSecret = this.secrets.open(peer.peerSecretSealed);

@@ -2,6 +2,7 @@ import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { safeRelativePath } from '../src/compute/isolation/artifacts.js';
 import * as capabilities from '../src/compute/capabilities/detect.js';
 import { ComputeCgroupManager } from '../src/compute/cgroups/cgroup-manager.js';
 import { ComputeDiagnosticExecutor } from '../src/compute/diagnostics/executor.js';
@@ -59,6 +60,30 @@ describe('managed workload protection', () => {
     bootstrap.mockRestore();
     return engine;
   }
+
+  it('reclaims only contributed work and rejects stale sharing revisions', async () => {
+    const docker = fakeExecutor('docker', 'local', 'incoming');
+    const handles = docker.listActive;
+    docker.listActive = () => handles().map((h) => ({ ...h, selfOrigin: h.allocationId === 'local' }));
+    const engine = await makeEngine(new ComputeWorkloadRegistry([docker]));
+    const result = await engine.syncSharingState({ resourceSharingEnabled: false, configRevision: 3, reclaimActive: true });
+    expect(result.terminatedCount).toBe(1);
+    expect(docker.listActive().map((h) => h.allocationId)).toEqual(['local']);
+    await expect(engine.syncSharingState({ resourceSharingEnabled: true, configRevision: 2 })).rejects.toThrow();
+    await expect(engine.syncSharingState({ resourceSharingEnabled: true, configRevision: 3 })).rejects.toThrow();
+  });
+
+  it('does not acknowledge a sharing revision that could not be persisted', async () => {
+    const engine = await makeEngine(new ComputeWorkloadRegistry([]));
+    const file = join(stateDir, 'compute-protection-state.json');
+    await rm(file);
+    await mkdir(file);
+    const revision = { resourceSharingEnabled: true, configRevision: 3 };
+    await expect(engine.syncSharingState(revision)).rejects.toThrow();
+    expect(engine.allowsWorkload({ selfOrigin: false, expectedConfigRevision: 3 } as never)).toBe(false);
+    await rm(file, { recursive: true });
+    await expect(engine.syncSharingState(revision)).resolves.toMatchObject(revision);
+  });
 
   it('reports diagnostic and total counts and stops every driver during emergency stop', async () => {
     const diagnostic = fakeExecutor('diagnostic', 'd1');
@@ -121,10 +146,16 @@ describe('managed workload protection', () => {
     registry.register(diagnostic);
     registry.register(docker);
     const readings = { availableMemoryBytes: 4096, cpuPressureAvg10: 0, memoryPressureAvg10: 0, ioPressureAvg10: 0, unhealthyServices: [] };
+    quota.mockResolvedValueOnce(false);
+    const refused = await engine.evaluateOnce({ ...readings, productionCpuPct: 65 });
+    expect(refused.state).toBe('restricted');
+    expect(refused.throttleActive).toBe(false);
+    expect(refused.currentSharedCpuBudgetMillicores).not.toBe(400);
     expect(await engine.evaluateOnce({ ...readings, productionCpuPct: 65 })).toMatchObject({
       state: 'throttling', activeWorkloadCount: 2,
     });
     expect(quota).toHaveBeenCalledWith(400);
+    expect(quota).toHaveBeenCalledTimes(2);
     expect(await engine.evaluateOnce({ ...readings, productionCpuPct: 99 })).toMatchObject({
       state: 'critical', activeWorkloadCount: 0, activeDiagnosticCount: 0,
     });
@@ -212,4 +243,11 @@ describe('managed workload protection', () => {
       failedCleanups: [expect.objectContaining({ allocationId: 'partial-workload', remainingPids: 0 })],
     });
   });
+});
+
+it('rejects control characters in artifact paths without rejecting Unicode names', () => {
+  expect(safeRelativePath('output/結果.csv')).toBe('output/結果.csv');
+  for (const ch of ['\x00', '\n', '\x7f', '\u0085', '\\']) {
+    expect(() => safeRelativePath('output/' + ch + 'x')).toThrow();
+  }
 });

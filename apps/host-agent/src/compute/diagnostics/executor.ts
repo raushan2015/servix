@@ -6,6 +6,7 @@ import type {
   ComputeDiagnosticTemplate,
   ComputeExecutionRuntime,
 } from '@servix/types';
+import { env } from '../../env.js';
 import { read, readNum } from '../../fs-util.js';
 import { allocationKey, pathAbsent } from '../isolation/workspace.js';
 import { containerCgroup, discoverContainers, inspectContainer, removeContainer } from '../runtime/docker-inspect.js';
@@ -286,21 +287,26 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
         memoryBytes: memMax,
         pidsLimit,
         storageBytes: req.storageBytes,
-        tempDir: req.runtime === 'docker' ? '/workspace' : tempDir,
+        tempDir: req.runtime === 'docker' ? '/workspace' : '.',
       });
 
+      // Execute only the fixed worker. A root-written script in a worker-owned
+      // directory is unsafe and may be unreadable under a restrictive umask.
+      const workerArgs = ['--input-type=module', '--v8-pool-size=1', '-e', workerCode];
       if (req.runtime === 'docker') {
         const cname = `servix-compute-diag-${req.allocationId}`;
         containerId = cname;
         execRecord.containerId = cname;
         const dockerArgs = [
+          '--host', 'unix://' + env.dockerSocket,
           'run',
+          '--pull=never',
           '--name',
           cname,
           '--label',
           `servix.compute.allocation=${req.allocationId}`,
           '--cgroup-parent',
-          caps.dockerCgroupDriver === 'systemd' ? this.cgroups.systemdSliceName : '/servix-compute',
+          caps.dockerCgroupDriver === 'systemd' ? this.cgroups.systemdSliceName : this.cgroups.cgroupfsBaseDir.slice('/sys/fs/cgroup'.length),
           '--cpus',
           (req.cpuMillicores / 1000).toFixed(3),
           '--memory',
@@ -319,8 +325,7 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
           `${tempDir}:/workspace:rw`,
           'node:24-alpine',
           'node',
-          '-e',
-          workerCode,
+          ...workerArgs,
         ];
         logs.push(`Starting hardened Docker diagnostic container ${cname}`);
         this.assertRunning(req.allocationId);
@@ -328,15 +333,8 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
           stdio: ['ignore', 'pipe', 'pipe'],
           env: { PATH: process.env.PATH ?? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' },
         });
-        appliedLimits = {
-          cpuMillicores: req.cpuMillicores,
-          memoryHighBytes: null,
-          memoryMaxBytes: memMax,
-          memorySwapMaxBytes: 0,
-          pidsMax: pidsLimit,
-          diskReadBps: req.diskReadBps,
-          diskWriteBps: req.diskWriteBps,
-        };
+        appliedLimits.diskReadBps = null;
+        appliedLimits.diskWriteBps = null;
       } else if (caps.cgroupHierarchy === 'systemd_slice') {
         systemdUnit = `servix-compute-${req.allocationId}.scope`;
         cgroupPath = `/sys/fs/cgroup/servix.slice/${this.cgroups.systemdSliceName}/${systemdUnit}`;
@@ -372,14 +370,11 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
           sdProps.push('--uid=65534', '--gid=65534');
         }
 
-        const scriptFile = join(tempDir, 'diag-worker.mjs');
-        await writeFile(scriptFile, workerCode, { mode: 0o644 });
-
         logs.push(`Starting systemd transient scope ${systemdUnit} under ${this.cgroups.systemdSliceName}`);
         this.assertRunning(req.allocationId);
         child = spawn(
           'systemd-run',
-          [...sdProps, '--', process.execPath, scriptFile],
+          [...sdProps, '--', process.execPath, ...workerArgs],
           {
             cwd: tempDir,
             stdio: ['pipe', 'pipe', 'pipe'],
@@ -413,12 +408,9 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
           diskWriteBps: req.diskWriteBps,
         };
 
-        const scriptFile = join(tempDir, 'diag-worker.mjs');
-        await writeFile(scriptFile, workerCode, { mode: 0o644 });
-
         logs.push(`Starting cgroupfs v2 isolated process in ${cgroupPath}`);
         this.assertRunning(req.allocationId);
-        child = spawn(process.execPath, [scriptFile], {
+        child = spawn(process.execPath, workerArgs, {
           cwd: tempDir,
           uid: isRoot ? 65534 : undefined,
           gid: isRoot ? 65534 : undefined,
@@ -468,12 +460,18 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
           pidsMax: pidsR,
         };
       };
-      setTimeout(() => void readLimitsOnce(), 60);
-
+      let sampling: Promise<void> | undefined;
       let throttledHalfway = false;
       let stoppedHalfway = false;
       const pollTimer = setInterval(() => {
-        void (async () => {
+        if (sampling || runError) return;
+        sampling = (async () => {
+          if (containerId && !cgroupPath) {
+            const info = await inspectContainer(containerId, req.allocationId);
+            if (!info?.State.Running) return;
+            cgroupPath = containerCgroup(info, this.cgroups);
+            execRecord.cgroupPath = cgroupPath;
+          }
           if (cgroupPath && (await exists(cgroupPath))) {
             await readLimitsOnce();
             const snap = await this.cgroups.readStats(cgroupPath);
@@ -484,17 +482,21 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
           if (req.template === 'dynamic_throttle_verify' && !throttledHalfway && elapsed >= Math.max(1500, (durationSec * 1000) / 2)) {
             throttledHalfway = true;
             const reduced = Math.max(100, Math.floor(req.cpuMillicores / 2));
-            await this.cgroups.adjustAllocationCpuQuota({ cgroupPath, systemdUnit, cpuMillicores: reduced });
-            dynamicThrottleAppliedMillicores = reduced;
+            const actual = await this.cgroups.adjustAllocationCpuQuota({ cgroupPath, systemdUnit, cpuMillicores: reduced });
+            if (actual !== reduced) throw new Error('Cannot confirm the reduced CPU quota');
+            dynamicThrottleAppliedMillicores = actual;
             logs.push(`Dynamically throttled CPU quota mid-run to ${reduced} millicores`);
           }
           if (req.template === 'emergency_stop_verify' && !stoppedHalfway && elapsed >= 1500) {
             stoppedHalfway = true;
             emergencyTriggered = true;
             logs.push('Triggering emergency stop mid-run to verify termination & cleanup');
-            await this.terminateExecution(req.allocationId, 'emergency_stop');
+            // Termination itself waits on this run, so do not await it inside sampling.
+            void this.terminateExecution(req.allocationId, 'emergency_stop').catch(() => { emergencyTriggered = false; });
           }
-        })();
+        })().catch((err: unknown) => {
+          runError = err instanceof Error ? err.message : String(err);
+        }).finally(() => { sampling = undefined; });
       }, 250);
 
       const exitResult = await new Promise<{ code: number | null; signal: string | null }>((resolveExit) => {
@@ -503,6 +505,7 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
       });
       clearTimeout(hardTimeout);
       clearInterval(pollTimer);
+      await sampling;
       exitCode = exitResult.code;
       exitSignal = exitResult.signal;
 
@@ -541,7 +544,7 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
       memoryMaxEvents: peakStats?.memoryMaxEvents ?? 0,
       memoryOomEvents: peakStats?.memoryOomEvents ?? 0,
       memoryOomKillEvents: peakStats?.memoryOomKillEvents ?? 0,
-      pidsPeakOrLimit: appliedLimits.pidsMax ?? req.pidsLimit,
+      pidsPeakOrLimit: appliedLimits.pidsMax,
       ioReadBytes: peakStats?.ioReadBytes ?? null,
       ioWriteBytes: peakStats?.ioWriteBytes ?? null,
       dynamicThrottleAppliedMillicores,
@@ -659,21 +662,25 @@ function evaluateDiagnosticPass(opts: {
       const measured = typeof m.effectiveCpuMillicores === 'number' ? m.effectiveCpuMillicores : null;
       // Allow +30% measurement tolerance for startup/teardown scheduling periods
       const ceiling = opts.req.cpuMillicores * 1.3 + 100;
-      const ok = measured != null ? measured <= ceiling : opts.exitCode === 0;
+      if (opts.exitCode !== 0 || opts.appliedLimits.cpuMillicores !== opts.req.cpuMillicores || !(Number(m.iterations) > 0) || measured == null || measured <= 0) {
+        return { passed: false, reason: 'CPU worker or usage measurement unavailable' };
+      }
+      const ok = measured <= ceiling;
       return { passed: ok, reason: ok ? null : `Measured CPU (${measured}m) exceeded quota ceiling (${Math.round(ceiling)}m)` };
     }
     case 'memory_limit_verify': {
       const oomOrHigh = Number(m.memoryOomKillEvents ?? 0) > 0 || Number(m.memoryHighEvents ?? 0) > 0 || Boolean(m.allocationCapped);
       const peakOk = typeof m.memoryPeakBytes === 'number' ? m.memoryPeakBytes <= opts.req.memoryBytes * 1.15 : true;
-      const ok = oomOrHigh || (peakOk && opts.exitCode !== null);
+      const ok = oomOrHigh && peakOk && (opts.exitCode === 0 || Number(m.memoryOomKillEvents) > 0 || opts.exitCode === 137 || m.exitSignal === 'SIGKILL');
       return { passed: ok, reason: ok ? null : 'Memory limit enforcement was not observed' };
     }
     case 'disk_io_verify': {
-      const ok = opts.exitCode === 0;
+      const ok = opts.exitCode === 0 && m.writtenBytes === Math.min(opts.req.storageBytes, 32 * 1024 ** 2) && m.readBytes === m.writtenBytes;
       return { passed: ok, reason: ok ? null : `Disk I/O diagnostic exited with code ${opts.exitCode}` };
     }
     case 'pids_limit_verify': {
-      const blocked = Number(m.spawnRejectedCount ?? 0) > 0 || Number(m.maxConcurrentSpawned ?? 0) <= opts.req.pidsLimit;
+      const blocked = opts.exitCode === 0 && Number(m.spawnRejectedCount) > 0 &&
+        Number(m.maxConcurrentSpawned) <= opts.req.pidsLimit && opts.appliedLimits.pidsMax === opts.req.pidsLimit;
       return { passed: blocked, reason: blocked ? null : 'Process spawn was not bounded by pids.max' };
     }
     case 'dynamic_throttle_verify': {
@@ -754,10 +761,10 @@ if (template === 'cpu_quota_verify' || template === 'dynamic_throttle_verify' ||
   const writeBytes = Math.min(${opts.storageBytes}, 32 * 1024 * 1024);
   const block = Buffer.alloc(1024 * 1024, 0x5a);
   const t0 = Date.now();
-  const fd = openSync(file, 'w+');
+  const fd = openSync(file, 'wx+');
   let written = 0;
   while (written < writeBytes) {
-    written += writeSync(fd, block);
+    written += writeSync(fd, block, 0, Math.min(block.length, writeBytes - written));
   }
   const writeMs = Math.max(1, Date.now() - t0);
   const t1 = Date.now();
@@ -783,14 +790,14 @@ if (template === 'cpu_quota_verify' || template === 'dynamic_throttle_verify' ||
   let spawned = 0;
   for (let i = 0; i < attempt; i++) {
     try {
-      const c = spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 800)'], { stdio: 'ignore' });
-      c.on('error', () => { rejected++; });
+      const c = spawn('/bin/sleep', ['0.8'], { stdio: 'ignore' });
+      c.on('error', (err) => { if (err.code === 'EAGAIN') rejected++; });
       if (c.pid) {
         spawned++;
         children.push(c);
       }
-    } catch {
-      rejected++;
+    } catch (err) {
+      if (err.code === 'EAGAIN') rejected++;
     }
   }
   await new Promise((r) => setTimeout(r, 950));

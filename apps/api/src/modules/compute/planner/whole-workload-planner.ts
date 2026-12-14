@@ -17,7 +17,7 @@ interface Executor {
   concurrency?: number;
 }
 interface Remote extends Executor {
-  network: { confidence: NetworkConfidence; bytesPerSec: number; latencyMs: number };
+  network: { confidence: NetworkConfidence; bytesPerSec: number; latencyMs: number; freshProbe?: boolean };
   cachedDigests?: string[];
 }
 export interface WholeWorkloadPlanRequest {
@@ -26,8 +26,12 @@ export interface WholeWorkloadPlanRequest {
   remotelyExecutable: boolean;
   partitionable: boolean;
   totalItems: number;
+  maxPartitions?: number;
+  minPartitionSize?: number;
   inputBytes: number;
   outputBytes: number;
+  /** A cold peer needs this entire file even when it receives a small partition. */
+  fixedInputArtifact?: { sha256: string; bytes: number };
   inputArtifacts?: Array<{ sha256: string; bytes: number }>;
   /** Multiplier on concurrent link times, 1 for independent links. */
   sharedBottleneckFactor?: number;
@@ -73,11 +77,15 @@ export function planWholeWorkload(req: WholeWorkloadPlanRequest): WholeWorkloadP
   if (
     !Number.isSafeInteger(totalItems) ||
     totalItems <= 0 ||
+    ![req.maxPartitions ?? totalItems, req.minPartitionSize ?? 1].every(
+      n => Number.isSafeInteger(n) && n > 0,
+    ) ||
     !Number.isFinite(sharedBottleneckFactor) ||
     sharedBottleneckFactor < 1 ||
     new Set(all.map((n) => n.nodeId)).size !== all.length ||
     ![
       req.inputBytes,
+      req.fixedInputArtifact?.bytes ?? 0,
       req.outputBytes,
       planningMs,
       reservationMs,
@@ -110,15 +118,21 @@ export function planWholeWorkload(req: WholeWorkloadPlanRequest): WholeWorkloadP
       !nonnegative(latencyMs) ||
       !Number.isFinite(bytesPerSec) ||
       bytesPerSec <= 0 ||
-      (localOK && confidence !== 'measured' && confidence !== 'historical')
+      (localOK && confidence !== 'measured' && confidence !== 'historical' &&
+        !(confidence === 'estimated' && n.network.freshProbe && req.inputBytes + req.outputBytes <= 64 * 1024))
     ) {
       excluded.push(`${n.nodeId} unavailable or insufficient network confidence (${confidence})`);
       return false;
     }
     return true;
   });
-  const time = (n: Executor) =>
-    n.executionMs / (req.partitionable ? Math.min(n.concurrency ?? 1, totalItems) : 1);
+  const limitBySize = Math.max(1, Math.floor(totalItems / (req.minPartitionSize ?? 1)));
+  const maxParts = req.partitionable ? Math.min(req.maxPartitions ?? totalItems, limitBySize) : 1;
+  // A split assigns one partition per node. A single node may run several chunks.
+  const time = (n: Executor, split = false) => {
+    const slots = split ? 1 : Math.min(n.concurrency ?? 1, maxParts);
+    return n.executionMs * Math.ceil(totalItems / slots) / totalItems;
+  };
   const unavailable = (plan: WholeWorkloadPlan, ...reasons: string[]): Candidate => ({
     plan,
     feasible: false,
@@ -147,9 +161,10 @@ export function planWholeWorkload(req: WholeWorkloadPlanRequest): WholeWorkloadP
     const { partitions } = generatePartitions({
       strategy: 'item',
       total: totalItems,
+      minPartitionSize: Math.min(totalItems, req.minPartitionSize ?? 1),
       nodes: executors.map((n) => ({
         nodeId: n.nodeId,
-        effectiveCpuMillicores: 1 / Math.max(time(n), 0.001),
+        effectiveCpuMillicores: 1 / Math.max(time(n, split), 0.001),
       })),
     });
     const allocations = Object.fromEntries(partitions.map((p) => [p.nodeId, p.end - p.start]));
@@ -158,9 +173,7 @@ export function planWholeWorkload(req: WholeWorkloadPlanRequest): WholeWorkloadP
       criticalExecutionMs = 0;
     for (const n of executors) {
       const fraction = allocations[n.nodeId] / totalItems;
-      const runtime =
-        (n.executionMs * fraction) /
-        Math.min(req.partitionable ? (n.concurrency ?? 1) : 1, allocations[n.nodeId]);
+      const runtime = time(n, split) * fraction;
       criticalExecutionMs = Math.max(
         criticalExecutionMs,
         (n.prepMs ?? 0) + (n.queueMs ?? 0) + runtime,
@@ -174,10 +187,12 @@ export function planWholeWorkload(req: WholeWorkloadPlanRequest): WholeWorkloadP
         (sum, a) => sum + (cache.has(a.sha256) ? a.bytes : 0),
         0,
       );
-      const transfer = (bytes: number) =>
+      const fixed = req.fixedInputArtifact;
+      const coldBytes = fixed && !cache.has(fixed.sha256) ? fixed.bytes : 0;
+      const transfer = (bytes: number, extra = 0) =>
         latencyMs +
-        ((1000 * bytes * fraction) / bytesPerSec) * (hosts.length > 1 ? sharedBottleneckFactor : 1);
-      inputTransferMs = Math.max(inputTransferMs, transfer(Math.max(0, req.inputBytes - cached)));
+        ((1000 * (bytes * fraction + extra)) / bytesPerSec) * (hosts.length > 1 ? sharedBottleneckFactor : 1);
+      inputTransferMs = Math.max(inputTransferMs, transfer(Math.max(0, req.inputBytes - cached), coldBytes));
       outputTransferMs = Math.max(outputTransferMs, transfer(req.outputBytes));
     }
     const estimatedMs =
@@ -204,7 +219,7 @@ export function planWholeWorkload(req: WholeWorkloadPlanRequest): WholeWorkloadP
     if (includeLocal && !localOK) return unavailable(plan, 'Local capacity unavailable');
     if ((includeLocal || multi) && req.partitionable !== true)
       return unavailable(plan, 'No safe partitioning declared');
-    const limit = totalItems - Number(includeLocal);
+    const limit = maxParts - Number(includeLocal);
     if (limit < (multi ? 2 : 1) || eligible.length < (multi ? 2 : 1))
       return unavailable(plan, 'Insufficient nodes or work units', ...excluded);
     // Evaluate single peers and prefixes ranked by end-to-end offload cost.

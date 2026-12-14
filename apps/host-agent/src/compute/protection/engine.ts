@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type {
   ComputeAppliedEnforcementStatus,
@@ -137,6 +138,8 @@ export class ComputeProtectionEngine {
   private timer?: NodeJS.Timeout;
   private ticking = false;
   private readonly statePath: string;
+  private stateWrite = Promise.resolve();
+  private sharingPending = false;
   private effectiveHostCpuMillicores = 1000;
   private sharingState: { resourceSharingEnabled: boolean; configRevision: number; synced: boolean } = {
     resourceSharingEnabled: false,
@@ -223,25 +226,27 @@ export class ComputeProtectionEngine {
     }
   }
 
-  private async persistState(): Promise<void> {
-    try {
+  private persistState(requireConfirmation = false): Promise<void> {
+    // Serialize policy and sharing updates so an older write cannot replace a newer revision.
+    const snapshot = JSON.stringify({
+      policy: this.policy,
+      sharingState: this.sharingState,
+      recoveryRoots: [...this.recoveryRoots],
+      updatedAt: new Date().toISOString(),
+    });
+    const write = this.stateWrite.then(async () => {
       await mkdir(dirname(this.statePath), { recursive: true });
-      await writeFile(
-        this.statePath,
-        JSON.stringify(
-          {
-            policy: this.policy,
-            sharingState: this.sharingState,
-            recoveryRoots: [...this.recoveryRoots],
-            updatedAt: new Date().toISOString(),
-          },
-          null,
-          2,
-        ),
-      );
-    } catch {
-      // Non-fatal in read-only test contexts
-    }
+      const pending = `${this.statePath}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(pending, snapshot, { flag: 'wx', mode: 0o600, flush: true });
+        await rename(pending, this.statePath);
+      } finally {
+        await rm(pending, { force: true });
+      }
+    });
+    // Emergency termination must still run on a read-only filesystem.
+    this.stateWrite = write.catch(() => undefined);
+    return requireConfirmation ? write : this.stateWrite;
   }
 
   async syncSharingState(next: {
@@ -249,15 +254,26 @@ export class ComputeProtectionEngine {
     configRevision: number;
     reclaimActive?: boolean;
   }): Promise<{ resourceSharingEnabled: boolean; configRevision: number; terminatedCount: number }> {
-    this.sharingState = {
-      resourceSharingEnabled: Boolean(next.resourceSharingEnabled),
-      configRevision: Number.isSafeInteger(next.configRevision) ? next.configRevision : this.sharingState.configRevision + 1,
-      synced: true,
-    };
-    await this.persistState();
+    const { configRevision, resourceSharingEnabled } = next;
+    if (!Number.isSafeInteger(configRevision) || configRevision < 1 ||
+        (this.sharingState.synced && (configRevision < this.sharingState.configRevision ||
+          (configRevision === this.sharingState.configRevision && resourceSharingEnabled !== this.sharingState.resourceSharingEnabled)))) {
+      throw new Error('Invalid or stale sharing revision');
+    }
+    if (!next.reclaimActive && !this.sharingPending && this.sharingState.synced &&
+        this.sharingState.configRevision === configRevision) {
+      return { resourceSharingEnabled, configRevision, terminatedCount: 0 };
+    }
+    const requested = { resourceSharingEnabled, configRevision, synced: true };
+    this.sharingPending = true;
+    this.sharingState = requested;
+    await this.persistState(true);
+    if (this.sharingState !== requested) throw new Error('Sharing revision was superseded');
+    this.sharingPending = false;
     let terminatedCount = 0;
-    if (!this.sharingState.resourceSharingEnabled && next.reclaimActive) {
-      terminatedCount = await this.registry.terminateAll('protection');
+    if (!resourceSharingEnabled && next.reclaimActive) {
+      terminatedCount = await this.registry.terminateShared('protection');
+      if (this.sharingState !== requested) throw new Error('Sharing revision was superseded');
     }
     this.recordEvent(
       this.sharingState.resourceSharingEnabled ? 'sharing_enabled' : 'sharing_disabled',
@@ -291,6 +307,7 @@ export class ComputeProtectionEngine {
       return false;
     }
     if (spec.selfOrigin !== true) {
+      if (this.sharingPending) return false;
       if (
         spec.expectedConfigRevision != null &&
         (!this.sharingState.resourceSharingEnabled || spec.expectedConfigRevision !== this.sharingState.configRevision)
@@ -399,7 +416,7 @@ export class ComputeProtectionEngine {
       this.throttleActive = false;
       this.recoveringUntilMs = null;
       this.currentSharedCpuBudgetMillicores = 0;
-      await this.registry.terminateAll('protection');
+      await this.registry.terminateShared('protection');
       if (prev !== 'disabled') {
         this.recordEvent('policy_disabled', prev, 'disabled', 'Resource contribution disabled', null);
       }
@@ -596,8 +613,13 @@ export class ComputeProtectionEngine {
           Math.min(this.policy.maxCpuMillicores, this.effectiveHostCpuMillicores - prodM - headroomM),
         );
         if (Math.abs(dynamicBudget - this.currentSharedCpuBudgetMillicores) >= 100) {
+          if (!await this.cgroups.adjustParentCpuQuota(dynamicBudget).catch(() => false)) {
+            this.state = 'restricted';
+            this.throttleActive = false;
+            this.recordEvent('protection_restricted', prevState, 'restricted', 'CPU quota adjustment failed', { dynamicBudget });
+            return this.getSnapshot();
+          }
           this.currentSharedCpuBudgetMillicores = dynamicBudget;
-          await this.cgroups.adjustParentCpuQuota(dynamicBudget);
           this.recordEvent(
             'cpu_throttling_adjusted',
             prevState,
@@ -621,11 +643,15 @@ export class ComputeProtectionEngine {
             this.recoveringUntilMs = now + this.policy.recoveryStabilizationSec * 1000;
             this.recordEvent('protection_recovering', prevState, 'recovering', `Pressure cleared; stabilizing for ${this.policy.recoveryStabilizationSec}s`, null);
           } else if (now >= this.recoveringUntilMs) {
+            if (!await this.cgroups.adjustParentCpuQuota(this.policy.maxCpuMillicores).catch(() => false)) {
+              this.state = 'restricted';
+              this.recordEvent('protection_restricted', prevState, 'restricted', 'CPU quota restoration failed', null);
+              return this.getSnapshot();
+            }
             this.state = 'normal';
             this.recoveringUntilMs = null;
             this.throttleActive = false;
             this.currentSharedCpuBudgetMillicores = this.policy.maxCpuMillicores;
-            await this.cgroups.adjustParentCpuQuota(this.policy.maxCpuMillicores).catch(() => undefined);
             this.recordEvent('protection_restored', 'recovering', 'normal', 'Stabilization window complete; restored full contribution budget', null);
           } else {
             this.state = 'recovering';

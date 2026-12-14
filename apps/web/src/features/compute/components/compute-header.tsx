@@ -50,6 +50,8 @@ export function ComputeHeader({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [disableDialog, setDisableDialog] = useState(false);
 
+  const sharingPending = schedQ.data && (schedQ.data.sharingCleanupPending ||
+    schedQ.data.appliedSharingRevision !== schedQ.data.configRevision);
   const sharingEnabled = schedQ.data?.resourceSharingEnabled ?? false;
 
   const scopeLabel = poolWide
@@ -92,9 +94,11 @@ export function ComputeHeader({
           {schedQ.data && (
             <div className="flex items-center gap-[0.55rem]">
               <span className={`rounded-[0.35rem] border px-[0.5rem] py-[0.18rem] text-[0.74rem] font-semibold ${
-                sharingEnabled ? 'border-green/45 bg-green/15 text-green' : 'border-line bg-white/5 text-ink-3'
+                sharingPending ? 'border-amber/50 text-amber' : sharingEnabled ? 'border-green/45 bg-green/15 text-green' : 'border-line bg-white/5 text-ink-3'
               }`}>
-                {sharingEnabled ? t('Resource Sharing: ON') : t('Resource Sharing: OFF')}
+                {sharingPending
+                  ? `${t('Sharing')} · ${t('Pending')}`
+                  : sharingEnabled ? t('Resource Sharing: ON') : t('Resource Sharing: OFF')}
               </span>
               {canManageSched && (
                 <button
@@ -146,8 +150,9 @@ export function ComputeHeader({
           onClose={() => setDisableDialog(false)}
           title={t('Disable Cooperative Resource Sharing')}
           body={t('Stopping resource sharing rejects all new incoming peer workloads and stops outgoing offloading while preserving ordinary local execution. Reclaim active shared workloads immediately or let them finish cleanly?')}
-          confirm={t('Disable & Reclaim Active')}
-          onConfirm={() => toggleMut.mutateAsync({ resourceSharingEnabled: false, drainAction: 'reclaim' })}
+          confirm={t('Disable Sharing')}
+          option={t('Disable & Reclaim Now')}
+          onConfirm={(reclaim) => toggleMut.mutateAsync({ resourceSharingEnabled: false, drainAction: reclaim ? 'reclaim' : 'drain' })}
         />
       )}
 

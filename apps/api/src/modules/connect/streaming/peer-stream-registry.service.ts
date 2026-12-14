@@ -15,7 +15,6 @@ export interface ActivePeerStream {
 @Injectable()
 export class PeerStreamRegistryService {
   private readonly streams = new Map<string, ActivePeerStream>();
-  private readonly revokedTicketSessions = new Set<string>();
 
   register(stream: ActivePeerStream): void {
     this.streams.set(stream.sessionId, stream);
@@ -40,7 +39,6 @@ export class PeerStreamRegistryService {
     for (const [sessionId, s] of this.streams.entries()) {
       if (s.peerId !== peerId) continue;
       if (scopeFilter && !scopeFilter.has(s.scope)) continue;
-      this.revokedTicketSessions.add(sessionId);
       try {
         s.close(4003, scopeFilter ? 'Required peer permission was reduced or revoked' : 'Peer trust was revoked');
       } catch {

@@ -7,10 +7,12 @@ import { ComputeCgroupManager } from '../src/compute/cgroups/cgroup-manager.js';
 import { ComputeDiagnosticExecutor } from '../src/compute/diagnostics/executor.js';
 import { ComputeInventoryCollector } from '../src/compute/inventory/collect.js';
 import { ComputeProtectionEngine } from '../src/compute/protection/engine.js';
+import { hostCmd } from '../src/host-cmd.js';
 import { History } from '../src/history.js';
 import { Overview } from '../src/overview.js';
 import { Sampler } from '../src/sampler.js';
 
+const dockerAvailable = (await detectComputeCapabilities()).dockerIsolationSupported;
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
 describe('Servix Compute capability detection', () => {
@@ -55,8 +57,38 @@ describe.skipIf(!isRoot)('Servix Compute OS enforcement & local production prote
   afterAll(async () => {
     protection.stopLoop();
     await executor.terminateAll('emergency_stop').catch(() => undefined);
+    if (cgroups && (await detectComputeCapabilities()).cgroupHierarchy === 'systemd_slice') {
+      const stopped = await hostCmd(['systemctl', 'stop', cgroups.systemdSliceName], 5_000);
+      expect(stopped.code).toBe(0);
+    }
     await rm(stateDir, { recursive: true, force: true }).catch(() => undefined);
     await rm(workspaceBase, { recursive: true, force: true }).catch(() => undefined);
+  });
+
+  it('verifies aggregate limits against the active kernel hierarchy, including swap and tasks', async () => {
+    const result = await cgroups.applyPolicyLimits({
+      enabled: true, policyRevision: 14, maxCpuMillicores: 1500, maxMemoryBytes: 256 * 1024 ** 2,
+      maxDiskReadBps: null, maxDiskWriteBps: null, maxPids: 80, approvedStoragePaths: [workspaceBase],
+    });
+    expect(result).toMatchObject({
+      verified: true, cpuQuotaMillicores: 1500, cpuWeight: 50,
+      memoryMaxBytes: 256 * 1024 ** 2, memorySwapMaxBytes: 0, pidsMax: 80,
+    });
+  });
+
+  it('cannot certify a kernel CPU limit above the requested budget', async () => {
+    const policy = {
+      enabled: true, maxMemoryBytes: 256 * 1024 ** 2, maxDiskReadBps: null,
+      maxDiskWriteBps: null, maxPids: 80, approvedStoragePaths: [workspaceBase],
+    };
+    try {
+      const result = await cgroups.applyPolicyLimits({ ...policy, policyRevision: 15, maxCpuMillicores: 50 });
+      expect(result).toMatchObject({ verified: true, cpuQuotaMillicores: 50 });
+    } finally {
+      // Later diagnostics need room to exercise their own per-workload quotas.
+      const restored = await cgroups.applyPolicyLimits({ ...policy, policyRevision: 16, maxCpuMillicores: 1500 });
+      expect(restored).toMatchObject({ verified: true, cpuQuotaMillicores: 1500 });
+    }
   });
 
   it('enforces CPU quota (cpu.max) on a bounded diagnostic workload and cleans up', async () => {
@@ -75,10 +107,24 @@ describe.skipIf(!isRoot)('Servix Compute OS enforcement & local production prote
       approvedStoragePaths: [workspaceBase],
     });
     expect(res.cleanupStatus).toBe('verified');
-    expect(res.status).toBe('passed');
+    expect(res.status, JSON.stringify([res.errorMessage, res.measurements])).toBe('passed');
     expect(res.appliedLimits.cpuMillicores).toBe(400);
+    expect(Number(res.measurements.iterations)).toBeGreaterThan(0);
     expect(Number(res.measurements.effectiveCpuMillicores)).toBeLessThanOrEqual(620);
   }, 20_000);
+
+  it.runIf(dockerAvailable)('reads CPU use and limits from the Docker diagnostic cgroup', async () => {
+    const res = await executor.runDiagnostic({
+      runId: 'test-docker-cpu', allocationId: `docker-cpu-${process.pid}`, template: 'cpu_quota_verify',
+      runtime: 'docker', cpuMillicores: 250, memoryBytes: 96 * 1024 ** 2,
+      storageBytes: 16 * 1024 ** 2, diskReadBps: null, diskWriteBps: null, pidsLimit: 16, durationSec: 3,
+      approvedStoragePaths: [workspaceBase],
+    });
+    expect(res.cleanupStatus).toBe('verified');
+    expect(res.status, JSON.stringify([res.errorMessage, res.measurements])).toBe('passed');
+    expect(res.appliedLimits).toMatchObject({ cpuMillicores: 250, pidsMax: 16, memoryMaxBytes: 96 * 1024 ** 2 });
+    expect(Number(res.measurements.cpuUsageUsec)).toBeGreaterThan(0);
+  }, 25_000);
 
   it('enforces memory limit (memory.max / memory.high / swap=0) and releases cleanly', async () => {
     const res = await executor.runDiagnostic({
@@ -98,7 +144,8 @@ describe.skipIf(!isRoot)('Servix Compute OS enforcement & local production prote
     expect(res.cleanupStatus).toBe('verified');
     expect(res.appliedLimits.memoryMaxBytes).toBe(64 * 1024 * 1024);
     expect(res.appliedLimits.memorySwapMaxBytes).toBe(0);
-    expect(res.status).toBe('passed');
+    expect(Number(res.measurements.memoryHighEvents) + Number(res.measurements.memoryOomKillEvents)).toBeGreaterThan(0);
+    expect(res.status, JSON.stringify([res.errorMessage, res.measurements])).toBe('passed');
   }, 20_000);
 
   it('enforces pids.max process limit without host impact', async () => {
@@ -118,7 +165,8 @@ describe.skipIf(!isRoot)('Servix Compute OS enforcement & local production prote
     });
     expect(res.cleanupStatus).toBe('verified');
     expect(res.appliedLimits.pidsMax).toBe(6);
-    expect(res.status).toBe('passed');
+    expect(Number(res.measurements.spawnRejectedCount)).toBeGreaterThan(0);
+    expect(res.status, JSON.stringify([res.errorMessage, res.measurements])).toBe('passed');
   }, 20_000);
 
   it('runs bounded disk I/O diagnostic inside isolated workspace and cleans up', async () => {
@@ -137,7 +185,7 @@ describe.skipIf(!isRoot)('Servix Compute OS enforcement & local production prote
       approvedStoragePaths: [workspaceBase],
     });
     expect(res.cleanupStatus).toBe('verified');
-    expect(res.status).toBe('passed');
+    expect(res.status, JSON.stringify([res.errorMessage, res.measurements])).toBe('passed');
     expect(Number(res.measurements.writtenBytes)).toBe(16 * 1024 * 1024);
   }, 20_000);
 

@@ -56,7 +56,7 @@ export async function finishCleanup(
         where: {
           organizationId: orgId,
           allocationId,
-          state: { in: ['preparing', 'running', 'collecting_results'] },
+          state: { in: ['preparing', 'running'] },
         },
         data: {
           state: 'preempted',

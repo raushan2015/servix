@@ -136,7 +136,7 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
         OR: [
           { state: 'reconciling' },
           { state: { in: ['requested', 'accepted', 'active'] }, expiresAt: { lte: now } },
-          ...(startup ? [{ allocation: { is: { state: { in: activeAllocationStates } } } }] : []),
+          ...(startup ? [{ allocation: { is: { workloadCategory: 'diagnostic', state: { in: activeAllocationStates } } } }] : []),
         ],
       },
       select: { id: true },
@@ -146,7 +146,8 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
       const allocation = await this.prisma.$transaction(async (tx) => {
         const row = await lockReservation(tx, id, orgId);
         if (!row) return null;
-        const stale = startup && row.allocation && activeAllocationStates.includes(row.allocation.state);
+        // The workload and service supervisors reattach to live leases after an API restart.
+        const stale = startup && row.allocation?.workloadCategory === 'diagnostic' && activeAllocationStates.includes(row.allocation.state);
         const expired = ['requested', 'accepted', 'active'].includes(row.state) && row.expiresAt <= now;
         if (!stale && !expired && row.state !== 'reconciling') return null;
         if (!needsCleanup(row.allocation)) {
@@ -277,8 +278,8 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
     for (const r of rows) {
       if (r.state === 'accepted' && r.expiresAt <= now) continue;
       for (const gIdx of r.allocatedGpuIndices ?? []) allocatedGpuIndices.add(gIdx);
+      activeWorkloadsCount++;
       if (r.state === 'active' || r.state === 'reconciling') {
-        activeWorkloadsCount++;
         committedCpuMillicores += r.cpuMillicores;
         committedMemoryBytes += Number(r.memoryBytes);
         committedStorageBytes += Number(r.storageBytes);

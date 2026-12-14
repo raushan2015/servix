@@ -10,7 +10,7 @@ import { CONNECT_FULL_ADMIN_SCOPES } from '@servix/types';
 import { hashPassword } from 'better-auth/crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, inject } from 'vitest';
-import { Client, hostCompany, newMember } from './client.js';
+import { hostCompany, newMember } from './client.js';
 
 async function eventually<T>(fn: () => Promise<T>, timeoutMs = 10_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -62,7 +62,7 @@ class DirectClient {
     this.cookie = [...jar.values()].join('; ');
     const text = await res.text();
     const json = res.headers.get('content-type')?.includes('json');
-    return { status: res.status, body: text ? (json ? JSON.parse(text) : text) : undefined };
+    return { status: res.status, body: (text ? (json ? JSON.parse(text) : text) : undefined) as T };
   }
 
   get = <T = any>(p: string) => this.req<T>('GET', `/api/v1${p}`);
@@ -216,6 +216,9 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
           });
         }
 
+        if (req.method === 'POST' && url.pathname === '/v1/compute/sharing/sync') {
+          return sendJson({ resourceSharingEnabled: body.resourceSharingEnabled, configRevision: body.configRevision });
+        }
         if (req.method === 'POST' && url.pathname === '/v1/compute/policy/sync') {
           localPolicyEnabled = Boolean(body.enabled);
           localEmergencyStop = Boolean(body.emergencyStopActive);
@@ -375,7 +378,7 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
     await prisma2.$disconnect();
 
     peer2Port = await freePort();
-    peer2Proc = spawn(process.execPath, ['dist-test/main.js'], {
+    peer2Proc = spawn(process.execPath, ['--trace-deprecation', 'dist-test/main.js'], {
       cwd: resolve(import.meta.dirname, '..'),
       env: {
         SERVIX_SKILLS_DIR: '/nonexistent/servix-skills',
@@ -627,6 +630,22 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
         leaseSeconds: 60,
       });
 
+    // Hold only this fixture's policy row. A timeout must not leave an accepted reservation.
+    const blocker = new pg.Client({ connectionString: peer2DbUrl });
+    const blockedKey = 'locked-' + randomUUID();
+    await blocker.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT id FROM compute_contribution_policy WHERE "organizationId" = $1 FOR UPDATE', [peer2Owner.orgId]);
+      const blocked = await rReq(blockedKey);
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.code).toBe('RESERVATION_CONTENTION');
+      expect((await blocker.query('SELECT id FROM compute_reservation WHERE "idempotencyKey" = $1', [blockedKey])).rowCount).toBe(0);
+    } finally {
+      await blocker.query('ROLLBACK');
+      await blocker.end();
+    }
+
     const [resA, resB] = await Promise.all([rReq(`conc-a-${randomUUID()}`), rReq(`conc-b-${randomUUID()}`)]);
     const statuses = [resA.status, resB.status].sort();
     expect(statuses).toEqual([200, 409]);
@@ -646,6 +665,13 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
     });
     expect(replay.status).toBe(200);
     expect(replay.body.id).toBe(acceptedResv.id);
+
+    const conflicting = await peer2Owner.client.post('/compute/reservations', {
+      idempotencyKey: acceptedResv.idempotencyKey, workloadCategory: 'diagnostic', runtime: 'restricted_host',
+      cpuMillicores: 500, memoryBytes: 512 * 1024 * 1024, storageBytes: 64 * 1024 * 1024,
+      pidsLimit: 16, leaseSeconds: 60,
+    });
+    expect(conflicting.status).toBe(409);
 
     // Renew & release reservation
     const renew = await peer2Owner.client.post(`/compute/reservations/${acceptedResv.id}/renew`, { leaseSeconds: 120 });
@@ -701,8 +727,24 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
     expect(cleared.status).toBe(200);
     expect(cleared.body.emergencyStopActive).toBe(false);
 
-    // Revoking Peer 1 on Peer 2 immediately blocks remote Compute operations
-    await peer2Owner.client.post(`/connect/peers/${peer1IdOnPeer2}/revoke`, {});
+    // Model one held and one executing inbound allocation across trust revocation.
+    const db = createPrismaClient(peer2DbUrl);
+    const ids = [randomUUID(), randomUUID()];
+    try {
+      for (const [index, id] of ids.entries()) {
+        await db.computeReservation.create({ data: {
+          id, organizationId: peer2Owner.orgId, idempotencyKey: id, requestingInstallationId: peer1IdentityId,
+          destinationInstallationId: peer2IdentityId, state: index ? 'active' : 'accepted',
+          cpuMillicores: 50, memoryBytes: 16n * 1024n ** 2n, expiresAt: new Date(Date.now() + 60000),
+        } });
+      }
+      expect((await peer2Owner.client.post(`/connect/peers/${peer1IdOnPeer2}/revoke`, {})).status).toBe(200);
+      expect((await db.computePeerGrant.findUniqueOrThrow({ where: { peerId: peer1IdOnPeer2 } })).enabled).toBe(false);
+      expect((await db.computeReservation.findUniqueOrThrow({ where: { id: ids[0]! } })).state).toBe('revoked');
+      expect((await db.computeReservation.findUniqueOrThrow({ where: { id: ids[1]! } })).state).toBe('reconciling');
+    } finally {
+      await db.$disconnect();
+    }
     const afterRevoke = await p1Owner.client.post(`/connect/peers/${peer2IdOnPeer1}/operations/get.compute.policy`, {
       operationUuid: randomUUID(),
     });

@@ -1,3 +1,4 @@
+import { revokePeerReservations } from '../../compute/reservations/revoke-peer-reservations.js';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { ConnectEventRecorder } from '../shared/connect-event-recorder.js';
@@ -15,6 +16,12 @@ export class HandlePeerRevokeCommand {
   async execute(ctx: AuthenticatedPeerContext, reason?: string): Promise<{ ok: true }> {
     this.streamRegistry.terminateByPeer(ctx.peer.id);
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_contribution_policy WHERE "organizationId" = ${ctx.identity.organizationId} FOR UPDATE`;
+      await tx.computePeerGrant.updateMany({
+        where: { organizationId: ctx.identity.organizationId, peerId: ctx.peer.id },
+        data: { enabled: false, revokedAt: new Date() },
+      });
+      await revokePeerReservations(tx, ctx.identity.organizationId, ctx.peer.peerInstallationId);
       await tx.connectPeerGrant.deleteMany({ where: { peerId: ctx.peer.id } });
       await tx.connectPermissionRequest.updateMany({
         where: { peerId: ctx.peer.id, status: 'pending_approval' },

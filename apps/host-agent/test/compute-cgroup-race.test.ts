@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as capabilities from '../src/compute/capabilities/detect.js';
 import { ComputeCgroupManager } from '../src/compute/cgroups/cgroup-manager.js';
 import { removeIsolatedWorkspace } from '../src/compute/isolation/workspace.js';
+import { DockerImagePreparer } from '../src/compute/runtime/image-preparer.js';
 import { DockerWorkloadDriver } from '../src/compute/runtime/docker-driver.js';
 import * as docker from '../src/compute/runtime/docker-inspect.js';
 
@@ -59,7 +60,7 @@ describe('cgroup teardown during Docker startup', () => {
       cgroupfsBaseDir: join(root, 'cgroups'),
     });
     vi.mocked(docker.dockerCommand).mockResolvedValue({ code: 0, out: `${digest}|["alpine@${digest}"]|1048576`, err: '' });
-    driver = new DockerWorkloadDriver(groups, () => [root]);
+    driver = new DockerWorkloadDriver(groups, () => [root], undefined, new DockerImagePreparer(root));
     await driver.prepare(spec);
     vi.mocked(docker.dockerCommandOk)
       .mockResolvedValueOnce('systemd 2')
@@ -124,6 +125,13 @@ describe('cgroup teardown during Docker startup', () => {
     expect(readFile).toHaveBeenCalledWith(expect.stringMatching(/cpu[.]max$/), 'utf8');
     expect(docker.inspectContainer).toHaveBeenNthCalledWith(2, containerId, id);
     await expect(driver.terminate(id)).resolves.toMatchObject({ ok: true });
+  });
+
+  it('waits for the Engine to publish exit after the kernel has removed the cgroup', async () => {
+    const result = startup('running', 'ENOENT');
+    vi.mocked(docker.inspectContainer).mockResolvedValue(inspection('exited'));
+    await expect(result).resolves.toMatchObject({ state: 'exited', exitCode: 0 });
+    expect(docker.inspectContainer).toHaveBeenNthCalledWith(3, containerId, id);
   });
 
   it.each(['running', null])('fails closed on ENODEV with status %s', async (status) => {

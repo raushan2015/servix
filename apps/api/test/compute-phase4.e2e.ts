@@ -1,3 +1,4 @@
+import { stopFixtureSlice } from './setup/compute-slice.js';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
@@ -118,6 +119,7 @@ async function startRealHostAgentHarness(tag: string, cgroupSuffix: string): Pro
     failCleanup: false,
   };
 
+  cgroupSuffix += randomUUID().slice(0, 8);
   const cleanSuffix = `${tag}${cgroupSuffix}`.replace(/[^a-zA-Z0-9]/g, '');
   const cgroups = new ComputeCgroupManager({
     cgroupfsBaseDir: `/sys/fs/cgroup/servix-e2e-${tag}-${cgroupSuffix}`,
@@ -253,6 +255,9 @@ async function startRealHostAgentHarness(tag: string, cgroupSuffix: string): Pro
           });
         }
 
+        if (req.method === 'POST' && url.pathname === '/v1/compute/sharing/sync') {
+          return okJson({ resourceSharingEnabled: body.resourceSharingEnabled, configRevision: body.configRevision });
+        }
         if (req.method === 'POST' && url.pathname === '/v1/compute/policy/sync') {
           state.enabled = Boolean(body.enabled);
           state.emergencyStop = Boolean(body.emergencyStopActive);
@@ -391,6 +396,7 @@ async function startRealHostAgentHarness(tag: string, cgroupSuffix: string): Pro
       await registry.terminateAll('emergency_stop').catch(() => undefined);
       server.closeAllConnections?.();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      await stopFixtureSlice(cgroups.systemdSliceName);
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     },
   };
@@ -416,7 +422,6 @@ interface SpawnedNode {
 const activeProcs = new Set<ChildProcess>();
 const activeDbs: Array<{ dbName: string; adminUrl: string }> = [];
 let sharedRedisBaseUrl = '';
-let ephemeralRedisProc: ChildProcess | undefined;
 
 async function startEphemeralRedis(): Promise<string> {
   if (process.env.TEST_REDIS_URL) return process.env.TEST_REDIS_URL;
@@ -424,7 +429,6 @@ async function startEphemeralRedis(): Promise<string> {
   const proc = spawn('redis-server', ['--port', String(port), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no', '--dir', tmpdir()], {
     stdio: 'ignore',
   });
-  ephemeralRedisProc = proc;
   activeProcs.add(proc);
   const { createConnection } = await import('node:net');
   const deadline = Date.now() + 10_000;
@@ -846,6 +850,7 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
       const d = Buffer.from(String(n));
       return {
         name: `local-ref-${n}`,
+        idempotencyKey: `local-ref-${n}`,
         category: 'data_processing' as const,
         runtime: 'docker' as const,
         image: pinnedAlpine,
@@ -909,6 +914,23 @@ describe('Servix Compute Phase 4 — 3-Installation Cooperative Execution & Secu
     const ov = await nodeA!.client.get('/compute/overload');
     expect(ov.status).toBe(200);
     expect(['overloaded', 'requesting_assistance']).toContain(ov.body.state);
+
+    // A conflict on the last insert must roll back the entire batch and its first task.
+    const rejected = await nodeA!.client.post('/compute/batches', {
+      name: 'rollback-on-conflict', category: 'data_processing', preserveOrder: true,
+      tasks: [
+        { ...baselineTasks[0], idempotencyKey: 'rollback-probe', name: 'rollback-probe' },
+        baselineTasks[0],
+      ],
+    });
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.code).toBe('BATCH_TASK_CONFLICT');
+    expect((await nodeA!.client.get('/compute/workloads?limit=10')).body).not.toContainEqual(
+      expect.objectContaining({ name: 'rollback-probe' }),
+    );
+    expect((await nodeA!.client.get('/compute/batches?limit=10')).body).not.toContainEqual(
+      expect.objectContaining({ name: 'rollback-on-conflict' }),
+    );
 
     // 3. Submit 100-task computational batch on overloaded Server A
     const coopStart = Date.now();

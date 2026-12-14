@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ComputeCgroupManager } from '../src/compute/cgroups/cgroup-manager.js';
 import { collectOutputManifest, stageArtifacts } from '../src/compute/isolation/artifacts.js';
+import { DockerImagePreparer } from '../src/compute/runtime/image-preparer.js';
 import { DockerWorkloadDriver } from '../src/compute/runtime/docker-driver.js';
 
 const exec = promisify(execFile);
@@ -50,7 +51,7 @@ describe('general-purpose Docker workloads', () => {
     driver = new DockerWorkloadDriver(new ComputeCgroupManager({
       systemdSliceName: `servix-runtimetest${process.pid}.slice`,
       cgroupfsBaseDir: `/sys/fs/cgroup/servix-runtimetest${process.pid}`,
-    }), () => [root], () => true);
+    }), () => [root], () => true, new DockerImagePreparer(root));
   });
   afterEach(async () => {
     try {
@@ -99,6 +100,25 @@ describe('general-purpose Docker workloads', () => {
     await expect(driver.prepare({
       ...allocation, maxStorageBytes: 1024 ** 2, inputs: [artifact('one', data), artifact('two', data)],
     })).rejects.toThrow();
+  });
+
+  it('enforces the aggregate cache budget for inline input staging', async () => {
+    await expect(stageArtifacts(root, join(root, 'inputs'), [artifact('x', '12345')], 128, 4))
+      .rejects.toThrow(/storage ceiling/);
+  });
+
+  it('keeps staged inputs readable by the isolated user under a restrictive agent umask', async () => {
+    const inputs = join(root, 'inputs');
+    await mkdir(inputs, { mode: 0o700 });
+    const mask = process.umask(0o077);
+    try {
+      await stageArtifacts(root, inputs, [artifact('dir/sub/runner.mjs', 'test')], 1024);
+    } finally {
+      process.umask(mask);
+    }
+    expect((await stat(join(inputs, 'dir/sub/runner.mjs'))).mode & 0o777).toBe(0o444);
+    expect((await stat(join(inputs, 'dir'))).mode & 0o001).toBe(1);
+    expect((await stat(inputs)).mode & 0o777).toBe(0o700);
   });
 
   it('refuses a damaged cached artifact even when its filename matches the requested hash', async () => {

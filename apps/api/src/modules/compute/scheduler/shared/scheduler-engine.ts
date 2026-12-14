@@ -274,7 +274,7 @@ export function resolveNetworkConfidence(
   if (!net) return assumedBandwidthBytesPerSec != null ? 'estimated' : 'unknown';
   if (net.networkConfidence) return net.networkConfidence;
   if (net.throughputBytesPerSec != null && net.measurementSource === 'measured') return 'measured';
-  if (net.throughputBytesPerSec != null && net.measurementSource === 'probe') return 'measured';
+  if (net.throughputBytesPerSec != null && net.measurementSource === 'probe') return 'estimated';
   if (net.rttMs != null || assumedBandwidthBytesPerSec != null) return 'estimated';
   return 'unknown';
 }
@@ -327,9 +327,13 @@ export function scoreCandidateNodes(
         : networkConfidence === 'historical' && net?.throughputBytesPerSec != null
           ? Math.round(net.throughputBytesPerSec * 0.85)
           : null;
+    // Permit a recent bounded probe for small jobs only, priced at half the observed RPC rate.
+    const smallProbe = net?.measurementSource === 'probe' && networkConfidence === 'estimated' &&
+      (net.sampleAgeMs ?? Infinity) <= 120_000 && (net.throughputBytesPerSec ?? 0) > 0 &&
+      uncachedInputBytes + expectedOutputBytes <= 64 * 1024;
     const bw = Math.max(
       8_192,
-      verifiedBps ?? item.assumedBandwidthBytesPerSec ?? defaultClassBandwidth(connClass),
+      verifiedBps ?? (smallProbe ? net!.throughputBytesPerSec! / 2 : null) ?? item.assumedBandwidthBytesPerSec ?? defaultClassBandwidth(connClass),
     );
     const baseRtt = node.isLocal ? 0 : (net?.rttMs ?? 25);
     const rttMs = node.isLocal ? 0 : networkConfidence === 'historical' ? baseRtt + 10 : baseRtt;
@@ -549,7 +553,10 @@ export function scoreCandidateNodes(
     const coordinationOverheadMs = 90 + rttMs * 2;
     const envPrepMs = item.imageCachedOnPeer === false ? 5000 : 120;
     const remoteQueueWaitMs = cap.activeWorkloadsCount * 350;
-    const peerCpuSpeedRatio = Math.max(0.5, Math.min(2.0, (inv.cpu.effectiveMillicores / Math.max(1000, localInv?.cpu.effectiveMillicores ?? inv.cpu.effectiveMillicores))));
+    // Host-wide core count cannot increase the CPU quota of one container.
+    const localQuota = Math.min(req.cpuMillicores, localInv?.cpu.effectiveMillicores ?? req.cpuMillicores);
+    const peerQuota = Math.min(req.cpuMillicores, inv.cpu.effectiveMillicores);
+    const peerCpuSpeedRatio = Math.max(0.5, Math.min(2, peerQuota / Math.max(1, localQuota)));
     const remoteComputeMs = item.historicalPeerDurationMs ?? Math.round((baselineComputeMs * (1 + cpuUtil / 200)) / peerCpuSpeedRatio);
     const aggregationMs = req.distributionStrategy === 'parallel_batch' ? 35 : 15;
     const estimatedRemoteCompletionMs =
@@ -581,7 +588,7 @@ export function scoreCandidateNodes(
       enforceBenefitGate &&
       localCanRun &&
       (networkConfidence === 'unknown' ||
-        (networkConfidence === 'estimated' && item.requireVerifiedNetworkConfidence !== false))
+        (networkConfidence === 'estimated' && item.requireVerifiedNetworkConfidence !== false && !(smallProbe && !item.requireVerifiedNetworkConfidence)))
     ) {
       reject(
         `Network measurement confidence is "${networkConfidence}"; preferring local execution where feasible`,

@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ComputeSchedulerConfig } from '@servix/database';
 import type {
-  ComputeNodeSummary,
   ComputeOverloadDimension,
   ComputeOverloadState,
   ComputeOverloadStatusView,
@@ -18,6 +17,8 @@ import type {
 } from '@servix/validation';
 import { currentActor } from '../../../core/context/request-context.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
+import { problem } from '../../../core/errors/problem.js';
+import { ReleaseComputeReservationCommand } from '../reservations/commands/release-reservation.command.js';
 import { DomainEventBus } from '../../../core/events/domain-event-bus.js';
 import { HostAgentClient } from '../../../core/host-agent/host-agent.client.js';
 import { ConnectIdentityService } from '../../connect/shared/connect-identity.service.js';
@@ -39,6 +40,7 @@ export class ComputeSchedulerService {
     private readonly networkMonitor: ComputeNetworkMonitorService,
     private readonly hostAgent: HostAgentClient,
     private readonly bus: DomainEventBus,
+    private readonly releaseReservation: ReleaseComputeReservationCommand,
   ) {}
 
   async ensureConfig(orgId: string): Promise<ComputeSchedulerConfig> {
@@ -83,38 +85,99 @@ export class ComputeSchedulerService {
           })
         : Promise.resolve(0),
     ]);
-    return mapSchedulerConfig(cfg, { workloads, replicas });
+    return {
+      ...mapSchedulerConfig(cfg, { workloads, replicas }),
+      appliedSharingRevision: this.confirmedRevision(cfg),
+      sharingCleanupPending: Boolean(cfg.pendingSharingAction),
+    };
   }
 
-  private async syncHostSharingState(enabled: boolean, configRevision: number, reclaimActive: boolean): Promise<void> {
-    await this.hostAgent
-      .post('/v1/compute/sharing/sync', {
-        resourceSharingEnabled: enabled,
-        configRevision,
-        reclaimActive,
-      })
-      .catch(() => undefined);
+  private drainReplica?: (orgId: string, replicaId: string, mode: 'drain' | 'reclaim') => Promise<void>;
+  private applied?: { id: string; revision: number; at: number };
+  private readonly sharingSyncs = new Map<string, Promise<void>>();
+
+  private confirmedRevision(cfg: ComputeSchedulerConfig) {
+    if (!this.applied || this.applied.id !== cfg.id || Date.now() - this.applied.at >= 60_000) return null;
+    return this.applied.revision;
+  }
+
+  registerReplicaDrain(handler: NonNullable<ComputeSchedulerService['drainReplica']>) {
+    this.drainReplica = handler;
+  }
+
+  private async syncHost(cfg: ComputeSchedulerConfig): Promise<void> {
+    if (cfg.configRevision === this.confirmedRevision(cfg)) return;
+    // Older agents treat reclaimActive as a global stop. Release by reservation below.
+    const applied = await this.hostAgent.post<{ resourceSharingEnabled: boolean; configRevision: number }>(
+      '/v1/compute/sharing/sync',
+      { resourceSharingEnabled: cfg.resourceSharingEnabled, configRevision: cfg.configRevision, reclaimActive: false },
+    );
+    if (applied.configRevision !== cfg.configRevision || applied.resourceSharingEnabled !== cfg.resourceSharingEnabled) {
+      throw problem(503, 'SHARING_SYNC_PENDING', 'Host did not confirm the requested sharing revision');
+    }
+    if (this.applied?.id !== cfg.id || this.applied.revision <= cfg.configRevision) {
+      this.applied = { id: cfg.id, revision: cfg.configRevision, at: Date.now() };
+    }
+  }
+
+  async reconcileSharing(cfg: ComputeSchedulerConfig): Promise<void> {
+    const key = `${cfg.id}:${cfg.configRevision}`;
+    const existing = this.sharingSyncs.get(key);
+    if (existing) return existing;
+    const sync = this.applySharing(cfg);
+    this.sharingSyncs.set(key, sync);
+    try {
+      await sync;
+    } finally {
+      this.sharingSyncs.delete(key);
+    }
+  }
+
+  private async applySharing(cfg: ComputeSchedulerConfig) {
+    const mode = cfg.pendingSharingAction;
+    const actions = [this.syncHost(cfg)];
+    if (!cfg.resourceSharingEnabled && (mode === 'drain' || mode === 'reclaim')) {
+      actions.push(this.handleSharingDisabled(cfg.organizationId, cfg.installationId, mode));
+    }
+    const results = await Promise.allSettled(actions);
+    if (results.some((result) => result.status === 'rejected')) {
+      throw problem(503, 'SHARING_SYNC_PENDING', 'Sharing configuration saved, but host synchronization or cleanup remains unconfirmed');
+    }
+    if (mode) {
+      await this.prisma.computeSchedulerConfig.updateMany({
+        where: { id: cfg.id, configRevision: cfg.configRevision, pendingSharingAction: mode },
+        data: { pendingSharingAction: null },
+      });
+    }
+  }
+
+  private configVersion(cfg: ComputeSchedulerConfig, enabled?: boolean, action = 'drain') {
+    if (cfg.pendingSharingAction && (enabled === true ||
+        (enabled === false && cfg.pendingSharingAction === 'reclaim' && action !== 'reclaim'))) {
+      throw problem(409, 'SHARING_SYNC_PENDING', 'Wait for the pending sharing cleanup to finish');
+    }
+    return { id: cfg.id, configRevision: cfg.configRevision };
+  }
+
+  private configConflict(error: unknown): never {
+    if ((error as { code?: string })?.code === 'P2025') {
+      throw problem(409, 'SCHEDULER_CONFIG_CHANGED', 'Scheduler settings changed concurrently. Refresh and retry');
+    }
+    throw error;
   }
 
   async toggleResourceSharing(orgId: string, input: ToggleResourceSharingInput): Promise<ComputeSchedulerConfigView> {
     const cfg = await this.ensureConfig(orgId);
     const updated = await this.prisma.computeSchedulerConfig.update({
-      where: { id: cfg.id },
+      where: this.configVersion(cfg, input.resourceSharingEnabled, input.drainAction),
       data: {
         resourceSharingEnabled: input.resourceSharingEnabled,
+        pendingSharingAction: input.resourceSharingEnabled ? null : input.drainAction,
         configRevision: { increment: 1 },
       },
-    });
+    }).catch((error: unknown) => this.configConflict(error));
 
-    await this.syncHostSharingState(
-      updated.resourceSharingEnabled,
-      updated.configRevision,
-      !updated.resourceSharingEnabled && input.drainAction === 'reclaim',
-    );
-
-    if (!input.resourceSharingEnabled) {
-      await this.handleSharingDisabled(orgId, updated.installationId, input.drainAction);
-    }
+    await this.reconcileSharing(updated);
 
     await this.policyService.refreshLocalSnapshot(orgId).catch(() => undefined);
     this.bus.emit('compute.sharing_toggled', {
@@ -124,7 +187,7 @@ export class ComputeSchedulerService {
       enabled: updated.resourceSharingEnabled,
       drainAction: input.drainAction,
     });
-    return mapSchedulerConfig(updated);
+    return { ...mapSchedulerConfig(updated), appliedSharingRevision: this.confirmedRevision(updated), sharingCleanupPending: false };
   }
 
   private async handleSharingDisabled(orgId: string, installationId: string, drainAction: 'drain' | 'reclaim'): Promise<void> {
@@ -154,41 +217,39 @@ export class ComputeSchedulerService {
       },
     });
 
-    if (drainAction === 'drain') {
-      await this.prisma.computeServiceReplica?.updateMany({
-        where: {
-          organizationId: orgId,
-          state: { in: ['starting', 'healthy', 'degraded'] },
-          isLocal: false,
-        },
-        data: { state: 'draining', weight: 0 },
-      });
-    } else if (drainAction === 'reclaim') {
-      const activeIncoming = await this.prisma.computeReservation.findMany({
-        where: {
-          organizationId: orgId,
-          destinationInstallationId: installationId,
-          requestingInstallationId: { not: installationId },
-          state: { in: ['active', 'reconciling'] },
-        },
-        include: { allocation: true },
-      });
-      for (const r of activeIncoming) {
-        if (r.allocation) {
-          const endpoint = r.allocation.workloadCategory === 'diagnostic' ? 'diagnostics' : 'workloads';
-          await this.hostAgent.post(`/v1/compute/${endpoint}/terminate`, { allocationId: r.allocation.id }).catch(() => undefined);
-        }
-      }
-      await this.prisma.computeServiceReplica?.updateMany({
-        where: {
-          organizationId: orgId,
-          state: { in: ['starting', 'healthy', 'degraded', 'draining'] },
-          isLocal: false,
-        },
-        data: { state: 'reclaimed', healthStatus: 'unhealthy', weight: 0 },
-      });
-      await this.policyService.startupReconcile().catch(() => undefined);
+    const incoming = drainAction === 'reclaim'
+      ? await this.prisma.computeReservation.findMany({
+          where: {
+            organizationId: orgId, destinationInstallationId: installationId,
+            requestingInstallationId: { not: installationId },
+            state: { in: ['active', 'reconciling'] },
+          },
+          select: { id: true },
+        })
+      : [];
+    const outbound = await this.prisma.computeServiceReplica.findMany({
+      where: {
+        organizationId: orgId, isLocal: false,
+        state: { in: ['starting', 'healthy', 'degraded', 'draining'] },
+      },
+      select: { id: true },
+    });
+    const actions = [
+      ...incoming.map(({ id }) => async () => {
+        const released = await this.releaseReservation.executeInternal(id, orgId);
+        if (released.state === 'reconciling') throw new Error('Reservation is still reconciling');
+      }),
+      ...outbound.map(({ id }) => async () => {
+        if (!this.drainReplica) throw new Error('Replica controller is unavailable');
+        await this.drainReplica(orgId, id, drainAction);
+      }),
+    ];
+    let incomplete = false;
+    for (let index = 0; index < actions.length; index += 4) {
+      const batch = await Promise.allSettled(actions.slice(index, index + 4).map(run => run()));
+      if (batch.some(result => result.status === 'rejected')) incomplete = true;
     }
+    if (incomplete) throw new Error('Sharing cleanup incomplete');
   }
 
   async updateConfig(orgId: string, input: UpdateComputeSchedulerConfigInput): Promise<ComputeSchedulerConfigView> {
@@ -201,9 +262,12 @@ export class ComputeSchedulerService {
           ? !['disabled', 'manual'].includes(nextMode)
           : cfg.automaticSchedulingEnabled;
     const updated = await this.prisma.computeSchedulerConfig.update({
-      where: { id: cfg.id },
+      where: this.configVersion(cfg, input.resourceSharingEnabled, input.drainAction),
       data: {
-        ...(input.resourceSharingEnabled !== undefined ? { resourceSharingEnabled: input.resourceSharingEnabled } : {}),
+        ...(input.resourceSharingEnabled !== undefined ? {
+          resourceSharingEnabled: input.resourceSharingEnabled,
+          pendingSharingAction: input.resourceSharingEnabled ? null : input.drainAction ?? 'drain',
+        } : {}),
         mode: nextMode,
         automaticSchedulingEnabled: nextAutomatic,
         consumptionEnabled: input.consumptionEnabled ?? cfg.consumptionEnabled,
@@ -238,14 +302,9 @@ export class ComputeSchedulerService {
         minEstimatedImprovementPct: input.minEstimatedImprovementPct ?? cfg.minEstimatedImprovementPct,
         configRevision: { increment: 1 },
       },
-    });
-    await this.syncHostSharingState(
-      updated.resourceSharingEnabled,
-      updated.configRevision,
-      !updated.resourceSharingEnabled && input.drainAction === 'reclaim',
-    );
+    }).catch((error: unknown) => this.configConflict(error));
+    await this.reconcileSharing(updated);
     if (input.resourceSharingEnabled === false && cfg.resourceSharingEnabled) {
-      await this.handleSharingDisabled(orgId, updated.installationId, input.drainAction ?? 'drain');
       this.bus.emit('compute.sharing_toggled', {
         orgId,
         actor: currentActor(),
@@ -271,7 +330,7 @@ export class ComputeSchedulerService {
       consumptionEnabled: updated.consumptionEnabled,
       assistanceEnabled: updated.assistanceEnabled,
     });
-    return mapSchedulerConfig(updated);
+    return { ...mapSchedulerConfig(updated), appliedSharingRevision: this.confirmedRevision(updated), sharingCleanupPending: false };
   }
 
   async evaluateOverload(
@@ -443,8 +502,80 @@ export class ComputeSchedulerService {
     };
   }
 
+  async placementSnapshot(opts: {
+    orgId: string;
+    overload?: ComputeOverloadStatusView & { dimensions: ComputeOverloadDimension[] };
+    refreshPeers?: boolean;
+    persistDecision?: boolean;
+  }) {
+    const cfg = await this.ensureConfig(opts.orgId);
+    const overload = opts.overload ?? await this.evaluateOverload(opts.orgId, { recordTransition: opts.persistDecision !== false });
+    const pool = await this.poolQuery.runForOrg(opts.orgId, { refreshPeers: opts.refreshPeers ?? false });
+
+    const identity = await this.identityService.ensureIdentity(opts.orgId);
+    const peers = await this.prisma.connectPeer.findMany({ where: { organizationId: opts.orgId, trustStatus: 'trusted' } });
+    if (opts.refreshPeers !== false) {
+      await Promise.allSettled(
+        peers.filter((p) => p.availabilityStatus === 'online').map((p) => this.networkMonitor.maybeProbePeer(identity, p)),
+      );
+    }
+    const netByInstall = new Map(peers.map((p) => [p.peerInstallationId, this.networkMonitor.getPeerMetrics(p)]));
+
+    const failureRows = await this.prisma.computeExecutionAttempt.groupBy({
+      by: ['executionInstallationId'],
+      where: {
+        organizationId: opts.orgId,
+        state: { in: ['failed', 'preempted'] },
+        createdAt: { gte: new Date(Date.now() - 15 * 60_000) },
+      },
+      _count: { _all: true },
+    });
+    const penaltyByInstall = new Map(failureRows.map((r) => [r.executionInstallationId, r._count._all]));
+
+    return {
+      cfg, overload, pool, netByInstall, penaltyByInstall,
+      histories: new Map<string, Map<string, number[]>>(),
+    };
+  }
+
+  private async executionHistory(orgId: string, spec: Pick<ComputeWorkloadView,
+    'category' | 'runtime' | 'cpuMillicores' | 'memoryBytes' | 'imageDigest' | 'command' | 'arguments'>) {
+    const histRows = await this.prisma.computeExecutionAttempt.findMany({
+      where: {
+        organizationId: orgId,
+        state: 'completed',
+        fenced: false,
+        exitCode: 0,
+        createdAt: { gte: new Date(Date.now() - 7 * 24 * 3600_000) },
+        workload: {
+          category: spec.category, runtime: spec.runtime, cpuMillicores: spec.cpuMillicores,
+          memoryBytes: BigInt(spec.memoryBytes), imageDigest: spec.imageDigest,
+          command: { equals: spec.command }, arguments: { equals: spec.arguments },
+        },
+        startedAt: { not: null },
+        endedAt: { not: null },
+      },
+      select: { executionInstallationId: true, startedAt: true, endedAt: true,
+        workload: { select: { prepDurationMs: true, transferDurationMs: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    const histDurs = new Map<string, number[]>();
+    for (const h of histRows) {
+      if (!h.startedAt || !h.endedAt) continue;
+      const ms = h.endedAt.getTime() - h.startedAt.getTime() -
+        (h.workload.prepDurationMs ?? 0) - (h.workload.transferDurationMs ?? 0);
+      if (ms <= 0) continue;
+      const arr = histDurs.get(h.executionInstallationId) ?? [];
+      arr.push(ms);
+      histDurs.set(h.executionInstallationId, arr);
+    }
+    return histDurs;
+  }
+
   async selectDestination(opts: {
     orgId: string;
+    snapshot?: Awaited<ReturnType<ComputeSchedulerService['placementSnapshot']>>;
     workload: Pick<
       ComputeWorkloadView,
       | 'id'
@@ -466,50 +597,26 @@ export class ComputeSchedulerService {
       | 'dataLocality'
       | 'allowedDestinations'
       | 'hopCount'
-    >;
+    > & Partial<Pick<ComputeWorkloadView, 'imageDigest' | 'command' | 'arguments'>>;
     targetInstallationId?: string | null;
     trigger: 'submission' | 'overload' | 'work_steal' | 'retry' | 'manual' | 'plan';
     refreshPeers?: boolean;
     persistDecision?: boolean;
     inFlightByInstall?: Map<string, { count: number; cpu: number; mem: number }>;
   }) {
-    const cfg = await this.ensureConfig(opts.orgId);
-    const overload = await this.evaluateOverload(opts.orgId, { recordTransition: opts.persistDecision !== false });
-    const pool = await this.poolQuery.runForOrg(opts.orgId, { refreshPeers: opts.refreshPeers ?? false });
-
-    const identity = await this.identityService.ensureIdentity(opts.orgId);
-    const peers = await this.prisma.connectPeer.findMany({ where: { organizationId: opts.orgId, trustStatus: 'trusted' } });
-    if (opts.refreshPeers !== false) {
-      await Promise.allSettled(
-        peers.filter((p) => p.availabilityStatus === 'online').map((p) => this.networkMonitor.maybeProbePeer(identity, p)),
-      );
-    }
-    const netByInstall = new Map(peers.map((p) => [p.peerInstallationId, this.networkMonitor.getPeerMetrics(p)]));
-
-    // Query historical execution speed per installation for this workload category
-    const histRows = await this.prisma.computeExecutionAttempt.findMany({
-      where: {
-        organizationId: opts.orgId,
-        state: 'completed',
-        workload: { category: opts.workload.category },
-        startedAt: { not: null },
-        endedAt: { not: null },
-      },
-      select: { executionInstallationId: true, startedAt: true, endedAt: true },
-      orderBy: { createdAt: 'desc' },
-      take: 40,
-    });
-    const histDurs = new Map<string, number[]>();
-    for (const h of histRows) {
-      if (!h.startedAt || !h.endedAt) continue;
-      const ms = Math.max(50, h.endedAt.getTime() - h.startedAt.getTime());
-      const arr = histDurs.get(h.executionInstallationId) ?? [];
-      arr.push(ms);
-      histDurs.set(h.executionInstallationId, arr);
-    }
-    const avgHist = (instId: string): number | null => {
-      const a = histDurs.get(instId);
-      return a && a.length > 0 ? Math.round(a.reduce((s, v) => s + v, 0) / a.length) : null;
+    const { cfg, overload, pool, netByInstall, penaltyByInstall, histories } =
+      opts.snapshot ?? await this.placementSnapshot(opts);
+    const { category, runtime, cpuMillicores, memoryBytes, imageDigest, command, arguments: args } = opts.workload;
+    // Dry runs without a pinned executable have no comparable history.
+    const spec = imageDigest && command && args
+      ? { category, runtime, cpuMillicores, memoryBytes, imageDigest, command, arguments: args } : null;
+    const key = JSON.stringify(spec);
+    const histDurs = histories.get(key) ?? (spec ? await this.executionHistory(opts.orgId, spec) : new Map<string, number[]>());
+    histories.set(key, histDurs);
+    const medianDuration = (instId: string): number | null => {
+      const samples = histDurs.get(instId);
+      if (!samples || samples.length < 3) return null;
+      return samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
     };
 
     const adjustedNodes = pool.nodes.map((n) => {
@@ -543,17 +650,6 @@ export class ComputeSchedulerService {
       overload.state === 'requesting_assistance' ||
       overload.queuedCount >= cfg.queueBacklogThreshold;
 
-    const failureRows = await this.prisma.computeExecutionAttempt.groupBy({
-      by: ['executionInstallationId'],
-      where: {
-        organizationId: opts.orgId,
-        state: { in: ['failed', 'preempted'] },
-        createdAt: { gte: new Date(Date.now() - 15 * 60_000) },
-      },
-      _count: { _all: true },
-    });
-    const penaltyByInstall = new Map(failureRows.map((r) => [r.executionInstallationId, r._count._all]));
-
     const scored = scoreCandidateNodes(
       {
         cpuMillicores: opts.workload.cpuMillicores,
@@ -576,7 +672,7 @@ export class ComputeSchedulerService {
         hopCount: opts.workload.hopCount,
         overloadDimensions: overload.dimensions,
         queuedBehindCount: overload.queuedCount,
-        historicalLocalDurationMs: avgHist(cfg.installationId),
+        historicalLocalDurationMs: medianDuration(cfg.installationId),
         trigger: opts.trigger,
       },
       adjustedNodes.map((node) => ({
@@ -591,7 +687,7 @@ export class ComputeSchedulerService {
         minEstimatedImprovementPct: cfg.minEstimatedImprovementPct,
         peerFailurePenalty: penaltyByInstall.get(node.installationId) ?? 0,
         networkMetrics: node.isLocal ? null : (netByInstall.get(node.installationId) ?? null),
-        historicalPeerDurationMs: avgHist(node.installationId),
+        historicalPeerDurationMs: medianDuration(node.installationId),
       })),
     );
 

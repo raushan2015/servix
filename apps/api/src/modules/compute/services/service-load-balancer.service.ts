@@ -3,8 +3,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { Injectable } from '@nestjs/common';
-import type { ComputeRoutingStateView, ComputeServiceReplicaView } from '@servix/types';
+import { Injectable, Logger } from '@nestjs/common';
+import type { ComputeRoutingStateView } from '@servix/types';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { badRequest, conflict, notFound, problem } from '../../../core/errors/problem.js';
 import { ConnectIdentityService } from '../../connect/shared/connect-identity.service.js';
@@ -129,12 +129,16 @@ export class ComputeServiceLoadBalancerService {
       }),
       this.prisma.computeSchedulerConfig.findUnique({
         where: { organizationId: orgId },
-        select: { routingBackend: true },
+        select: { routingBackend: true, resourceSharingEnabled: true, serviceLoadBalancingEnabled: true },
       }),
     ]);
     if (!svc) throw notFound('Registered compute service');
 
-    const healthyEndpoints = svc.replicas
+    const now = new Date();
+    const allowRemote = cfg?.resourceSharingEnabled && cfg.serviceLoadBalancingEnabled;
+    const routingReplicas = svc.replicas.map(r => svc.enabled && (r.isLocal || allowRemote) &&
+      r.leaseExpiresAt && r.leaseExpiresAt > now && r.weight > 0 ? r : { ...r, weight: 0, healthStatus: 'unhealthy' });
+    const healthyEndpoints = routingReplicas
       .filter((r) => r.state === 'healthy' && r.healthStatus === 'healthy')
       .map((r) => ({
         replicaId: r.id,
@@ -144,7 +148,7 @@ export class ComputeServiceLoadBalancerService {
         isLocal: r.isLocal,
       }));
     const drainingEndpoints = svc.replicas.filter((r) => r.state === 'draining').map((r) => r.id);
-    const haproxyConfigPreview = renderHaproxyBackendConfig(svc.name, svc.replicas, svc.healthCheckPath);
+    const haproxyConfigPreview = renderHaproxyBackendConfig(svc.name, routingReplicas, svc.healthCheckPath);
 
     let backendKind = cfg?.routingBackend === 'haproxy' ? 'haproxy_exported' : 'servix_l7_builtin';
     let haproxyConfigPath: string | null = null;
@@ -251,7 +255,7 @@ export class ComputeServiceLoadBalancerService {
 
     const allowRemoteRouting = Boolean(cfg?.resourceSharingEnabled && cfg?.serviceLoadBalancingEnabled);
     const candidates: SelectableEndpoint[] = svc.replicas
-      .filter((r) => r.isLocal || allowRemoteRouting)
+      .filter((r) => (r.isLocal || allowRemoteRouting) && r.leaseExpiresAt && r.leaseExpiresAt > new Date())
       .map((r) => ({
         replicaId: r.id,
         installationId: r.installationId,
@@ -284,10 +288,12 @@ export class ComputeServiceLoadBalancerService {
       }
       tried.add(chosen.replicaId);
 
-      await this.prisma.computeServiceReplica.update({
-        where: { id: chosen.replicaId },
+      // A drain can begin after the routing table was read.
+      const claimed = await this.prisma.computeServiceReplica.updateMany({
+        where: { id: chosen.replicaId, state: 'healthy', healthStatus: 'healthy', leaseExpiresAt: { gt: new Date() } },
         data: { activeConnections: { increment: 1 } },
       });
+      if (!claimed.count) continue;
 
       const started = performance.now();
       try {
@@ -331,9 +337,13 @@ export class ComputeServiceLoadBalancerService {
           data: {
             activeConnections: { decrement: 1 },
             requestsServed: { increment: 1 },
-            avgLatencyMs: newAvg,
+            ...(!isErr ? { avgLatencyMs: newAvg } : {}),
             ...(isErr ? { errorCount: { increment: 1 } } : {}),
           },
+        }).catch(() => {
+          // The response is authoritative. An ambiguous metrics commit cannot
+          // safely be replayed or charged a second connection decrement.
+          Logger.warn(`Routing metrics unconfirmed for replica ${chosen.replicaId}`, 'ComputeServiceLoadBalancer');
         });
         return {
           routedReplicaId: chosen.replicaId,
@@ -349,9 +359,11 @@ export class ComputeServiceLoadBalancerService {
           data: {
             activeConnections: { decrement: 1 },
             errorCount: { increment: 1 },
-            healthStatus: 'unhealthy',
-            state: 'degraded',
           },
+        }).catch(() => undefined);
+        await this.prisma.computeServiceReplica.updateMany({
+          where: { id: chosen.replicaId, state: 'healthy' },
+          data: { healthStatus: 'unhealthy', state: 'degraded' },
         }).catch(() => undefined);
         await this.syncRoutingTable(orgId, serviceId).catch(() => undefined);
         if (idempotentRetryAllowed && tried.size < candidates.length) {
@@ -388,7 +400,20 @@ export class ComputeServiceLoadBalancerService {
         },
         (res) => {
           const chunks: Buffer[] = [];
-          res.on('data', (c: Buffer) => chunks.push(c));
+          let received = 0;
+          res.once('error', reject);
+          res.once('aborted', () => reject(new Error('Replica response aborted')));
+          res.once('close', () => {
+            if (!res.complete) reject(new Error('Incomplete replica response'));
+          });
+          res.on('data', (c: Buffer) => {
+            received += c.length;
+            if (received > 2 * 1024 ** 2) {
+              res.destroy(new Error('Replica response exceeded 2 MiB'));
+              return;
+            }
+            chunks.push(c);
+          });
           res.on('end', () => {
             const text = Buffer.concat(chunks).toString('utf8');
             try {

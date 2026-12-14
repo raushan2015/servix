@@ -1,5 +1,7 @@
+import { stopFixtureSlice } from './setup/compute-slice.js';
+import { runPairedTrials } from './setup/compute-trials.js';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
@@ -18,7 +20,6 @@ import { ComputeArtifactStore } from '../../host-agent/src/compute/isolation/art
 import { executeDatasetPartitionReference } from '../src/modules/compute/adapters/dataset-processing.adapter.js';
 import { digestJson } from '../src/modules/compute/adapters/integrity.js';
 
-const sha256Hex = (buf: Buffer | string) => createHash('sha256').update(buf).digest('hex');
 
 async function eventually<T>(fn: () => Promise<T>, timeoutMs = 45_000, intervalMs = 250): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -93,6 +94,7 @@ interface HostAgentHarness {
     emergencyStop: boolean;
     protectionState: 'normal' | 'restricted' | 'throttling' | 'critical' | 'emergency_stop';
     cpuUtilPct: number;
+    effectiveMillicores: number;
     psiCpuAvg10: number;
     psiIoAvg10: number;
     diskAwaitMs: number;
@@ -103,6 +105,7 @@ interface HostAgentHarness {
     policyRev: number;
     sharingEnabled: boolean;
     configRevision: number;
+    beforeStart?: () => Promise<void>;
   };
   close: () => Promise<void>;
 }
@@ -118,6 +121,7 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
     emergencyStop: false,
     protectionState: 'normal',
     cpuUtilPct: 12,
+    effectiveMillicores: 8000,
     psiCpuAvg10: 0,
     psiIoAvg10: 0,
     diskAwaitMs: 2,
@@ -130,6 +134,7 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
     configRevision: 1,
   };
 
+  cgroupSuffix += randomUUID().slice(0, 8);
   const cleanSuffix = `${tag}${cgroupSuffix}`.replace(/[^a-zA-Z0-9]/g, '');
   const cgroups = new ComputeCgroupManager({
     cgroupfsBaseDir: `/sys/fs/cgroup/servix-p5-${cgroupSuffix}`,
@@ -171,6 +176,7 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
         const out = await artifacts.uploadStream({
           root: storageRoot,
           sha256: u.searchParams.get('sha256') ?? '',
+          retainOutput: u.searchParams.get('retainOutput') === '1',
           uploadId: u.searchParams.get('uploadId') ?? '',
           offset: Number(u.searchParams.get('offset') ?? 0),
           totalBytes: Number(u.searchParams.get('totalBytes') ?? 0),
@@ -190,7 +196,7 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
         return;
       }
       if (preKey === 'GET /v1/compute/artifacts/status') {
-        return sendJson(200, await artifacts.getStatus(storageRoot, u.searchParams.get('sha256') ?? '', u.searchParams.get('uploadId') ?? undefined));
+        return sendJson(200, await artifacts.getStatus(storageRoot, u.searchParams.get('sha256') ?? '', u.searchParams.get('uploadId') ?? undefined, u.searchParams.get('verify') === '1'));
       }
       if (preKey === 'DELETE /v1/compute/artifacts/partial') {
         await artifacts.deletePartial(storageRoot, u.searchParams.get('uploadId') ?? '');
@@ -233,12 +239,12 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
             arch: 'x86_64',
             physicalCores: 8,
             logicalProcessors: 8,
-            effectiveMillicores: 8000,
+            effectiveMillicores: state.effectiveMillicores,
             existingQuotaMillicores: null,
             existingAffinityCpus: null,
             utilizationPct: state.cpuUtilPct,
             sharedUsageMillicores: 0,
-            nonSharedDemandMillicores: Math.round((8000 * state.cpuUtilPct) / 100),
+            nonSharedDemandMillicores: Math.round((state.effectiveMillicores * state.cpuUtilPct) / 100),
             loadAverage: [state.cpuUtilPct > 70 ? 8.2 : 0.4, 0.3, 0.2],
             runnableTasks: state.cpuUtilPct > 70 ? 10 : 1,
             temperatureC: 40,
@@ -381,7 +387,7 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
         state.configRevision = Number(body.configRevision ?? state.configRevision);
         let terminatedCount = 0;
         if (!state.sharingEnabled && body.reclaimActive) {
-          terminatedCount = await registry.terminateAll('protection');
+          terminatedCount = await registry.terminateShared('protection');
         }
         return sendJson(200, {
           resourceSharingEnabled: state.sharingEnabled,
@@ -403,7 +409,10 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
         return sendJson(200, { reachable: true, orphansFound: resRec.length, orphansCleaned: resRec.length, activeAllocationIds: [], managedCgroupAllocationIds: [], failedCleanups: [] });
       }
       if (key === 'POST /v1/compute/workloads/prepare') return sendJson(200, await driver.prepare(body));
-      if (key === 'POST /v1/compute/workloads/start') return sendJson(200, await driver.start(String(body.allocationId)));
+      if (key === 'POST /v1/compute/workloads/start') {
+        await state.beforeStart?.();
+        return sendJson(200, await driver.start(String(body.allocationId)));
+      }
       if (key === 'GET /v1/compute/workloads/status') return sendJson(200, await driver.getStatus(String(u.searchParams.get('allocationId'))));
       if (key === 'GET /v1/compute/workloads/logs') return sendJson(200, await driver.readLogs(String(u.searchParams.get('allocationId'))));
       if (key === 'POST /v1/compute/workloads/collect-results') return sendJson(200, await driver.collectResults(String(body.allocationId), body));
@@ -446,8 +455,12 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
     driver,
     state,
     close: async () => {
-      await driver.terminateAll('user').catch(() => undefined);
       await new Promise<void>((r) => srv.close(() => r()));
+      await driver.terminateAll('user');
+      const recovery = await driver.reconcile([storageRoot]);
+      expect(recovery.filter((r) => !r.ok)).toEqual([]);
+      expect(driver.activeCount()).toBe(0);
+      await stopFixtureSlice(cgroups.systemdSliceName);
       await rm(dir, { recursive: true, force: true });
     },
   };
@@ -531,7 +544,7 @@ function launchApiProcess(dbUrl: string, redisDb: number, ha: HostAgentHarness, 
         HOST_AGENT_TOKEN: ha.token,
         API_RATE_LIMIT_PER_MIN: '100000',
         SERVIX_COMPUTE_AUTONOMOUS_LOOP: 'true',
-        SERVIX_COMPUTE_LOOP_MS: '350',
+        SERVIX_COMPUTE_LOOP_MS: process.env.SERVIX_TEST_SERVICE_SOAK === '1' || process.env.SERVIX_TEST_PRODUCTION_INTERVAL === '1' ? '3000' : '350',
         SERVIX_COMPUTE_MAX_LOCAL_ACTIVE: '2',
         ...(process.env.ENCRYPTION_KEY ? { ENCRYPTION_KEY: process.env.ENCRYPTION_KEY } : {}),
       },
@@ -770,6 +783,90 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
     }
   }, 45_000);
 
+  // Opt in explicitly because this test uses real wall time and two Docker services.
+  if (process.env.SERVIX_TEST_SERVICE_SOAK === '1') {
+    it('keeps service traffic on renewed replicas across the one-hour boundary', async () => {
+      const a = nodeA!;
+      const b = nodeB!;
+      for (const node of [a, b]) {
+        expect((await node.client.put('/compute/sharing', { resourceSharingEnabled: true })).status).toBe(200);
+        const configured = await node.client.put('/compute/scheduler', {
+          mode: 'balanced_execution', consumptionEnabled: true, assistanceEnabled: true,
+          serviceReplicationEnabled: true, serviceLoadBalancingEnabled: true,
+        });
+        expect(configured.status).toBe(200);
+      }
+      await a.client.get('/compute/pool?refresh=1');
+      const registered = await a.client.post('/compute/services', {
+        name: 'lease-soak', image: pinnedImg, imageDigest: pinnedDigest,
+        servicePort: 8081, healthCheckPath: '/health',
+        command: ['node', '-e', "require('http').createServer((q,r)=>r.end('alive')).listen(8081,'0.0.0.0')"],
+        minReplicas: 1, maxReplicas: 2, scaleInCooldownSec: 3600, routingStrategy: 'weighted_health',
+      });
+      expect(registered.status).toBe(200);
+      const path = '/compute/services/' + registered.body.id;
+      const scaled = await a.client.post(path + '/scale', { desiredRemoteReplicas: 1, drainAction: 'drain' });
+      const remote = scaled.body.replicas.find((r: { isLocal: boolean }) => !r.isLocal);
+      expect(remote?.state).toBe('healthy');
+      const [origin, provider] = activeDbs.map(({ baseUrl, dbName }) => new URL('/' + dbName, baseUrl).toString());
+      const db = createPrismaClient(provider!);
+      const start = performance.now();
+      const counts = new Map<string, number>();
+      const leases = new Set<number>();
+      let restarted = false;
+      const request = async () => {
+        const res = await a.client.req('GET', '/api/v1' + path + '/ingress/health');
+        expect(res.status).toBe(200);
+        expect(res.body).toBe('alive');
+        const id = res.headers['x-servix-installation-id'];
+        expect([a.installationId, b.installationId]).toContain(id);
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+        return id;
+      };
+      try {
+        while (performance.now() - start < 3_630_000) {
+          if (!restarted && performance.now() - start > 150_000) {
+            const controller = [...activeProcs][0]!;
+            const stopped = new Promise<void>((resolve) => controller.once('exit', () => resolve()));
+            controller.kill('SIGKILL');
+            await stopped;
+            activeProcs.delete(controller);
+            activeProcs.add(await launchApiProcess(origin!, 11, a.ha, 'p5a', a.port));
+            restarted = true;
+          }
+          await request();
+          const lease = await db.computeReservation.findUniqueOrThrow({
+            where: { id: remote.reservationId }, include: { allocation: true },
+          });
+          expect(lease.state, JSON.stringify({ reason: lease.revokedReason, expires: lease.expiresAt, allocation: lease.allocation?.state, counts: [...counts.values()] })).toBe('active');
+          expect(lease.allocation?.id).toBe(remote.allocationId);
+          expect(lease.expiresAt.getTime()).toBeGreaterThan(Date.now());
+          if (!leases.has(lease.expiresAt.getTime())) {
+            leases.add(lease.expiresAt.getTime());
+            console.info('Live service lease', leases.size, lease.expiresAt.toISOString(), [...counts.values()]);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 6000));
+        }
+        expect(restarted).toBe(true);
+        expect(leases.size).toBeGreaterThanOrEqual(8);
+        expect(counts.size).toBe(2);
+        await eventually(async () => expect(await request()).toBe(b.installationId));
+        console.info('One hour completed', performance.now() - start, Object.fromEntries(counts));
+        // Cause actual lease loss at the runtime. The local service must survive.
+        await b.ha.driver.renewLease(remote.allocationId, Date.now() + 2000);
+        await eventually(async () => {
+          expect(b.ha.driver.activeCount()).toBe(0);
+          expect(await request()).toBe(a.installationId);
+          const current = await a.client.get(path);
+          expect(current.body.healthyReplicaCount).toBe(1);
+        }, 60_000, 1000);
+      } finally {
+        await db.$disconnect();
+        await a.client.put(path, { enabled: false });
+      }
+    }, 3_900_000);
+  }
+
   it.skipIf(!pinnedImg || process.getuid?.() !== 0)(
     'validates Scenarios A through H across multi-node API processes, host-agents, Docker cgroups v2, and PostgreSQL',
     async () => {
@@ -811,9 +908,32 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       expect(planOff.status).toBe(200);
       expect(planOff.body.chosenPlan).toBe('local_only');
       expect(planOff.body.selectedDestinations).toEqual([nodeA!.installationId]);
-      expect(planOff.body.state).toBe('completed');
+      expect(planOff.body.state, planOff.body.reason).toBe('completed');
       expect(planOff.body.outputSummary.value).toBe(refOut.sum);
       expect(planOff.body.outputSummary.count).toBe(48);
+
+      // The fixture has 12 GiB available and no providers while sharing is off.
+      for (const path of ['/compute/plans/dry-run', '/compute/plans']) {
+        const denied = await nodeA!.client.post(path, { ...baseDatasetSpec, memoryBytes: 16 * 1024 ** 3 });
+        expect(denied.status).toBe(400);
+        expect(denied.body.code).toBe('NO_FEASIBLE_EXECUTION_PLAN');
+      }
+
+      // Cancellation and the child intent must survive a separate database read.
+      const pending = await nodeA!.client.post('/compute/plans', {
+        ...baseDatasetSpec, name: 'cancel-before-completion', executeSynchronously: false,
+      });
+      expect(pending.status).toBe(200);
+      const cancelPath = '/compute/plans/' + pending.body.id + '/cancel';
+      const cancelled = await nodeA!.client.post(cancelPath, {});
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.body.state).toBe('cancelled');
+      expect((await nodeA!.client.post(cancelPath, {})).body.state).toBe('cancelled');
+      const childId = pending.body.partitions[0].childWorkloadId;
+      await eventually(async () => {
+        const child = await nodeA!.client.get('/compute/workloads/' + childId);
+        expect(child.body.state).toBe('cancelled');
+      });
 
       // Unknown / unlabeled workload remains strict local-only even when sharing enabled
       const unknownDry = await nodeA!.client.post('/compute/plans/dry-run', {
@@ -854,7 +974,9 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         minEstimatedImprovementPct: 5,
       });
 
-      // Establish measured peer latency/throughput + pool sync + moderate contention on A so A+B split wins
+      // The cold peer needs the full runner. Exercise offload with one available origin
+      // slot instead of assuming that any fresh RPC probe justifies a cold transfer.
+      haA!.state.effectiveMillicores = 3000;
       haA!.state.cpuUtilPct = 55;
       await nodeA!.client.get('/compute/pool?refresh=1');
       await nodeA!.client.post('/compute/plans/dry-run', baseDatasetSpec); // first probe
@@ -873,7 +995,9 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         throw new Error(`Expected >=2 partitions, got ${splitPlan.body.partitions.length}: chosenPlan=${splitPlan.body.chosenPlan}, reason=${splitPlan.body.reason}, candidates=${JSON.stringify(splitPlan.body.planCandidates)}, conf=${JSON.stringify(splitPlan.body.confidenceBreakdown)}`);
       }
       expect(splitPlan.body.partitions.length).toBeGreaterThanOrEqual(2);
-      expect(splitPlan.body.chosenPlan).not.toBe('local_only');
+      expect(splitPlan.body.chosenPlan, JSON.stringify(splitPlan.body.planCandidates)).not.toBe('local_only');
+      haA!.state.effectiveMillicores = 8000;
+      await nodeA!.client.get('/compute/pool?refresh=1');
       expect(splitPlan.body.selectedDestinations).toContain(nodeB!.installationId);
 
       // Verify controlled identical-workload benchmark recording
@@ -890,12 +1014,41 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         throw new Error(`Benchmark output unverified: ${JSON.stringify(bench.body)}`);
       }
       expect(bench.body.outputVerified).toBe(true);
+      expect(bench.body.prepOverheadMs).toBeGreaterThan(0);
+      // The preceding larger plan must not bias this small, indivisible job.
+      expect(bench.body.distributedDurationMs).toBeNull();
+      expect(bench.body.speedupRatio).toBeNull();
+
+      if (process.env.SERVIX_TEST_PAIRED_TRIALS === '1') {
+        const [a, b] = activeDbs.map(({ baseUrl, dbName }) => new URL('/' + dbName, baseUrl).toString());
+        const reader = new DirectClient(nodeA!.client.baseUrl);
+        reader.cookie = nodeA!.client.cookie;
+        // A single available 1-core slot per fixture host. The driver enforces each CPU limit.
+        haA!.state.effectiveMillicores = haB!.state.effectiveMillicores = 1800;
+        haA!.state.cpuUtilPct = 12;
+        try {
+          await nodeA!.client.get('/compute/pool?refresh=1');
+          await runPairedTrials(a!, b!, nodeA!.installationId, nodeB!.installationId,
+            () => reader.get('/compute/services'),
+            (name, distributionStrategy) => nodeA!.client.post('/compute/plans', {
+              ...baseDatasetSpec, name, distributionStrategy, adapterId: 'scientific_processing',
+              category: 'scientific', operation: 'monte_carlo_pi', maxPartitions: 2,
+              input: { unitCount: 64, iterationsPerUnit: 3_000_000, seed: 42 },
+              cpuMillicores: 1000, memoryBytes: 128 * 1024 ** 2,
+            }));
+        } finally {
+          haA!.state.effectiveMillicores = haB!.state.effectiveMillicores = 8000;
+          haA!.state.cpuUtilPct = 55;
+          await nodeA!.client.get('/compute/pool?refresh=1');
+        }
+      }
 
       // Verify comparison dashboard separates measured vs counterfactual estimates
       const comp = await nodeA!.client.get('/compute/comparison');
       expect(comp.status).toBe(200);
       expect(comp.body.measuredLocalPlansCount + comp.body.measuredDistributedPlansCount).toBeGreaterThanOrEqual(2);
       expect(comp.body.benchmarks.length).toBeGreaterThanOrEqual(1);
+      expect(comp.body.avgTransferMs).toBeGreaterThan(0);
 
       // Scenario C & D: Slow / degraded link retains locally & replan works cleanly
       haB!.state.protectionState = 'critical';
@@ -916,7 +1069,7 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       });
       expect(badSvc.status).toBe(400);
 
-      const goodSvc = await nodeA!.client.post('/compute/services', {
+      const serviceInput = {
         name: 'stateless-hello',
         image: pinnedImg,
         imageDigest: pinnedDigest,
@@ -930,7 +1083,8 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         minReplicas: 1,
         maxReplicas: 3,
         routingStrategy: 'local_preferred',
-      });
+      };
+      const goodSvc = await nodeA!.client.post('/compute/services', serviceInput);
       expect(goodSvc.status).toBe(200);
 
       const scaled = await nodeA!.client.post(`/compute/services/${goodSvc.body.id}/scale`, {
@@ -1068,7 +1222,8 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         runtime: 'docker',
         image: pinnedImg,
         imageDigest: pinnedDigest,
-        command: ['node', '-e', 'setTimeout(() => console.log("migrated-ok"), 15000)'],
+        env: { MIGRATION_ENV: 'preserved' },
+        command: ['node', '-e', 'if (process.env.MIGRATION_ENV !== "preserved") process.exit(3); setTimeout(() => console.log("migrated-ok"), 15000)'],
         cpuMillicores: 250,
         memoryBytes: 128 * 1024 * 1024,
         storageBytes: 16 * 1024 * 1024,
@@ -1140,7 +1295,12 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       expect(restorePolicyRes.status).toBe(200);
       await Promise.all([nodeB!.client.get('/compute/pool?refresh=1'), nodeA!.client.get('/compute/pool?refresh=1')]);
 
-      // Execute supported restart_relocation from Node A -> Node B with positive destination verification
+      // Keep the replacement in preparation while A observes B's admission response.
+      let sourceAtDestinationStart: string | undefined;
+      haB!.state.beforeStart = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        sourceAtDestinationStart = (await nodeA!.client.get(`/compute/workloads/${migWl.body.id}`)).body.state;
+      };
       const migExec = await nodeA!.client.post('/compute/migrations', {
         targetKind: 'workload',
         targetId: migWl.body.id,
@@ -1155,9 +1315,37 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       expect(migExec.body.state).toBe('completed');
       expect(migExec.body.newWorkloadId).toBeTruthy();
       expect(migExec.body.destinationInstallationId).toBe(nodeB!.installationId);
+      expect(sourceAtDestinationStart).toBe('running');
+      const destination = await nodeB!.client.get(`/compute/workloads/${migExec.body.newWorkloadId}`);
+      expect(destination.body.state).toBe('running');
+      expect(destination.body.startedAt).toBeTruthy();
       const srcAfter = await nodeA!.client.get(`/compute/workloads/${migWl.body.id}`);
       expect(srcAfter.body.state).toBe('cancelled');
       await nodeA!.client.post(`/compute/workloads/${migExec.body.newWorkloadId}/cancel`, {});
+
+      // The local-preferred service must now answer on B, after the source has drained.
+      const moving = await nodeA!.client.post('/compute/services', { ...serviceInput, name: 'move-stateless' });
+      expect(moving.status).toBe(200);
+      const servicePath = `/compute/services/${moving.body.id}`;
+      const initial = await nodeA!.client.post(servicePath + '/scale', { desiredRemoteReplicas: 0, drainAction: 'drain' });
+      expect(initial.body.healthyReplicaCount).toBe(1);
+      const beforeMove = await nodeA!.client.post(servicePath + '/route-test', { method: 'GET', path: '/before' });
+      expect(beforeMove.body).toMatchObject({ isLocal: true, body: { ok: true, path: '/before' } });
+      const relocation = await nodeA!.client.post('/compute/migrations', {
+        targetKind: 'service', targetId: moving.body.id, destinationPeerId: peerBOnA.id,
+        strategy: 'restart_relocation', stopSourceAfterSuccess: true,
+      });
+      expect(relocation.body).toMatchObject({ state: 'completed', destinationInstallationId: nodeB!.installationId });
+      const afterMove = await nodeA!.client.post(servicePath + '/route-test', { method: 'GET', path: '/after' });
+      expect(afterMove.body).toMatchObject({ isLocal: false, installationId: nodeB!.installationId,
+        statusCode: 200, body: { ok: true, path: '/after' } });
+      const moved = await nodeA!.client.get(servicePath);
+      expect(moved.body.replicas).toContainEqual(expect.objectContaining({ id: beforeMove.body.routedReplicaId, state: 'stopped' }));
+      expect(moved.body.replicas).toContainEqual(expect.objectContaining({
+        id: afterMove.body.routedReplicaId, reservationId: relocation.body.reservationId, state: 'healthy',
+      }));
+      await nodeA!.client.put(servicePath, { enabled: false });
+
     },
     240_000,
   );

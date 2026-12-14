@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import type { ComputeContributionPolicy, ComputeWorkload } from '@servix/database';
+import { HttpException, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import type { ComputeWorkload } from '@servix/database';
 import type {
   ComputeCleanupStatus,
   ComputeWorkloadOutputArtifactView,
@@ -30,30 +30,63 @@ import { RenewComputeReservationCommand } from '../reservations/commands/renew-r
 import { lockReservation } from '../reservations/reservation-access.js';
 import { SyncPeerComputeCapacityCommand } from '../peer/commands/sync-peer-capacity.command.js';
 import { ComputeNetworkMonitorService } from '../scheduler/network-monitor.service.js';
+import { localWorkloadLimit } from '../shared/compute-calculator.js';
 import { ComputeSchedulerService } from '../scheduler/scheduler.service.js';
 import { mapWorkload } from '../shared/compute-phase4-mapper.js';
 import { ComputePolicyService } from '../shared/compute-policy.service.js';
+import { outputFailure } from './shared/result-validation.js';
 import { ComputeArtifactTransferService } from './artifact-transfer.service.js';
 import {
   assertValidWorkloadTransition,
   canRetryAfterUnknownOutcome,
   isRemoteExecutionEligible,
   isWorkloadRetrySafe,
-  validateAcyclicDependencyGraph,
   validateWorkloadDefinition,
 } from './shared/workload-validator.js';
+
+interface SubmissionOptions {
+  batchId?: string | null;
+  deferDispatch?: boolean;
+  migrationId?: string;
+  parentPlanId?: string | null;
+  partitionId?: string | null;
+  adapterId?: string | null;
+  adapterVersion?: string | null;
+  operation?: string | null;
+  isPartition?: boolean;
+  partitionOrder?: number | null;
+}
+
+interface PeerExecutionStatus {
+  prepDurationMs: number;
+  workloadId: string;
+  originAttemptId: string;
+  reservationId: string;
+  executionInstallationId: string;
+  cleanupStatus: ComputeCleanupStatus;
+  state: ComputeWorkloadState;
+  exitCode: number | null;
+  logsTail: string | null;
+  outputManifest: ComputeWorkloadOutputArtifactView[];
+  failureReason: string | null;
+}
 
 interface HostCollectResultsResponse {
   files: Array<{ relativePath: string; sha256: string; sizeBytes: number; dataBase64?: string; storageRef?: string }>;
 }
 
-const TERMINAL_STATES = new Set<ComputeWorkloadState>(['completed', 'failed', 'cancelled']);
+const TERMINAL_STATES = new Set<ComputeWorkloadState>(['completed', 'failed', 'cancelled', 'preempted']);
 
 @Injectable()
 export class ComputeWorkloadOrchestratorService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger('ServixComputeWorkloads');
+  private ticking = false;
+  private readonly detachedAttempts = new Map<string, number>();
   private loopTimer?: NodeJS.Timeout;
-  private balancing = false;
+  private balanceTail?: Promise<unknown>;
+  private unknownCursor?: string;
+  private queueSkip = 0;
+  private localCapacityRetryAt = 0;
   private stealing = false;
   private readonly inFlightExecutions = new Set<string>();
   private readonly peerBackoffUntil = new Map<string, number>();
@@ -100,7 +133,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     const rawInterval = Number(process.env.SERVIX_COMPUTE_LOOP_MS ?? 3_000);
     const intervalMs = Number.isFinite(rawInterval) ? Math.min(30_000, Math.max(250, rawInterval)) : 3_000;
     this.loopTimer = setInterval(() => {
-      void this.autonomousTick().catch(() => undefined);
+      if (this.ticking) return;
+      this.ticking = true;
+      void this.autonomousTick().catch((err) => this.log.warn(String(err))).finally(() => { this.ticking = false; });
     }, intervalMs);
     this.loopTimer.unref();
   }
@@ -113,6 +148,18 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     const identity = await this.identityService.getHostIdentity();
     if (!identity) return;
     const orgId = identity.organizationId;
+    for (const id of this.detachedAttempts.keys()) {
+      const attempt = await this.prisma.computeExecutionAttempt.findFirst({
+        where: { id, organizationId: orgId, fenced: false }, include: { workload: true },
+      });
+      if (!attempt || attempt.workload.activeAttemptId !== id || TERMINAL_STATES.has(attempt.workload.state as ComputeWorkloadState)) {
+        this.detachedAttempts.delete(id);
+        continue;
+      }
+      await this.reconcileDetachedLocalAttempt(orgId, attempt.workload, attempt).catch((err) => this.log.warn(String(err)));
+    }
+    await this.scheduler.reconcileSharing(await this.scheduler.ensureConfig(orgId))
+      .catch((err) => this.log.warn(`Sharing sync pending: ${String(err)}`));
     await this.rebalance(orgId, { trigger: 'overload', refreshPeers: true });
     await this.attemptWorkStealing(orgId);
     for (const fn of this.periodicTickHooks) {
@@ -125,6 +172,22 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     if (!identity) return;
     const orgId = identity.organizationId;
 
+    // No attempt means no dispatch intent has been committed. Never execute inbound work as self.
+    await this.prisma.computeWorkload.updateMany({
+      where: { organizationId: orgId, activeAttemptId: null, hopCount: 0, state: { in: ['scheduling', 'reserving', 'preparing'] } },
+      data: { state: 'queued', executionInstallationId: null, claimVersion: { increment: 1 } },
+    });
+    const interrupted = await this.prisma.computeWorkload.findMany({
+      where: { organizationId: orgId, activeAttemptId: null, hopCount: 1, state: 'preparing' },
+    });
+    for (const inbound of interrupted) {
+      if (inbound.remoteReservationId) await this.releaseReservation.executeInternal(inbound.remoteReservationId, orgId).catch(() => undefined);
+      await this.prisma.computeWorkload.updateMany({
+        where: { id: inbound.id, state: 'preparing', activeAttemptId: null, claimVersion: inbound.claimVersion },
+        data: { state: 'failed', completedAt: new Date(), failureReason: 'Interrupted before destination launch' },
+      });
+    }
+
     const danglingAttempts = await this.prisma.computeExecutionAttempt.findMany({
       where: {
         organizationId: orgId,
@@ -134,19 +197,25 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     });
 
     for (const attempt of danglingAttempts) {
+      if (attempt.fenced || attempt.workload.activeAttemptId !== attempt.id || TERMINAL_STATES.has(attempt.workload.state as ComputeWorkloadState)) continue;
       if (attempt.executionInstallationId === identity.installationId) {
         // Local execution interrupted by API restart: reconcile with host-agent reservation status
         const resv = attempt.reservationId
           ? await this.prisma.computeReservation.findUnique({ where: { id: attempt.reservationId }, include: { allocation: true } })
           : null;
+        if (attempt.state === 'collecting_results' && attempt.exitCode === 0 && attempt.allocationId && attempt.reservationId) {
+          const pending = (attempt.outputManifest as { pending?: ComputeWorkloadOutputArtifactView[] } | null)?.pending;
+          if (Array.isArray(pending)) {
+            await this.settleLocalResults(orgId, attempt.workload, attempt.id, attempt.reservationId, attempt.allocationId,
+              pending, attempt.logs ?? '', identity.installationId, resv?.allocation);
+            continue;
+          }
+        }
         const stillLive = resv?.allocation && ['preparing', 'running', 'reconciling'].includes(resv.allocation.state);
         if (!stillLive) {
-          await this.prisma.computeExecutionAttempt.update({
-            where: { id: attempt.id },
-            data: { state: 'failed', failureReason: 'Interrupted by API restart; allocation terminated', endedAt: new Date() },
-          });
-          await this.handleAttemptInterruption(orgId, attempt.workload, 'Host execution interrupted by restart');
+          await this.handleAttemptInterruption(orgId, attempt.workload, 'Host execution interrupted by restart', { attemptId: attempt.id });
         } else {
+          this.detachedAttempts.set(attempt.id, 0);
           await this.reconcileDetachedLocalAttempt(orgId, attempt.workload, {
             id: attempt.id,
             allocationId: attempt.allocationId,
@@ -157,31 +226,103 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         // Remote execution: mark uncertain and attempt reconciliation with destination peer
         await this.prisma.computeExecutionAttempt.update({
           where: { id: attempt.id },
-          data: { outcomeCertainty: 'unknown', state: 'outcome_unknown' },
+          data: { outcomeCertainty: 'unknown', state: 'outcome_unknown', fenced: true },
         });
-        await this.prisma.computeWorkload.update({
-          where: { id: attempt.workloadId },
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: attempt.workloadId, activeAttemptId: attempt.id, state: { not: 'cancel_requested' } },
           data: { state: 'outcome_unknown', failureReason: 'Origin API restarted while remote execution was active' },
         });
       }
     }
   }
 
+  private prepareSubmission(
+    orgId: string, ownerUserId: string, installationId: string,
+    input: SubmitComputeWorkloadInput, idempotencyKey: string, opts?: SubmissionOptions,
+  ) {
+    const workloadId = randomUUID();
+    const sealedEnv = input.env && Object.keys(input.env).length > 0 ? this.secrets.seal(JSON.stringify(input.env)) : null;
+    const secretNames = Object.keys(input.env ?? {});
+    const targetHint = input.targetInstallationId ?? null;
+
+    const row = {
+      id: workloadId,
+      organizationId: orgId,
+      originInstallationId: installationId,
+      executionInstallationId: targetHint,
+      batchId: opts?.batchId ?? null,
+      parentPlanId: opts?.parentPlanId ?? null,
+      partitionId: opts?.partitionId ?? null,
+      adapterId: opts?.adapterId ?? null,
+      adapterVersion: opts?.adapterVersion ?? null,
+      operation: opts?.operation ?? null,
+      isPartition: opts?.isPartition ?? false,
+      partitionOrder: opts?.partitionOrder ?? null,
+      ownerUserId,
+      idempotencyKey,
+      name: input.name,
+      category: input.category,
+      runtime: input.runtime,
+      image: input.image,
+      imageDigest: input.imageDigest,
+      command: input.command,
+      arguments: JSON.parse(JSON.stringify(input.arguments)),
+      envVarsEncrypted: sealedEnv,
+      inputArtifacts: JSON.parse(JSON.stringify(input.inputArtifacts)),
+      outputDeclarations: JSON.parse(JSON.stringify(input.outputDeclarations)),
+      cpuMillicores: input.cpuMillicores,
+      memoryBytes: BigInt(input.memoryBytes),
+      storageBytes: BigInt(input.storageBytes),
+      diskReadBps: input.diskReadBps == null ? null : BigInt(input.diskReadBps),
+      diskWriteBps: input.diskWriteBps == null ? null : BigInt(input.diskWriteBps),
+      pidsLimit: input.pidsLimit,
+      gpuCount: input.gpuCount ?? 0,
+      gpuMemoryBytes: BigInt(input.gpuMemoryBytes ?? 0),
+      gpuVendor: input.gpuVendor ?? null,
+      requiredArch: input.requiredArch ?? null,
+      maxDurationSec: input.maxDurationSec,
+      priority: input.priority,
+      capabilities: input.capabilities,
+      distributionStrategy: input.distributionStrategy,
+      networkAccess: input.networkAccess,
+      allowedDestinations: input.allowedDestinations,
+      maxRetries: input.maxRetries,
+      state: 'queued',
+      workStealEligible: input.workStealEligible,
+      hopCount: 0,
+      allowForwarding: false,
+      sideEffects: input.sideEffects,
+      idempotent: input.idempotent,
+      duplicateExecutionTolerant: input.duplicateExecutionTolerant,
+      stateOwnership: input.stateOwnership,
+      checkpointSupport: input.checkpointSupport,
+      preemptionBehavior: input.preemptionBehavior,
+      dataLocality: input.dataLocality,
+      secretNames,
+      queuedAt: new Date(),
+    };
+    const dependencies = [...new Set(input.dependencyIds)].map(dependsOnWorkloadId => ({
+      organizationId: orgId, workloadId, dependsOnWorkloadId,
+    }));
+    const artifacts = input.inputArtifacts.map(a => ({
+      organizationId: orgId, workloadId, direction: 'input', relativePath: a.relativePath,
+      sha256: a.sha256, sizeBytes: BigInt(a.dataBase64 ? Buffer.byteLength(a.dataBase64, 'base64') : (a.sizeBytes ?? 0)),
+      format: a.format ?? 'file', transferMode: a.transferMode ?? 'inline',
+      transferStatus: a.dataBase64 ? 'complete' : 'pending',
+    }));
+    const event = {
+      organizationId: orgId, workloadId, eventType: 'submitted', previousState: null,
+      nextState: 'queued', actorInstallationId: installationId,
+      detail: `Workload "${row.name}" queued (${row.category}, ${row.cpuMillicores}m CPU, ${Math.round(input.memoryBytes / 1048576)} MiB)`,
+    };
+    return { row, dependencies, artifacts, event };
+  }
+
   async submitWorkload(
     orgId: string,
     ownerUserId: string,
     input: SubmitComputeWorkloadInput,
-    opts?: {
-      batchId?: string | null;
-      deferDispatch?: boolean;
-      parentPlanId?: string | null;
-      partitionId?: string | null;
-      adapterId?: string | null;
-      adapterVersion?: string | null;
-      operation?: string | null;
-      isPartition?: boolean;
-      partitionOrder?: number | null;
-    },
+    opts?: SubmissionOptions,
   ): Promise<ComputeWorkloadView> {
     validateWorkloadDefinition(input);
     const identity = await this.identityService.ensureIdentity(orgId);
@@ -198,6 +339,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       include: { attempts: true, dependencies: { select: { dependsOnWorkloadId: true } } },
     });
     if (existing) {
+      if (opts?.parentPlanId && (existing.parentPlanId !== opts.parentPlanId || existing.partitionId !== opts.partitionId)) {
+        throw conflict('PARTITION_CONFLICT', 'Workload belongs to a different plan or partition');
+      }
+      if (opts?.migrationId) throw conflict('MIGRATION_CONFLICT', 'Replacement workload already exists');
       return mapWorkload(existing);
     }
 
@@ -211,120 +356,44 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       }
     }
 
-    const workloadId = randomUUID();
-    if (input.dependencyIds.length > 0) {
-      const existingEdges = await this.prisma.computeWorkloadDependency.findMany({
-        where: { organizationId: orgId },
-        select: { workloadId: true, dependsOnWorkloadId: true },
-      });
-      validateAcyclicDependencyGraph(
-        input.dependencyIds.map((dependsOnWorkloadId) => ({ workloadId, dependsOnWorkloadId })),
-        existingEdges,
-      );
-    }
-
-    const sealedEnv = input.env && Object.keys(input.env).length > 0 ? this.secrets.seal(JSON.stringify(input.env)) : null;
-    const secretNames = Object.keys(input.env ?? {});
+    // A new random ID can only depend on existing rows. No existing edge can
+    // point back to it, so this does not need to load the organization's graph.
+    const submission = this.prepareSubmission(orgId, ownerUserId, identity.installationId, input, idempotencyKey, opts);
     const targetHint = input.targetInstallationId ?? null;
-
     const created = await this.prisma.$transaction(async (tx) => {
       const row = await tx.computeWorkload.create({
-        data: {
-          id: workloadId,
-          organizationId: orgId,
-          originInstallationId: identity.installationId,
-          executionInstallationId: targetHint,
-          batchId: opts?.batchId ?? null,
-          parentPlanId: opts?.parentPlanId ?? null,
-          partitionId: opts?.partitionId ?? null,
-          adapterId: opts?.adapterId ?? null,
-          adapterVersion: opts?.adapterVersion ?? null,
-          operation: opts?.operation ?? null,
-          isPartition: opts?.isPartition ?? false,
-          partitionOrder: opts?.partitionOrder ?? null,
-          ownerUserId,
-          idempotencyKey,
-          name: input.name,
-          category: input.category,
-          runtime: input.runtime,
-          image: input.image,
-          imageDigest: input.imageDigest,
-          command: input.command,
-          arguments: JSON.parse(JSON.stringify(input.arguments)),
-          envVarsEncrypted: sealedEnv,
-          inputArtifacts: JSON.parse(JSON.stringify(input.inputArtifacts)),
-          outputDeclarations: JSON.parse(JSON.stringify(input.outputDeclarations)),
-          cpuMillicores: input.cpuMillicores,
-          memoryBytes: BigInt(input.memoryBytes),
-          storageBytes: BigInt(input.storageBytes),
-          diskReadBps: input.diskReadBps == null ? null : BigInt(input.diskReadBps),
-          diskWriteBps: input.diskWriteBps == null ? null : BigInt(input.diskWriteBps),
-          pidsLimit: input.pidsLimit,
-          gpuCount: input.gpuCount ?? 0,
-          gpuMemoryBytes: BigInt(input.gpuMemoryBytes ?? 0),
-          gpuVendor: input.gpuVendor ?? null,
-          requiredArch: input.requiredArch ?? null,
-          maxDurationSec: input.maxDurationSec,
-          priority: input.priority,
-          capabilities: input.capabilities,
-          distributionStrategy: input.distributionStrategy,
-          networkAccess: input.networkAccess,
-          allowedDestinations: input.allowedDestinations,
-          maxRetries: input.maxRetries,
-          state: 'queued',
-          workStealEligible: input.workStealEligible,
-          hopCount: 0,
-          allowForwarding: false,
-          sideEffects: input.sideEffects,
-          idempotent: input.idempotent,
-          duplicateExecutionTolerant: input.duplicateExecutionTolerant,
-          stateOwnership: input.stateOwnership,
-          checkpointSupport: input.checkpointSupport,
-          preemptionBehavior: input.preemptionBehavior,
-          dataLocality: input.dataLocality,
-          secretNames,
-          queuedAt: new Date(),
-        },
+        data: submission.row,
         include: { attempts: true, dependencies: { select: { dependsOnWorkloadId: true } } },
       });
 
-      if (input.dependencyIds.length > 0) {
-        await tx.computeWorkloadDependency.createMany({
-          data: input.dependencyIds.map((dependsOnWorkloadId) => ({
-            organizationId: orgId,
-            workloadId: row.id,
-            dependsOnWorkloadId,
-          })),
+      // Serialize publication against cancellation and sibling failures. A queued
+      // workload must never be visible without its partition pointing back to it.
+      if (opts?.parentPlanId && opts.partitionId) {
+        await tx.computeWorkloadPlan.update({
+          where: { id: opts.parentPlanId, organizationId: orgId, state: 'running' },
+          data: { updatedAt: new Date() },
+        });
+        await tx.computeWorkloadPartition.update({
+          where: {
+            planId_partitionId: { planId: opts.parentPlanId, partitionId: opts.partitionId },
+            organizationId: orgId, state: 'planned', childWorkloadId: null,
+          },
+          data: { childWorkloadId: row.id, state: 'dispatched' },
         });
       }
 
-      if (input.inputArtifacts.length > 0) {
-        await tx.computeArtifact.createMany({
-          data: input.inputArtifacts.map((a) => ({
-            organizationId: orgId,
-            workloadId: row.id,
-            direction: 'input',
-            relativePath: a.relativePath,
-            sha256: a.sha256,
-            sizeBytes: BigInt(a.dataBase64 ? Math.floor((a.dataBase64.length * 3) / 4) : (a.sizeBytes ?? 0)),
-            format: a.format ?? 'file',
-            transferMode: a.transferMode ?? 'inline',
-            transferStatus: a.dataBase64 ? 'complete' : 'pending',
-          })),
+      // Publish the replacement and its owner in one commit. Cancellation or
+      // a stale migration must abort the insert before any scheduler can see it.
+      if (opts?.migrationId) {
+        await tx.computeMigration.update({
+          where: { id: opts.migrationId, organizationId: orgId, state: 'transferring', newWorkloadId: null },
+          data: { state: 'verifying_destination', newWorkloadId: row.id },
         });
       }
 
-      await tx.computeWorkloadEvent.create({
-        data: {
-          organizationId: orgId,
-          workloadId: row.id,
-          eventType: 'submitted',
-          previousState: null,
-          nextState: 'queued',
-          actorInstallationId: identity.installationId,
-          detail: `Workload "${row.name}" queued (${row.category}, ${row.cpuMillicores}m CPU, ${Math.round(Number(row.memoryBytes) / 1048576)} MiB)`,
-        },
-      });
+      if (submission.dependencies.length) await tx.computeWorkloadDependency.createMany({ data: submission.dependencies });
+      if (submission.artifacts.length) await tx.computeArtifact.createMany({ data: submission.artifacts });
+      await tx.computeWorkloadEvent.create({ data: submission.event });
       return row;
     });
 
@@ -345,35 +414,51 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
   async submitBatch(orgId: string, ownerUserId: string, input: SubmitComputeBatchInput) {
     const identity = await this.identityService.ensureIdentity(orgId);
-    const batch = await this.prisma.computeWorkloadBatch.create({
-      data: {
-        organizationId: orgId,
-        originInstallationId: identity.installationId,
-        ownerUserId,
-        name: input.name,
-        category: input.category,
-        totalTasks: input.tasks.length,
-        preserveOrder: input.preserveOrder,
-        status: 'queued',
-      },
-    });
-
-    const createdWorkloads: ComputeWorkloadView[] = [];
-    for (let i = 0; i < input.tasks.length; i++) {
-      const taskInput = input.tasks[i]!;
-      const mergedDeps = [...taskInput.dependencyIds];
-      if (input.preserveOrder && i > 0) {
-        mergedDeps.push(createdWorkloads[i - 1]!.id);
-      }
-      const wl = await this.submitWorkload(
-        orgId,
-        ownerUserId,
-        { ...taskInput, dependencyIds: mergedDeps, idempotencyKey: taskInput.idempotencyKey ?? `batch-${batch.id}-${i}` },
-        { batchId: batch.id, deferDispatch: true },
-      );
-      createdWorkloads.push(wl);
+    const batchId = randomUUID();
+    const keys = new Set<string>();
+    const external = new Set<string>();
+    for (const [index, task] of input.tasks.entries()) {
+      validateWorkloadDefinition(task);
+      const key = task.idempotencyKey ?? `batch-${batchId}-${index}`;
+      if (keys.has(key)) throw conflict('BATCH_TASK_CONFLICT', 'Batch task keys must be distinct');
+      keys.add(key);
+      for (const id of task.dependencyIds) external.add(id);
     }
-
+    if (external.size) {
+      const found = await this.prisma.computeWorkload.count({ where: { organizationId: orgId, id: { in: [...external] } } });
+      if (found !== external.size) throw badRequest('UNKNOWN_DEPENDENCY', 'One or more referenced dependency workloads do not exist');
+    }
+    const submissions = [...keys].map((key, i) =>
+      this.prepareSubmission(orgId, ownerUserId, identity.installationId, input.tasks[i]!, key, { batchId }));
+    const dependencies = submissions.flatMap(s => s.dependencies);
+    if (input.preserveOrder) {
+      for (let i = 1; i < submissions.length; i++) {
+        dependencies.push({ organizationId: orgId, workloadId: submissions[i]!.row.id, dependsOnWorkloadId: submissions[i - 1]!.row.id });
+      }
+    }
+    const artifacts = submissions.flatMap(s => s.artifacts);
+    // Publish the complete batch, dependencies and events together. A duplicate
+    // key from an earlier submission must never import somebody else's task.
+    const batch = await this.prisma.$transaction(async tx => {
+      const created = await tx.computeWorkloadBatch.create({
+        data: {
+          id: batchId, organizationId: orgId, originInstallationId: identity.installationId,
+          ownerUserId, name: input.name, category: input.category, totalTasks: submissions.length,
+          preserveOrder: input.preserveOrder, status: 'queued',
+        },
+      });
+      const rows = await tx.computeWorkload.createMany({ data: submissions.map(s => s.row), skipDuplicates: true });
+      if (rows.count !== submissions.length) throw conflict('BATCH_TASK_CONFLICT', 'A task key has already been used');
+      if (dependencies.length) await tx.computeWorkloadDependency.createMany({ data: dependencies });
+      if (artifacts.length) await tx.computeArtifact.createMany({ data: artifacts });
+      await tx.computeWorkloadEvent.createMany({ data: submissions.map(s => s.event) });
+      return created;
+    });
+    for (const { row } of submissions) {
+      this.bus.emit('compute.workload_submitted', {
+        orgId, actor: currentActor(), workloadId: row.id, name: row.name, category: row.category, runtime: row.runtime,
+      });
+    }
     this.bus.emit('compute.batch_submitted', {
       orgId,
       actor: currentActor(),
@@ -382,8 +467,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       totalTasks: batch.totalTasks,
     });
 
-    void this.rebalance(orgId, { trigger: 'submission', refreshPeers: true, maxDispatch: Math.max(50, createdWorkloads.length) }).catch(() => undefined);
-    return { batchId: batch.id, workloadIds: createdWorkloads.map((w) => w.id), totalTasks: createdWorkloads.length };
+    void this.rebalance(orgId, { trigger: 'submission', refreshPeers: true, maxDispatch: Math.max(50, submissions.length) }).catch(() => undefined);
+    return { batchId: batch.id, workloadIds: submissions.map(s => s.row.id), totalTasks: submissions.length };
   }
 
   /**
@@ -400,37 +485,47 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       maxDispatch?: number;
     },
   ): Promise<{ dispatchedLocal: number; dispatchedRemote: number; deferred: number }> {
-    if (this.balancing && !opts?.targetWorkloadId) {
+    if (this.balanceTail && !opts?.targetWorkloadId) {
       return { dispatchedLocal: 0, dispatchedRemote: 0, deferred: 0 };
     }
-    this.balancing = true;
-    try {
+    const previous = this.balanceTail ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(async () => {
       const identity = await this.identityService.ensureIdentity(orgId);
-      await this.resolveRemoteUnknownWorkloads(orgId).catch(() => undefined);
-      const overload = await this.scheduler.evaluateOverload(orgId);
-      const cfg = await this.scheduler.ensureConfig(orgId);
-
+      if (!opts?.targetWorkloadId) await this.resolveRemoteUnknownWorkloads(orgId).catch(() => undefined);
+      const dispatchLimit = opts?.maxDispatch ?? 16;
       const candidates = await this.prisma.computeWorkload.findMany({
         where: {
           organizationId: orgId,
           originInstallationId: identity.installationId,
           hopCount: 0,
           state: { in: ['queued', 'retrying'] },
+          OR: [
+            { dependencies: { every: { dependsOnWorkload: { state: 'completed' } } } },
+            { dependencies: { some: { dependsOnWorkload: { state: { in: ['failed', 'cancelled', 'preempted'] } } } } },
+          ],
           ...(opts?.targetWorkloadId ? { id: opts.targetWorkloadId } : {}),
         },
         include: {
           dependencies: { include: { dependsOnWorkload: { select: { id: true, state: true } } } },
         },
-        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-        take: opts?.maxDispatch ?? 16,
+        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        skip: opts?.targetWorkloadId ? 0 : this.queueSkip,
+        take: dispatchLimit,
       });
+
+      if (!candidates.length) {
+        if (!opts?.targetWorkloadId) this.queueSkip = 0;
+        return { dispatchedLocal: 0, dispatchedRemote: 0, deferred: 0 };
+      }
+      const overload = await this.scheduler.evaluateOverload(orgId);
+      const cfg = await this.scheduler.ensureConfig(orgId);
 
       let dispatchedLocal = 0;
       let dispatchedRemote = 0;
       let deferred = 0;
 
       // Bound concurrent local execution slots cleanly so queue pressure can accumulate accurately for overload & stealing
-      const maxLocalActive = Math.max(2, Number(process.env.SERVIX_COMPUTE_MAX_LOCAL_ACTIVE ?? 4));
+      const maxLocalActive = localWorkloadLimit();
       const activeRows = await this.prisma.computeWorkload.findMany({
         where: {
           organizationId: orgId,
@@ -468,17 +563,19 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         : 0;
       const shouldRefreshPeers = opts?.refreshPeers === true || stalePeerSnapCount > 0;
 
+      const snapshot = await this.scheduler.placementSnapshot({ orgId, overload, refreshPeers: shouldRefreshPeers });
       for (let i = 0; i < candidates.length; i++) {
         const wl = candidates[i]!;
         if (wl.state === 'retrying') {
-          await this.prisma.computeWorkload.update({ where: { id: wl.id }, data: { state: 'queued' } });
+          const queued = await this.prisma.computeWorkload.updateMany({ where: { id: wl.id, state: 'retrying' }, data: { state: 'queued' } });
+          if (!queued.count) continue;
         }
 
         // Check prerequisite DAG edges
-        const failedDep = wl.dependencies.find((d) => ['failed', 'cancelled'].includes(d.dependsOnWorkload.state));
+        const failedDep = wl.dependencies.find((d) => ['failed', 'cancelled', 'preempted'].includes(d.dependsOnWorkload.state));
         if (failedDep) {
-          await this.prisma.computeWorkload.update({
-            where: { id: wl.id },
+          await this.prisma.computeWorkload.updateMany({
+            where: { id: wl.id, state: 'queued' },
             data: { state: 'failed', failureReason: `Prerequisite ${failedDep.dependsOnWorkload.id} did not complete`, completedAt: new Date() },
           });
           await this.refreshBatchSummary(orgId, wl.batchId);
@@ -499,7 +596,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           workload: view,
           targetInstallationId: targetId,
           trigger: effectiveTrigger,
-          refreshPeers: i === 0 ? shouldRefreshPeers : false,
+          snapshot,
           inFlightByInstall,
         });
 
@@ -509,7 +606,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         }
 
         if (placement.selected.isLocal) {
-          if (localActiveNow >= maxLocalActive) {
+          if (localActiveNow >= maxLocalActive || Date.now() < this.localCapacityRetryAt) {
             deferred++;
             continue;
           }
@@ -579,9 +676,16 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         }
       }
 
+      if (!opts?.targetWorkloadId) {
+        this.queueSkip = candidates.length === dispatchLimit && deferred === dispatchLimit ? this.queueSkip + dispatchLimit : 0;
+      }
       return { dispatchedLocal, dispatchedRemote, deferred };
+    });
+    this.balanceTail = run;
+    try {
+      return await run;
     } finally {
-      this.balancing = false;
+      if (this.balanceTail === run) this.balanceTail = undefined;
     }
   }
 
@@ -589,18 +693,22 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
   async executeLocalAttempt(
     orgId: string,
     workloadId: string,
-    opts?: { existingReservationId?: string; peerOriginInstallationId?: string },
+    opts?: { existingReservationId?: string; peerOriginInstallationId?: string; peerAttemptId?: string },
   ): Promise<void> {
     if (this.inFlightExecutions.has(workloadId)) return;
-    this.inFlightExecutions.add(workloadId);
     const identity = await this.identityService.ensureIdentity(orgId);
+    if (this.inFlightExecutions.has(workloadId)) return;
+    this.inFlightExecutions.add(workloadId);
+    let localClaim: number | undefined;
     let reservationId: string | undefined = opts?.existingReservationId;
     let allocationId: string | undefined;
     let attemptId: string | undefined;
 
     try {
       const wl = await this.prisma.computeWorkload.findUnique({ where: { id: workloadId } });
-      if (!wl || wl.state === 'cancelled') return;
+      if (!wl || wl.organizationId !== orgId || wl.activeAttemptId || !['preparing', 'cancel_requested'].includes(wl.state)) return;
+      if (wl.hopCount === 1 && (!opts?.peerAttemptId || wl.remoteAttemptId !== opts.peerAttemptId ||
+          wl.remoteReservationId !== reservationId || wl.remoteOriginPeerInstallationId !== opts.peerOriginInstallationId)) return;
       if (wl.state === 'cancel_requested') {
         if (reservationId) {
           await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => undefined);
@@ -611,6 +719,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
       const isSelf = wl.hopCount === 0 && !opts?.existingReservationId;
       if (!reservationId) {
+        if (isSelf) localClaim = wl.claimVersion;
         const existingSnap = await this.prisma.computeCapacitySnapshot.findUnique({
           where: { organizationId_installationId: { organizationId: orgId, installationId: identity.installationId } },
           select: { expiresAt: true },
@@ -653,10 +762,17 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
       const attemptNumber = (await this.prisma.computeExecutionAttempt.count({ where: { workloadId: wl.id } })) + 1;
       const setup = await this.prisma.$transaction(async (tx) => {
+        const reservation = await lockReservation(tx, reservationId!, orgId);
+        if (!reservation || reservation.state !== 'accepted' || reservation.allocation || reservation.expiresAt <= new Date() ||
+            reservation.runtime !== wl.runtime || reservation.workloadCategory !== wl.category ||
+            reservation.requestingInstallationId !== (opts?.peerOriginInstallationId ?? identity.installationId)) {
+          throw conflict('RESERVATION_NOT_READY', 'Reservation cannot launch this workload');
+        }
         const alloc = await tx.computeAllocation.create({
           data: {
             organizationId: orgId,
             reservationId: reservationId!,
+            executionIdentity: opts?.peerAttemptId,
             installationId: identity.installationId,
             runtime: wl.runtime,
             workloadCategory: wl.category,
@@ -681,10 +797,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           },
         });
         await tx.computeWorkload.update({
-          where: { id: wl.id },
+          where: { id: wl.id, state: 'preparing', claimVersion: wl.claimVersion },
           data: { activeAttemptId: attempt.id },
         });
-        return { alloc, attempt };
+        return { alloc, attempt, expiresAt: reservation.expiresAt };
       });
       allocationId = setup.alloc.id;
       attemptId = setup.attempt.id;
@@ -706,8 +822,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         transferMode?: 'inline' | 'stream' | 'cached';
       }>;
 
-      const leaseSecs = Math.min(600, Math.max(45, wl.maxDurationSec + 30));
-      let leaseSeq = 1;
+
       let expectedConfigRevision: number | undefined;
       if (!isSelf) {
         const curSched = await this.scheduler.ensureConfig(orgId);
@@ -725,8 +840,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       await this.hostAgent.post('/v1/compute/workloads/prepare', {
         allocationId,
         reservationId,
-        leaseExpiresAt: Date.now() + leaseSecs * 1000,
-        leaseSeq,
+        leaseExpiresAt: setup.expiresAt.getTime(),
+        leaseSeq: 1,
         ...(expectedConfigRevision != null ? { expectedConfigRevision } : {}),
         runtime: wl.runtime,
         image: wl.image,
@@ -756,7 +871,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
       // Final pre-start check: abort cleanly if cancelled or sharing disabled while staging inputs
       const preStart = await this.prisma.computeWorkload.findUnique({ where: { id: wl.id } });
-      if (!preStart || preStart.state === 'cancel_requested' || preStart.state === 'cancelled') {
+      if (!preStart || preStart.activeAttemptId !== attemptId || preStart.state !== 'preparing') {
         await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => undefined);
         await this.markFinalWorkloadState(orgId, wl.id, attemptId, 'cancelled', 'Cancelled prior to container start');
         return;
@@ -773,11 +888,15 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         }
       }
 
+      const startLease = await this.prisma.computeReservation.findFirst({
+        where: { id: reservationId, organizationId: orgId, state: 'active', expiresAt: { gt: new Date() } },
+      });
+      if (!startLease) throw conflict('LEASE_LOST', 'Reservation expired or was revoked during preparation');
       await this.hostAgent.post('/v1/compute/workloads/start', { allocationId });
       await this.prisma.computeAllocation.update({ where: { id: allocationId }, data: { state: 'running' } });
       await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'running' } });
-      await this.prisma.computeWorkload.update({
-        where: { id: wl.id },
+      await this.prisma.computeWorkload.updateMany({
+        where: { id: wl.id, activeAttemptId: attemptId, state: 'preparing' },
         data: { state: 'running', executionInstallationId: identity.installationId, startedAt: wl.startedAt ?? new Date(), prepDurationMs: prepMs },
       });
 
@@ -796,25 +915,16 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           break;
         }
 
-        if (Date.now() - lastRenewMs > 20_000) {
+        if (isSelf && Date.now() - lastRenewMs > 20_000) {
           lastRenewMs = Date.now();
-          const renewed = await this.renewReservation.execute(reservationId, { leaseSeconds: 120 }).catch(() => null);
-          if (renewed) {
-            leaseSeq += 1;
-            await this.hostAgent.post('/v1/compute/workloads/renew-lease', {
-              allocationId,
-              leaseExpiresAt: Date.parse(renewed.expiresAt),
-              leaseSeq,
-            }).catch(() => undefined);
-          }
+          await this.renewReservation.executeInternal(reservationId, orgId, { leaseSeconds: 120 })
+            .catch((err) => this.log.warn(`Lease renewal pending for ${workloadId}: ${String(err)}`));
         }
 
         try {
-          const status = await this.hostAgent.get<{ allocationId: string; state: string; exitCode?: number }>(
-            `/v1/compute/workloads/status?allocationId=${encodeURIComponent(allocationId)}`,
-          );
+          const status = await this.readAllocationStatus(allocationId);
           if (status.state === 'exited') {
-            exitCode = status.exitCode ?? 0;
+            exitCode = status.exitCode ?? null;
             break;
           }
           if (status.state === 'reconciling') {
@@ -822,7 +932,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             break;
           }
         } catch {
-          interruptedReason = 'Workload terminated by host protection or emergency stop';
+          interruptedReason = 'Unable to verify workload status after retry';
           break;
         }
         await new Promise((r) => setTimeout(r, 200));
@@ -833,23 +943,32 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         .catch(() => ({ logs: '' }));
 
       let outputFiles: ComputeWorkloadOutputArtifactView[] = [];
+      let collectionFailed = false;
       if (!interruptedReason && exitCode === 0) {
-        await this.prisma.computeWorkload.update({ where: { id: wl.id }, data: { state: 'collecting_results' } });
+        await this.prisma.computeWorkload.updateMany({ where: { id: wl.id, activeAttemptId: attemptId, state: 'running' }, data: { state: 'collecting_results' } });
         const collected = await this.hostAgent
           .post<HostCollectResultsResponse>('/v1/compute/workloads/collect-results', {
             allocationId,
             includeContent: true,
             maxBytes: wl.isPartition ? 512 * 1024 : 64 * 1024,
           })
-          .catch(() => ({ files: [] }));
+          .catch(() => {
+            collectionFailed = true;
+            return { files: [] };
+          });
         outputFiles = collected.files;
       }
 
+      if (!interruptedReason && exitCode === 0 && !collectionFailed && !outputFailure(wl.outputDeclarations, outputFiles, wl.storageBytes)) {
+        await this.storeLocalResults(orgId, wl, attemptId, reservationId, allocationId, outputFiles, logs, identity.installationId);
+        return;
+      }
       const rel = await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => null);
       const cleanupStatus = (rel?.allocation?.cleanupStatus as ComputeCleanupStatus | undefined) ?? 'partial';
 
-      const decls = (Array.isArray(wl.outputDeclarations) ? wl.outputDeclarations : []) as Array<{ relativePath: string; required?: boolean }>;
-      const missingRequired = decls.filter((d) => d.required && !outputFiles.some((f) => f.relativePath === d.relativePath));
+      const failure = collectionFailed ? 'Failed to collect workload outputs'
+        : cleanupStatus !== 'verified' ? 'Allocation cleanup is unconfirmed'
+        : outputFailure(wl.outputDeclarations, outputFiles, wl.storageBytes);
 
       if (interruptedReason) {
         const protection = await this.policyService.ensureLocalPolicy(orgId);
@@ -860,32 +979,33 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           const reason = protection.emergencyStopActive ? 'Emergency stop reclaimed host resources' : interruptedReason;
           await this.handleAttemptInterruption(orgId, wl, reason, { attemptId, preempted: true, cleanupStatus, logs });
         }
-      } else if (exitCode !== 0 || missingRequired.length > 0) {
-        const errMsg =
-          missingRequired.length > 0
-            ? `Missing required outputs: ${missingRequired.map((m) => m.relativePath).join(', ')}`
-            : `Container exited with code ${exitCode ?? 'unknown'}`;
-        await this.handleAttemptInterruption(orgId, wl, errMsg, { attemptId, exitCode, cleanupStatus, logs });
-      } else {
-        await this.finalizeSuccess(orgId, wl.id, attemptId, {
-          exitCode: 0,
-          cleanupStatus,
-          logs,
-          outputFiles,
-          batchId: wl.batchId,
-          actorInstallationId: identity.installationId,
-        });
+      } else if (exitCode !== 0) {
+        await this.handleAttemptInterruption(orgId, wl, `Container exited with code ${exitCode ?? 'unknown'}`, { attemptId, exitCode, cleanupStatus, logs });
+      } else if (failure) {
+        await this.markFinalWorkloadState(orgId, wl.id, attemptId, 'failed', failure, { cleanupStatus, logs });
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (reservationId) {
-        await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => undefined);
+      // Only an explicit capacity refusal before reservation can be deferred safely.
+      if (localClaim != null && !reservationId && err instanceof HttpException) {
+        const refusal = err.getResponse() as { code?: string; message?: string };
+        if (refusal.code === 'RESERVATION_CONTENTION' ||
+            (refusal.code === 'RESERVATION_REJECTED' && (refusal.message === 'MAX_WORKLOADS_REACHED' || refusal.message === 'LOCAL_CAPACITY_BUSY'))) {
+          this.localCapacityRetryAt = Date.now() + 1500;
+          await this.prisma.computeWorkload.updateMany({
+            where: { id: workloadId, organizationId: orgId, state: 'preparing', activeAttemptId: null, claimVersion: localClaim },
+            data: { state: 'queued', executionInstallationId: null, startedAt: null, failureReason: message },
+          });
+          return;
+        }
       }
+      const release = reservationId ? await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => null) : null;
       const wl = await this.prisma.computeWorkload.findUnique({ where: { id: workloadId } });
-      if (wl && !TERMINAL_STATES.has(wl.state as ComputeWorkloadState)) {
+      if (wl && (localClaim == null || wl.claimVersion === localClaim) &&
+          (!opts?.peerAttemptId || wl.remoteAttemptId === opts.peerAttemptId) && !TERMINAL_STATES.has(wl.state as ComputeWorkloadState)) {
         const pol = await this.policyService.ensureLocalPolicy(orgId).catch(() => null);
         const wasPreempted = Boolean(pol?.emergencyStopActive) || /emergency stop|protection/i.test(message);
-        await this.handleAttemptInterruption(orgId, wl, message, { attemptId, preempted: wasPreempted });
+        await this.handleAttemptInterruption(orgId, wl, message, { attemptId, preempted: wasPreempted, cleanupStatus: release?.allocation?.cleanupStatus ?? 'partial' });
       }
     } finally {
       this.inFlightExecutions.delete(workloadId);
@@ -895,11 +1015,13 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
   /** Offload and supervise execution on an authorized cooperative peer using sealed Connect transport. */
   async executeRemoteAttempt(orgId: string, workloadId: string, peerId: string): Promise<void> {
     if (this.inFlightExecutions.has(workloadId)) return;
-    this.inFlightExecutions.add(workloadId);
     const identity = await this.identityService.ensureIdentity(orgId);
+    if (this.inFlightExecutions.has(workloadId)) return;
+    this.inFlightExecutions.add(workloadId);
     let attemptId: string | undefined;
     let reservationId: string | undefined;
     let submittedToRemote = false;
+    let claimVersion: number | undefined;
 
     try {
       const [wl, peer, schedCfg] = await Promise.all([
@@ -907,22 +1029,23 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         this.prisma.connectPeer.findUnique({ where: { id: peerId } }),
         this.scheduler.ensureConfig(orgId),
       ]);
-      if (!wl || !peer || peer.trustStatus !== 'trusted') {
-        if (wl) await this.handleAttemptInterruption(orgId, wl, 'Selected peer is unavailable');
+      if (!wl || wl.state !== 'scheduling') return;
+      claimVersion = wl.claimVersion;
+      if (!peer || peer.trustStatus !== 'trusted') {
+        await this.handleAttemptInterruption(orgId, wl, 'Selected peer is unavailable');
         return;
       }
       if (
         !schedCfg.resourceSharingEnabled ||
         (wl.configRevisionAtClaim != null && wl.configRevisionAtClaim !== schedCfg.configRevision)
       ) {
-        await this.prisma.computeWorkload.update({
-          where: { id: wl.id },
-          data: { state: 'queued', executionInstallationId: null },
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, state: 'scheduling', claimVersion },
+          data: { state: 'queued', executionInstallationId: null, activeAttemptId: null },
         });
         return;
       }
 
-      const reserveStarted = Date.now();
       const resvRes = await this.peerClient.callTrustedPeer<{ id: string; state: string; rejectionReason?: string | null }>({
         identity,
         peer,
@@ -946,9 +1069,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       });
 
       if (!resvRes.data || resvRes.data.state !== 'accepted') {
-        await this.prisma.computeWorkload.update({
-          where: { id: wl.id },
-          data: { state: 'queued', executionInstallationId: null },
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, state: 'scheduling', claimVersion },
+          data: { state: 'queued', executionInstallationId: null, activeAttemptId: null },
         });
         this.log.warn(
           `Peer ${peer.displayName} rejected reservation for workload ${wl.id}: ${resvRes.data?.rejectionReason ?? 'policy'}`,
@@ -983,7 +1106,11 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       });
       attemptId = attempt.id;
 
-      await this.prisma.computeWorkload.update({ where: { id: wl.id }, data: { state: 'transferring' } });
+      const transfer = await this.prisma.computeWorkload.updateMany({
+        where: { id: wl.id, state: 'scheduling', claimVersion },
+        data: { state: 'transferring', activeAttemptId: attemptId },
+      });
+      if (!transfer.count) throw new Error('Dispatch superseded before transfer');
 
       let env: Record<string, string> | undefined;
       if (wl.envVarsEncrypted) {
@@ -1001,11 +1128,17 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           timeoutMs: 6_000,
         }).catch(() => undefined);
         await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'cancelled', failureReason: 'Sharing disabled prior to transfer', endedAt: new Date() } }).catch(() => undefined);
-        await this.prisma.computeWorkload.update({ where: { id: wl.id }, data: { state: 'queued', executionInstallationId: null } });
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, activeAttemptId: attemptId, state: 'transferring' },
+          data: { state: 'queued', executionInstallationId: null, activeAttemptId: null },
+        });
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, activeAttemptId: attemptId, state: 'cancel_requested' },
+          data: { state: 'cancelled', completedAt: new Date() },
+        });
         return;
       }
 
-      const transferStart = Date.now();
       const rawInputs = (Array.isArray(wl.inputArtifacts) ? wl.inputArtifacts : []) as PeerSubmitWorkloadInput['spec']['inputArtifacts'];
       const staged = await this.artifactTransfer.stageInputsOnPeer({
         orgId,
@@ -1027,16 +1160,26 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           timeoutMs: 6_000,
         }).catch(() => undefined);
         await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'cancelled', failureReason: 'Sharing disabled prior to peer submission', endedAt: new Date() } }).catch(() => undefined);
-        await this.prisma.computeWorkload.update({ where: { id: wl.id }, data: { state: 'queued', executionInstallationId: null } });
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, activeAttemptId: attemptId, state: 'transferring' },
+          data: { state: 'queued', executionInstallationId: null, activeAttemptId: null },
+        });
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, activeAttemptId: attemptId, state: 'cancel_requested' },
+          data: { state: 'cancelled', completedAt: new Date() },
+        });
         return;
       }
 
-      await this.prisma.computeWorkload.update({
-        where: { id: wl.id },
-        data: { activeAttemptId: attemptId },
+      // Persist dispatch intent before sending. A missing reply cannot establish non-execution.
+      const intent = await this.prisma.computeWorkload.updateMany({
+        where: { id: wl.id, activeAttemptId: attemptId, claimVersion, state: 'transferring' },
+        data: { state: 'preparing' },
       });
-
-      await this.peerClient.callTrustedPeer({
+      if (!intent.count) throw new Error('Dispatch cancelled or superseded during staging');
+      const submitStarted = performance.now();
+      submittedToRemote = true;
+      const admission = await this.peerClient.callTrustedPeer<{ workloadId: string; accepted: boolean; reason?: string }>({
         identity,
         peer,
         method: 'POST',
@@ -1095,24 +1238,31 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         timeoutMs: 25_000,
       });
 
-      submittedToRemote = true;
-      const transferOverheadMs = Date.now() - transferStart + (Date.now() - reserveStarted);
-      const inputTransferredBytes = staged.inputs.reduce((sum, a) => {
-        if (a.transferMode === 'cached') return sum;
-        return sum + (a.sizeBytes ?? (a.dataBase64 ? Math.floor((a.dataBase64.length * 3) / 4) : 0));
-      }, 0);
+      if (admission.data.workloadId !== wl.id) throw new Error('Unconfirmed peer workload identity');
+      if (admission.data.accepted === false && admission.data.reason === 'PEER_WORKLOAD_QUOTA_EXCEEDED') {
+        submittedToRemote = false;
+        throw new Error('PEER_WORKLOAD_QUOTA_EXCEEDED');
+      }
+      if (admission.data.accepted !== true) throw new Error('Unconfirmed peer admission');
+      // Include staging and submission RPC time, excluding the reservation wait.
+      const transferOverheadMs = Math.round(staged.durationMs + performance.now() - submitStarted);
+      const inputTransferredBytes = staged.totalBytesTransferred + staged.inputs.reduce(
+        (sum, item) => sum + (item.dataBase64 ? Buffer.byteLength(item.dataBase64, 'base64') : 0), 0,
+      );
 
-      await this.prisma.computeWorkload.update({
-        where: { id: wl.id },
+      // A peer acknowledges admission before its host has started the allocation.
+      await this.prisma.computeWorkload.updateMany({
+        where: { id: wl.id, activeAttemptId: attemptId, state: 'preparing' },
         data: {
-          state: 'running',
           executionInstallationId: peer.peerInstallationId,
-          startedAt: wl.startedAt ?? new Date(),
           bytesTransferred: BigInt(inputTransferredBytes),
-          prepDurationMs: Math.max(1, transferOverheadMs),
+          transferDurationMs: Math.max(1, transferOverheadMs),
         },
       });
-      await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'running' } });
+      await this.prisma.computeExecutionAttempt.updateMany({
+        where: { id: attemptId, fenced: false, state: 'transferring' },
+        data: { state: 'preparing' },
+      });
 
       const session = await this.upsertAssistanceSession(orgId, {
         role: 'requester',
@@ -1137,13 +1287,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       // Monitor remote peer progress safely
       const deadline = Date.now() + (wl.maxDurationSec + 20) * 1000;
       let lastRenew = Date.now();
-      let remoteOutcome: {
-        state: ComputeWorkloadState;
-        exitCode: number | null;
-        logsTail: string | null;
-        outputManifest: ComputeWorkloadOutputArtifactView[];
-        failureReason: string | null;
-      } | null = null;
+      let observedRunning = false;
+      let remoteOutcome: PeerExecutionStatus | null = null;
 
       while (Date.now() < deadline) {
         const cur = await this.prisma.computeWorkload.findUnique({ where: { id: wl.id }, select: { state: true } });
@@ -1153,7 +1298,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             peer,
             method: 'POST',
             path: `/api/v1/connect/peer/compute/workloads/${wl.id}/cancel`,
-            body: {},
+            body: { attemptId, reservationId },
             timeoutMs: 10_000,
           }).catch(() => undefined);
         }
@@ -1170,13 +1315,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         }
 
         try {
-          const st = await this.peerClient.callTrustedPeer<{
-            state: ComputeWorkloadState;
-            exitCode: number | null;
-            logsTail: string | null;
-            outputManifest: ComputeWorkloadOutputArtifactView[];
-            failureReason: string | null;
-          }>({
+          const st = await this.peerClient.callTrustedPeer<PeerExecutionStatus>({
             identity,
             peer,
             method: 'POST',
@@ -1184,6 +1323,25 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             body: {},
             timeoutMs: 8_000,
           });
+          if (st.data.workloadId !== wl.id || st.data.originAttemptId !== attemptId ||
+              st.data.reservationId !== reservationId || st.data.executionInstallationId !== peer.peerInstallationId) {
+            throw new Error('Peer reported a different execution attempt');
+          }
+          if (st.data.state === 'running' && !observedRunning) {
+            await this.prisma.$transaction(async (tx) => {
+              const changed = await tx.computeExecutionAttempt.updateMany({
+                where: { id: attempt.id, state: 'preparing', fenced: false },
+                data: { state: 'running' },
+              });
+              if (changed.count) {
+                await tx.computeWorkload.updateMany({
+                  where: { id: wl.id, activeAttemptId: attempt.id, state: 'preparing' },
+                  data: { state: 'running', startedAt: wl.startedAt ?? new Date() },
+                });
+              }
+            });
+            observedRunning = true;
+          }
           if (st.data && ['completed', 'failed', 'cancelled', 'preempted'].includes(st.data.state)) {
             remoteOutcome = st.data;
             break;
@@ -1194,8 +1352,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             where: { id: attemptId },
             data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', fenced: true, failureReason: 'Lost peer connectivity during remote execution' },
           });
-          await this.prisma.computeWorkload.update({
-            where: { id: wl.id },
+          await this.prisma.computeWorkload.updateMany({
+            where: { id: wl.id, activeAttemptId: attemptId, state: { in: ['running', 'preparing'] } },
             data: { state: 'outcome_unknown', failureReason: 'Destination became unreachable; outcome pending reconciliation' },
           });
           await this.prisma.computeWorkloadEvent.create({
@@ -1220,8 +1378,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           where: { id: attemptId },
           data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', fenced: true, failureReason: 'Timed out polling remote execution' },
         });
-        await this.prisma.computeWorkload.update({
-          where: { id: wl.id },
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, activeAttemptId: attemptId, state: { in: ['running', 'preparing'] } },
           data: { state: 'outcome_unknown', failureReason: 'Timed out waiting for peer outcome; reconciliation required' },
         });
         return;
@@ -1237,23 +1395,12 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       }).catch(() => undefined);
 
       if (remoteOutcome.state === 'completed') {
-        const outputBytesTotal = (remoteOutcome.outputManifest ?? []).reduce((s, f) => s + (f.sizeBytes ?? 0), 0);
-        await this.prisma.computeWorkload.update({
-          where: { id: wl.id },
-          data: { bytesTransferred: { increment: BigInt(outputBytesTotal) } },
-        }).catch(() => undefined);
-        await this.prisma.computeAssistanceSession.update({
-          where: { id: session.id },
-          data: { tasksCompleted: { increment: 1 } },
-        }).catch(() => undefined);
-        await this.finalizeSuccess(orgId, wl.id, attemptId, {
-          exitCode: remoteOutcome.exitCode ?? 0,
-          cleanupStatus: 'verified',
-          logs: remoteOutcome.logsTail ?? '',
-          outputFiles: remoteOutcome.outputManifest ?? [],
-          batchId: wl.batchId,
-          actorInstallationId: peer.peerInstallationId,
-        });
+        if (await this.acceptPeerResult(orgId, wl, attemptId, peer.id, remoteOutcome)) {
+          await this.prisma.computeAssistanceSession.update({
+            where: { id: session.id },
+            data: { tasksCompleted: { increment: 1 } },
+          }).catch(() => undefined);
+        }
       } else if (remoteOutcome.state === 'preempted') {
         await this.prisma.computeAssistanceSession.update({
           where: { id: session.id },
@@ -1262,7 +1409,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         await this.handleAttemptInterruption(orgId, wl, remoteOutcome.failureReason ?? 'Preempted by destination protection', {
           attemptId,
           preempted: true,
-          cleanupStatus: 'verified',
+          cleanupStatus: remoteOutcome.cleanupStatus ?? 'partial',
           logs: remoteOutcome.logsTail ?? '',
         });
       } else if (remoteOutcome.state === 'cancelled') {
@@ -1271,7 +1418,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         await this.handleAttemptInterruption(orgId, wl, remoteOutcome.failureReason ?? 'Remote execution failed', {
           attemptId,
           exitCode: remoteOutcome.exitCode,
-          cleanupStatus: 'verified',
+          cleanupStatus: remoteOutcome.cleanupStatus ?? 'partial',
           logs: remoteOutcome.logsTail ?? '',
         });
       }
@@ -1281,13 +1428,13 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       if (submittedToRemote && wl && attemptId) {
         await this.prisma.computeExecutionAttempt.update({
           where: { id: attemptId },
-          data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', failureReason: msg },
+          data: { state: 'outcome_unknown', outcomeCertainty: 'unknown', fenced: true, failureReason: msg },
         }).catch(() => undefined);
-        await this.prisma.computeWorkload.update({
-          where: { id: wl.id },
+        await this.prisma.computeWorkload.updateMany({
+          where: { id: wl.id, activeAttemptId: attemptId, state: { in: ['running', 'preparing'] } },
           data: { state: 'outcome_unknown', failureReason: msg },
         }).catch(() => undefined);
-      } else if (wl && !TERMINAL_STATES.has(wl.state as ComputeWorkloadState)) {
+      } else if (wl) {
         const peer = await this.prisma.connectPeer.findUnique({ where: { id: peerId } });
         if (reservationId && peer) {
           await this.peerClient.callTrustedPeer({
@@ -1298,6 +1445,18 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             body: {},
             timeoutMs: 6_000,
           }).catch(() => undefined);
+        }
+        if (wl.claimVersion !== claimVersion || TERMINAL_STATES.has(wl.state as ComputeWorkloadState) || wl.state === 'cancel_requested') {
+          if (attemptId) {
+            await this.prisma.computeExecutionAttempt.updateMany({
+              where: { id: attemptId, state: 'transferring' },
+              data: { state: 'cancelled', fenced: true, endedAt: new Date() },
+            });
+            if (wl.state === 'cancel_requested' && wl.activeAttemptId === attemptId) {
+              await this.markFinalWorkloadState(orgId, wl.id, attemptId, 'cancelled', 'Cancelled during staging');
+            }
+          }
+          return;
         }
         // Transient admission saturation/quota/policy rejection before remote start must re-queue
         // without consuming retry budget and refresh cached peer availability.
@@ -1314,9 +1473,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
               data: { state: 'rejected', failureReason: msg, endedAt: new Date() },
             }).catch(() => undefined);
           }
-          await this.prisma.computeWorkload.update({
-            where: { id: wl.id },
-            data: { state: 'queued', executionInstallationId: null },
+          await this.prisma.computeWorkload.updateMany({
+            where: { id: wl.id, state: wl.state, claimVersion },
+            data: { state: 'queued', executionInstallationId: null, activeAttemptId: null },
           });
           this.log.warn(`Transient admission defer for workload ${wl.id} (${peer?.displayName ?? 'local'}): ${msg}`);
           await this.prisma.computeWorkloadEvent.create({
@@ -1340,32 +1499,72 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     }
   }
 
+  private async acceptPeerResult(
+    orgId: string, wl: ComputeWorkload, attemptId: string, peerId: string, result: PeerExecutionStatus,
+  ) {
+    const failure = result.exitCode !== 0 || result.cleanupStatus !== 'verified'
+      ? 'Peer did not confirm successful exit and cleanup'
+      : outputFailure(wl.outputDeclarations, result.outputManifest, wl.storageBytes);
+    if (failure) {
+      await this.markFinalWorkloadState(orgId, wl.id, attemptId, 'failed', failure, { cleanupStatus: result.cleanupStatus });
+      return false;
+    }
+    const retrievalStarted = performance.now();
+    const files: ComputeWorkloadOutputArtifactView[] = [];
+    try {
+      for (const file of result.outputManifest) {
+        if (file.dataBase64 != null) {
+          files.push({ ...file, storageRef: undefined });
+        } else {
+          await this.artifactTransfer.retainPeerOutput(orgId, peerId, file.sha256, file.sizeBytes);
+          files.push({ ...file, storageRef: `origin-cas:${file.sha256}` });
+        }
+      }
+    } catch (err) {
+      await this.markFinalWorkloadState(orgId, wl.id, attemptId, 'failed', `Output retrieval failed: ${String(err).slice(0, 300)}`,
+        { cleanupStatus: result.cleanupStatus });
+      return false;
+    }
+    return this.finalizeSuccess(orgId, wl.id, attemptId, {
+      exitCode: 0, cleanupStatus: result.cleanupStatus, logs: result.logsTail ?? '', outputFiles: files,
+      batchId: wl.batchId, actorInstallationId: result.executionInstallationId,
+      retrievalMs: Math.round(performance.now() - retrievalStarted),
+      peerPrepMs: result.prepDurationMs,
+      remoteBytes: files.reduce((sum, file) => sum + file.sizeBytes, 0),
+    });
+  }
+
   /** Reconcile any origin workloads in `outcome_unknown` when peer connectivity returns. */
   async resolveRemoteUnknownWorkloads(orgId: string): Promise<number> {
     const unknown = await this.prisma.computeWorkload.findMany({
-      where: { organizationId: orgId, state: 'outcome_unknown' },
+      where: {
+        organizationId: orgId, state: { in: ['outcome_unknown', 'cancel_requested'] }, hopCount: 0,
+        ...(this.unknownCursor ? { id: { gt: this.unknownCursor } } : {}),
+      },
+      orderBy: { id: 'asc' },
       include: { attempts: { orderBy: { attemptNumber: 'desc' }, take: 1 } },
       take: 10,
     });
+    this.unknownCursor = unknown.length === 10 ? unknown.at(-1)?.id : undefined;
     if (!unknown.length) return 0;
 
     const identity = await this.identityService.ensureIdentity(orgId);
     let resolved = 0;
 
-    for (const wl of unknown) {
+    await Promise.all(unknown.map(async (wl) => {
       const att = wl.attempts[0];
-      if (!att || !att.peerId) continue;
+      if (!att || !att.peerId || wl.activeAttemptId !== att.id || this.inFlightExecutions.has(wl.id)) return;
       const peer = await this.prisma.connectPeer.findUnique({ where: { id: att.peerId } });
-      if (!peer || peer.trustStatus !== 'trusted') continue;
+      if (!peer || peer.trustStatus !== 'trusted') return;
 
       try {
-        const st = await this.peerClient.callTrustedPeer<{
-          state: ComputeWorkloadState;
-          exitCode: number | null;
-          logsTail: string | null;
-          outputManifest: ComputeWorkloadOutputArtifactView[];
-          failureReason: string | null;
-        }>({
+        if (wl.state === 'cancel_requested') {
+          await this.peerClient.callTrustedPeer({
+            identity, peer, method: 'POST', path: `/api/v1/connect/peer/compute/workloads/${wl.id}/cancel`,
+            body: { attemptId: att.id, reservationId: att.reservationId }, timeoutMs: 6_000,
+          });
+        }
+        const st = await this.peerClient.callTrustedPeer<PeerExecutionStatus>({
           identity,
           peer,
           method: 'POST',
@@ -1373,24 +1572,17 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           body: {},
           timeoutMs: 6_000,
         });
-        if (!st.data) continue;
+        if (st.data?.workloadId !== wl.id || st.data.originAttemptId !== att.id ||
+            st.data.reservationId !== att.reservationId || st.data.executionInstallationId !== peer.peerInstallationId) return;
         if (st.data.state === 'completed') {
-          await this.prisma.computeExecutionAttempt.update({ where: { id: att.id }, data: { fenced: false, outcomeCertainty: 'known' } });
-          await this.finalizeSuccess(orgId, wl.id, att.id, {
-            exitCode: st.data.exitCode ?? 0,
-            cleanupStatus: 'verified',
-            logs: st.data.logsTail ?? '',
-            outputFiles: st.data.outputManifest ?? [],
-            batchId: wl.batchId,
-            actorInstallationId: peer.peerInstallationId,
-          });
+          await this.acceptPeerResult(orgId, wl, att.id, peer.id, st.data);
           resolved++;
         } else if (st.data.state === 'preempted') {
           await this.handleAttemptInterruption(orgId, wl, st.data.failureReason ?? 'Preempted remotely', {
             attemptId: att.id,
             preempted: true,
-            outcomeUnknown: !canRetryAfterUnknownOutcome(wl),
-            cleanupStatus: 'verified',
+            outcomeUnknown: st.data.cleanupStatus !== 'verified',
+            cleanupStatus: st.data.cleanupStatus ?? 'partial',
             logs: st.data.logsTail ?? '',
           });
           resolved++;
@@ -1401,12 +1593,12 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       } catch (err) {
         this.log.warn(`Failed to reconcile outcome_unknown workload ${wl.id} with peer ${peer.displayName}: ${String(err)}`);
       }
-    }
+    }));
     return resolved;
   }
 
   /** Destination handler for authenticated incoming cooperative peer workload submissions. */
-  async handleIncomingPeerWorkload(ctx: AuthenticatedPeerContext, input: PeerSubmitWorkloadInput): Promise<{ accepted: true; workloadId: string }> {
+  async handleIncomingPeerWorkload(ctx: AuthenticatedPeerContext, input: PeerSubmitWorkloadInput): Promise<{ accepted: boolean; workloadId: string; reason?: string }> {
     const orgId = ctx.identity.organizationId;
     if (!ctx.peer.inboundPermissions.includes('compute:workloads:execute')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:workloads:execute permission');
@@ -1429,40 +1621,46 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     if (input.expectedConfigRevision != null && input.expectedConfigRevision !== cfg.configRevision) {
       throw conflict('SHARING_REVISION_STALE', 'Sharing configuration revision changed before workload admission');
     }
-    const activeFromPeer = await this.prisma.computeWorkload.count({
-      where: {
-        organizationId: orgId,
-        remoteOriginPeerInstallationId: ctx.peer.peerInstallationId,
-        state: { in: ['preparing', 'running', 'collecting_results'] },
-      },
-    });
-    if (activeFromPeer >= cfg.maxInboundPerPeer) {
-      throw conflict('PEER_WORKLOAD_QUOTA_EXCEEDED', `Peer reached max concurrent inbound quota (${cfg.maxInboundPerPeer})`);
-    }
-
     const sealedEnv = input.spec.env && Object.keys(input.spec.env).length > 0 ? this.secrets.seal(JSON.stringify(input.spec.env)) : null;
 
-    await this.prisma.$transaction(async (tx) => {
+    const admitted = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_scheduler_config WHERE "organizationId" = ${orgId} FOR UPDATE`;
+      const current = await tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId } });
+      if (!current?.resourceSharingEnabled || current.configRevision !== cfg.configRevision) {
+        throw conflict('SHARING_REVISION_STALE', 'Sharing configuration changed before admission');
+      }
       const resv = await lockReservation(tx, input.reservationId, orgId);
       if (!resv) throw notFound('Reservation');
-      if (resv.requestingInstallationId !== ctx.peer.peerInstallationId) {
-        throw problem(403, 'RESERVATION_OWNERSHIP_DENIED', 'Reservation belongs to a different requesting installation');
+      if (resv.requestingInstallationId !== ctx.peer.peerInstallationId || resv.destinationInstallationId !== ctx.identity.installationId) {
+        throw problem(403, 'RESERVATION_OWNERSHIP_DENIED', 'Reservation does not belong to this peer');
       }
-      if (resv.state !== 'accepted' || resv.expiresAt <= new Date()) {
-        throw conflict('RESERVATION_NOT_READY', `Reservation state "${resv.state}" cannot start workload`);
-      }
-
       await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${input.workloadId} FOR UPDATE`;
       const existing = await tx.computeWorkload.findUnique({ where: { id: input.workloadId } });
+      if (existing && (existing.organizationId !== orgId || existing.remoteOriginPeerInstallationId !== ctx.peer.peerInstallationId)) {
+        throw problem(403, 'WORKLOAD_OWNERSHIP_DENIED', 'Workload does not belong to this peer');
+      }
+      if (existing?.remoteAttemptId === input.attemptId && existing.remoteReservationId === input.reservationId) return false;
+      if (resv.state !== 'accepted' || resv.expiresAt <= new Date() || resv.allocation ||
+          resv.runtime !== input.spec.runtime || resv.workloadCategory !== input.spec.category) {
+        throw conflict('RESERVATION_NOT_READY', 'Reservation cannot admit this workload');
+      }
+      const activeFromPeer = await tx.computeWorkload.count({
+        where: {
+          organizationId: orgId,
+          remoteOriginPeerInstallationId: ctx.peer.peerInstallationId,
+          state: { in: ['preparing', 'running', 'collecting_results'] },
+        },
+      });
+      if (activeFromPeer >= cfg.maxInboundPerPeer) {
+        return 'busy' as const;
+      }
+
       if (existing) {
         if (['completed', 'cancelled', 'preparing', 'transferring', 'running', 'collecting_results'].includes(existing.state)) {
           throw conflict('WORKLOAD_ALREADY_EXECUTED', `Replay denied: workload is already in state "${existing.state}"`);
         }
         if (existing.state !== 'preempted' && existing.state !== 'failed') {
           throw conflict('WORKLOAD_STATE_INVALID', `Cannot restart workload in state "${existing.state}"`);
-        }
-        if (existing.remoteOriginPeerInstallationId && existing.remoteOriginPeerInstallationId !== ctx.peer.peerInstallationId) {
-          throw problem(403, 'WORKLOAD_OWNERSHIP_DENIED', 'Workload belongs to another peer');
         }
         assertValidWorkloadTransition(existing.state as ComputeWorkloadState, 'preparing');
         await tx.computeExecutionAttempt.updateMany({
@@ -1473,6 +1671,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           where: { id: existing.id },
           data: {
             state: 'preparing',
+            activeAttemptId: null,
+            remoteAttemptId: input.attemptId,
+            remoteReservationId: input.reservationId,
             failureReason: null,
             completedAt: null,
             claimVersion: { increment: 1 },
@@ -1530,12 +1731,17 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             dataLocality: 'strict_local',
             claimVersion: 1,
             remoteOriginPeerInstallationId: ctx.peer.peerInstallationId,
+            remoteAttemptId: input.attemptId,
+            remoteReservationId: input.reservationId,
             secretNames: input.spec.secretNames,
             queuedAt: new Date(),
           },
         });
       }
+      return true;
     });
+    if (admitted === 'busy') return { accepted: false, workloadId: input.workloadId, reason: 'PEER_WORKLOAD_QUOTA_EXCEEDED' };
+    if (!admitted) return { accepted: true, workloadId: input.workloadId };
 
     await this.upsertAssistanceSession(orgId, {
       role: 'provider',
@@ -1550,13 +1756,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
     void this.executeLocalAttempt(orgId, input.workloadId, {
       existingReservationId: input.reservationId,
+      peerAttemptId: input.attemptId,
       peerOriginInstallationId: ctx.peer.peerInstallationId,
     }).catch((e) => this.log.error(`Inbound peer workload error for ${input.workloadId}: ${String(e)}`));
 
     return { accepted: true, workloadId: input.workloadId };
   }
 
-  async handlePeerWorkloadStatus(ctx: AuthenticatedPeerContext, workloadId: string) {
+  async handlePeerWorkloadStatus(ctx: AuthenticatedPeerContext, workloadId: string, verifyRuntime = false) {
     if (!ctx.peer.inboundPermissions.includes('compute:workloads:read') && !ctx.peer.inboundPermissions.includes('compute:workloads:execute')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:workloads:read permission');
     }
@@ -1571,7 +1778,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     });
     if (
       ['preparing', 'running', 'collecting_results'].includes(wl.state) &&
-      att?.allocationId &&
+      att?.allocationId && att.id === wl.activeAttemptId && !att.fenced && att.reservationId === wl.remoteReservationId &&
       !this.inFlightExecutions.has(wl.id)
     ) {
       await this.reconcileDetachedLocalAttempt(ctx.identity.organizationId, wl, {
@@ -1585,6 +1792,23 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       where: { workloadId: freshWl.id },
       orderBy: { attemptNumber: 'desc' },
     });
+    const allocation = freshAtt?.allocationId && freshWl.activeAttemptId === freshAtt.id && !freshAtt.fenced
+      ? await this.prisma.computeAllocation.findFirst({
+          where: {
+            id: freshAtt.allocationId,
+            organizationId: ctx.identity.organizationId,
+            installationId: ctx.identity.installationId,
+            reservationId: freshAtt.reservationId!,
+          },
+        })
+      : null;
+    let runtimeVerified = false;
+    if (verifyRuntime && allocation?.state === 'running' && freshWl.state === 'running' && freshAtt?.state === 'running') {
+      const live = await this.hostAgent.get<{ allocationId: string; state: string }>(
+        `/v1/compute/workloads/status?allocationId=${encodeURIComponent(allocation.id)}`,
+      );
+      runtimeVerified = live.allocationId === allocation.id && live.state === 'running';
+    }
     const manifest = (Array.isArray(freshWl.outputManifest) ? freshWl.outputManifest : []) as unknown as ComputeWorkloadOutputArtifactView[];
     const inlineOutputs = ((freshWl.resultSummary as Record<string, unknown> | null)?.outputsInline ?? []) as Array<{
       relativePath: string;
@@ -1593,12 +1817,69 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     const inlineMap = new Map(inlineOutputs.map((o) => [o.relativePath, o.dataBase64]));
     return {
       workloadId: freshWl.id,
+      originAttemptId: freshWl.remoteAttemptId,
+      reservationId: freshWl.remoteReservationId,
+      allocationId: allocation?.id,
+      executionInstallationId: ctx.identity.installationId,
+      cleanupStatus: freshAtt?.cleanupStatus,
+      prepDurationMs: freshWl.prepDurationMs,
+      runtimeVerified: runtimeVerified && allocation?.executionIdentity === freshWl.remoteAttemptId && allocation?.reservationId === freshWl.remoteReservationId,
       state: freshWl.state as ComputeWorkloadState,
       exitCode: freshAtt?.exitCode ?? null,
       logsTail: freshWl.logsTail,
       outputManifest: manifest.map((m) => (inlineMap.has(m.relativePath) ? { ...m, dataBase64: inlineMap.get(m.relativePath) } : m)),
       failureReason: freshWl.failureReason,
     };
+  }
+
+  private async readAllocationStatus(allocationId: string) {
+    const path = `/v1/compute/workloads/status?allocationId=${encodeURIComponent(allocationId)}`;
+    const read = () => this.hostAgent.get<{ allocationId: string; state: string; exitCode?: number }>(path, 5000);
+    const status = await read().catch(async () => {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      return read();
+    });
+    if (status.allocationId !== allocationId) throw new Error('Agent returned status for another allocation');
+    return status;
+  }
+
+  // Persist the validated result before the workspace can disappear. The pending
+  // envelope is not a public manifest and can only be promoted by this attempt.
+  private async storeLocalResults(
+    orgId: string, wl: ComputeWorkload, attemptId: string, reservationId: string, allocationId: string,
+    files: ComputeWorkloadOutputArtifactView[], logs: string, installationId: string,
+  ) {
+    const saved = await this.prisma.computeExecutionAttempt.updateMany({
+      where: { id: attemptId, organizationId: orgId, workloadId: wl.id, allocationId, reservationId, fenced: false,
+        state: { in: ['preparing', 'running'] }, workload: { activeAttemptId: attemptId } },
+      data: { state: 'collecting_results', exitCode: 0, logs: logs.slice(-8192),
+        outputManifest: JSON.parse(JSON.stringify({ pending: files })) },
+    });
+    if (!saved.count) return;
+    await this.settleLocalResults(orgId, wl, attemptId, reservationId, allocationId, files, logs, installationId);
+  }
+
+  private async settleLocalResults(
+    orgId: string, wl: ComputeWorkload, attemptId: string, reservationId: string, allocationId: string,
+    files: ComputeWorkloadOutputArtifactView[], logs: string, installationId: string,
+    prior?: { id: string; state: string; cleanupStatus: string } | null,
+  ) {
+    let clean = prior?.id === allocationId && prior.state === 'terminated' && prior.cleanupStatus === 'verified';
+    for (let i = 0; !clean && i < 2; i++) {
+      const released = await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => null);
+      clean = released?.id === reservationId && released.allocation?.id === allocationId &&
+        released.allocation.cleanupStatus === 'verified' && released.allocation.state === 'terminated';
+    }
+    const failure = clean ? outputFailure(wl.outputDeclarations, files, wl.storageBytes) : 'Allocation cleanup is unconfirmed';
+    if (failure) {
+      await this.markFinalWorkloadState(orgId, wl.id, attemptId, 'failed', failure, {
+        cleanupStatus: clean ? 'verified' : 'partial', exitCode: 0, logs,
+      });
+      return;
+    }
+    await this.finalizeSuccess(orgId, wl.id, attemptId, {
+      exitCode: 0, cleanupStatus: 'verified', logs, outputFiles: files, batchId: wl.batchId, actorInstallationId: installationId,
+    });
   }
 
   /**
@@ -1616,24 +1897,38 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       const identity = await this.identityService.ensureIdentity(orgId);
       let status: { state: string; exitCode?: number } | null = null;
       try {
-        status = await this.hostAgent.get<{ state: string; exitCode?: number }>(
-          `/v1/compute/workloads/status?allocationId=${encodeURIComponent(att.allocationId)}`,
-        );
+        status = await this.readAllocationStatus(att.allocationId);
       } catch {
-        if (att.reservationId) {
-          await this.releaseReservation.executeInternal(att.reservationId, orgId).catch(() => undefined);
+        // A failed read cannot distinguish a busy host from a dead container.
+        // Leave the existing lease in force and let the next tick reconcile it.
+        const lease = att.reservationId && await this.prisma.computeReservation.findUnique({
+          where: { id: att.reservationId }, include: { allocation: true },
+        });
+        if (lease && lease.allocation?.id === att.allocationId && lease.allocation.state === 'terminated' &&
+            lease.allocation.cleanupStatus === 'verified') {
+          await this.markFinalWorkloadState(orgId, wl.id, att.id, 'failed', 'Allocation terminated without a verified result', { cleanupStatus: 'verified' });
+        } else {
+          this.detachedAttempts.set(att.id, 0);
         }
-        await this.markFinalWorkloadState(orgId, wl.id, att.id, 'failed', 'Host container missing or unreachable after API restart');
         return;
       }
 
       if (status.state === 'running' || status.state === 'starting') {
+        if (wl.state === 'cancel_requested') {
+          const released = att.reservationId ? await this.releaseReservation.executeInternal(att.reservationId, orgId) : null;
+          if (released?.allocation?.cleanupStatus === 'verified') {
+            await this.markFinalWorkloadState(orgId, wl.id, att.id, 'cancelled', 'Cancelled after restart', { cleanupStatus: 'verified' });
+          }
+        } else if (wl.hopCount === 0 && att.reservationId && Date.now() >= (this.detachedAttempts.get(att.id) ?? 0)) {
+          await this.renewReservation.executeInternal(att.reservationId, orgId, { leaseSeconds: 120 });
+          this.detachedAttempts.set(att.id, Date.now() + 20_000);
+        }
         return;
       }
       if (status.state === 'preparing' || status.state === 'prepared' || status.state === 'preparing_env') {
         await this.hostAgent.post('/v1/compute/workloads/terminate', { allocationId: att.allocationId }).catch(() => undefined);
         const relPrep = att.reservationId ? await this.releaseReservation.executeInternal(att.reservationId, orgId).catch(() => null) : null;
-        const cleanupPrep = (relPrep?.allocation?.cleanupStatus as ComputeCleanupStatus | undefined) ?? 'verified';
+        const cleanupPrep = (relPrep?.allocation?.cleanupStatus as ComputeCleanupStatus | undefined) ?? 'partial';
         await this.markFinalWorkloadState(
           orgId,
           wl.id,
@@ -1650,29 +1945,35 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         .catch(() => ({ logs: '' }));
 
       let outputFiles: ComputeWorkloadOutputArtifactView[] = [];
-      if (status.state === 'exited' && (status.exitCode ?? 0) === 0) {
+      let collectionFailed = false;
+      if (status.state === 'exited' && status.exitCode === 0) {
         const collected = await this.hostAgent
           .post<HostCollectResultsResponse>('/v1/compute/workloads/collect-results', {
             allocationId: att.allocationId,
             includeContent: true,
-            maxBytes: 64 * 1024,
+            maxBytes: wl.isPartition ? 512 * 1024 : 64 * 1024,
           })
-          .catch(() => ({ files: [] }));
+          .catch(() => {
+            collectionFailed = true;
+            return { files: [] };
+          });
         outputFiles = collected.files;
       }
 
+      if (status.state === 'exited' && status.exitCode === 0 && att.reservationId && !collectionFailed &&
+          !outputFailure(wl.outputDeclarations, outputFiles, wl.storageBytes)) {
+        await this.storeLocalResults(orgId, wl, att.id, att.reservationId, att.allocationId, outputFiles, logs, identity.installationId);
+        return;
+      }
       const rel = att.reservationId ? await this.releaseReservation.executeInternal(att.reservationId, orgId).catch(() => null) : null;
-      const cleanupStatus = (rel?.allocation?.cleanupStatus as ComputeCleanupStatus | undefined) ?? 'verified';
+      const cleanupStatus = (rel?.allocation?.cleanupStatus as ComputeCleanupStatus | undefined) ?? 'partial';
 
-      if (status.state === 'exited' && (status.exitCode ?? 0) === 0) {
-        await this.finalizeSuccess(orgId, wl.id, att.id, {
-          exitCode: 0,
-          cleanupStatus,
-          logs,
-          outputFiles,
-          batchId: wl.batchId,
-          actorInstallationId: identity.installationId,
-        });
+      const failure = collectionFailed ? 'Failed to collect workload outputs'
+        : cleanupStatus !== 'verified' ? 'Allocation cleanup is unconfirmed'
+        : outputFailure(wl.outputDeclarations, outputFiles, wl.storageBytes);
+
+      if (status.state === 'exited' && status.exitCode === 0) {
+        await this.markFinalWorkloadState(orgId, wl.id, att.id, 'failed', failure ?? 'Missing result reservation', { cleanupStatus, logs });
       } else {
         const finalState = status.state === 'reconciling' ? 'preempted' : 'failed';
         await this.markFinalWorkloadState(
@@ -1689,7 +1990,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     }
   }
 
-  async cancelWorkload(orgId: string, workloadId: string, opts?: { peerOriginInstallationId?: string }): Promise<ComputeWorkloadView> {
+  async cancelWorkload(orgId: string, workloadId: string, opts?: { peerOriginInstallationId: string; peerAttemptId: string; peerReservationId: string }): Promise<ComputeWorkloadView> {
     const identity = await this.identityService.ensureIdentity(orgId);
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${workloadId} AND "organizationId" = ${orgId} FOR UPDATE`;
@@ -1697,6 +1998,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       if (!wl) throw notFound('Workload');
       if (opts?.peerOriginInstallationId && wl.remoteOriginPeerInstallationId !== opts.peerOriginInstallationId) {
         throw problem(403, 'WORKLOAD_OWNERSHIP_DENIED', 'Peer cannot cancel another peer workload');
+      }
+      if (opts && (wl.remoteAttemptId !== opts.peerAttemptId || wl.remoteReservationId !== opts.peerReservationId)) {
+        throw conflict('ATTEMPT_CHANGED', 'Cancellation belongs to a different workload attempt');
       }
       if (TERMINAL_STATES.has(wl.state as ComputeWorkloadState)) {
         return tx.computeWorkload.findUniqueOrThrow({
@@ -1992,6 +2296,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     workloadId: string,
     attemptId: string,
     res: {
+      remoteBytes?: number;
+      retrievalMs?: number;
+      peerPrepMs?: number;
       exitCode: number;
       cleanupStatus: ComputeCleanupStatus;
       logs: string;
@@ -2010,18 +2317,34 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
     const accepted = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${workloadId} FOR UPDATE`;
-      const [wl, att] = await Promise.all([
-        tx.computeWorkload.findUnique({ where: { id: workloadId } }),
-        tx.computeExecutionAttempt.findUnique({ where: { id: attemptId } }),
-      ]);
-      if (!wl || !att || att.fenced) return false;
+      const wl = await tx.computeWorkload.findUnique({ where: { id: workloadId, organizationId: orgId } });
+      const att = await tx.computeExecutionAttempt.findUnique({ where: { id: attemptId, workloadId, organizationId: orgId } });
+      if (!wl || !att) return false;
+      if (att.fenced && !(res.remoteBytes != null && att.state === 'outcome_unknown' &&
+          ['outcome_unknown', 'cancel_requested'].includes(wl.state))) return false;
       if (TERMINAL_STATES.has(wl.state as ComputeWorkloadState)) return false;
-      if (wl.activeAttemptId && wl.activeAttemptId !== attemptId) return false;
+      if (wl.activeAttemptId !== attemptId) return false;
+      if (wl.state === 'cancel_requested') {
+        const failureReason = 'Execution finished before cancellation took effect. Results discarded.';
+        await tx.computeExecutionAttempt.update({
+          where: { id: attemptId },
+          data: {
+            state: 'cancelled', fenced: true, outcomeCertainty: 'known', exitCode: res.exitCode,
+            cleanupStatus: res.cleanupStatus, logs: res.logs.slice(-8192), endedAt: now, failureReason,
+          },
+        });
+        await tx.computeWorkload.update({
+          where: { id: workloadId }, data: { state: 'cancelled', completedAt: now, failureReason },
+        });
+        return 'cancelled' as const;
+      }
 
       await tx.computeExecutionAttempt.update({
         where: { id: attemptId },
         data: {
           state: 'completed',
+          fenced: false,
+          outcomeCertainty: 'known',
           exitCode: res.exitCode,
           cleanupStatus: res.cleanupStatus,
           logs: res.logs.slice(-8192),
@@ -2039,10 +2362,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             sha256: f.sha256,
             sizeBytes: BigInt(f.sizeBytes),
             format: 'file',
-            transferMode: f.dataBase64 ? 'inline' : 'stream',
+            transferMode: f.dataBase64 != null ? 'inline' : 'stream',
             transferStatus: 'complete',
-            bytesTransferred: BigInt(f.sizeBytes),
-            storageRef: f.dataBase64 ? `inline:${f.dataBase64}` : (f.storageRef ?? null),
+            bytesTransferred: res.remoteBytes == null ? 0n : BigInt(f.sizeBytes),
+            storageRef: f.dataBase64 != null ? `inline:${f.dataBase64}` : (f.storageRef ?? null),
           })),
         });
       }
@@ -2050,13 +2373,18 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         where: { id: workloadId },
         data: {
           state: 'completed',
+          ...(res.remoteBytes == null ? {} : {
+            bytesTransferred: { increment: BigInt(res.remoteBytes) },
+            transferDurationMs: wl.transferDurationMs == null ? null : wl.transferDurationMs + (res.retrievalMs ?? 0),
+            prepDurationMs: res.peerPrepMs,
+          }),
           outputManifest: JSON.parse(JSON.stringify(manifestNoData)),
           resultSummary: {
             exitCode: res.exitCode,
             outputCount: res.outputFiles.length,
             totalOutputBytes: res.outputFiles.reduce((s, f) => s + f.sizeBytes, 0),
             outputsInline: res.outputFiles
-              .filter((f) => f.dataBase64 && f.dataBase64.length <= 700_000)
+              .filter((f) => f.dataBase64 != null && f.dataBase64.length <= 700_000)
               .map((f) => ({ relativePath: f.relativePath, sha256: f.sha256, dataBase64: f.dataBase64 })),
           },
           logsTail: res.logs.slice(-4096),
@@ -2081,7 +2409,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
     if (!accepted) {
       this.log.warn(`Ignored fenced or stale completion result for workload ${workloadId} attempt ${attemptId}`);
-      return;
+      return false;
     }
 
     await this.refreshBatchSummary(orgId, res.batchId);
@@ -2095,6 +2423,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     if (doneRow?.parentPlanId) {
       this.notifyPlanHooks(orgId, workloadId);
     }
+    if (accepted === 'cancelled') return false;
     this.bus.emit('compute.workload_completed', {
       orgId,
       actor: currentActor(),
@@ -2103,6 +2432,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       status: 'completed',
       executionInstallationId: res.actorInstallationId,
     });
+    return true;
   }
 
   private async markFinalWorkloadState(
@@ -2111,35 +2441,102 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     attemptId: string | undefined,
     state: 'failed' | 'cancelled' | 'preempted' | 'outcome_unknown',
     reason: string,
-    extra?: { cleanupStatus?: ComputeCleanupStatus; logs?: string },
+    extra?: {
+      cleanupStatus?: ComputeCleanupStatus;
+      logs?: string;
+      exitCode?: number | null;
+      preempted?: boolean;
+      allowRetry?: boolean;
+      claimVersion?: number;
+    },
   ) {
     const now = new Date();
-    if (attemptId) {
-      await this.prisma.computeExecutionAttempt.update({
-        where: { id: attemptId },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${workloadId} AND "organizationId" = ${orgId} FOR UPDATE`;
+      const wl = await tx.computeWorkload.findUnique({ where: { id: workloadId } });
+      if (!wl || TERMINAL_STATES.has(wl.state as ComputeWorkloadState) ||
+          wl.activeAttemptId !== (attemptId ?? null) ||
+          (extra?.claimVersion != null && wl.claimVersion !== extra.claimVersion)) return null;
+
+      const cancelled = wl.state === 'cancel_requested' && state !== 'outcome_unknown';
+      const finalState = cancelled ? 'cancelled' : state;
+      const retry = !cancelled && extra?.allowRetry && wl.hopCount === 0 && wl.retryCount < wl.maxRetries;
+      if (attemptId) {
+        await tx.computeExecutionAttempt.update({
+          where: { id: attemptId },
+          data: {
+            state: finalState, fenced: true, failureReason: reason,
+            outcomeCertainty: finalState === 'outcome_unknown' ? 'unknown' : 'known',
+            exitCode: extra?.exitCode, cleanupStatus: extra?.cleanupStatus ?? 'partial',
+            logs: extra?.logs?.slice(-8192), endedAt: finalState === 'outcome_unknown' ? null : now,
+          },
+        });
+      }
+      await tx.computeWorkload.update({
+        where: { id: workloadId },
         data: {
-          state: state === 'outcome_unknown' ? 'failed' : state,
-          fenced: true,
           failureReason: reason,
-          cleanupStatus: extra?.cleanupStatus ?? 'verified',
-          logs: extra?.logs?.slice(-8192) ?? undefined,
-          endedAt: now,
+          logsTail: extra?.logs?.slice(-4096),
+          ...(retry ? {
+            state: 'queued', retryCount: { increment: 1 }, executionInstallationId: null,
+            activeAttemptId: null, claimVersion: { increment: 1 },
+          } : {
+            state: finalState, completedAt: finalState === 'outcome_unknown' ? null : now,
+          }),
         },
-      }).catch(() => undefined);
-    }
-    const wl = await this.prisma.computeWorkload.update({
-      where: { id: workloadId },
-      data: {
-        state,
-        failureReason: reason,
-        logsTail: extra?.logs?.slice(-4096) ?? undefined,
-        completedAt: state === 'outcome_unknown' ? null : now,
-      },
+      });
+      if (retry && wl.parentPlanId && wl.partitionId) {
+        await tx.computeWorkloadPartition.updateMany({
+          where: { organizationId: orgId, planId: wl.parentPlanId, partitionId: wl.partitionId,
+            childWorkloadId: workloadId, state: 'dispatched' },
+          data: { claimVersion: { increment: 1 }, failureCount: { increment: 1 } },
+        });
+      }
+      if (retry) {
+        await tx.computeWorkloadEvent.create({
+          data: {
+            organizationId: orgId, workloadId, attemptId: attemptId ?? null,
+            eventType: extra?.preempted ? 'preempted_retry' : 'retrying',
+            previousState: wl.state, nextState: 'queued', actorInstallationId: wl.originInstallationId,
+            detail: `${reason}; queued for retry #${wl.retryCount + 1}`,
+          },
+        });
+      }
+      return { wl, retry, finalState };
     });
-    await this.refreshBatchSummary(orgId, wl.batchId);
-    if (wl.parentPlanId && state !== 'outcome_unknown') {
-      this.notifyPlanHooks(orgId, workloadId);
+    if (!result) return;
+    const { wl, retry, finalState } = result;
+    if (retry) {
+      if (extra?.preempted && attemptId) {
+        this.bus.emit('compute.workload_preempted', {
+          orgId,
+          actor: currentActor(),
+          workloadId,
+          attemptId,
+          reason,
+        });
+      }
+      void this.rebalance(orgId, {
+        trigger: 'retry',
+        targetWorkloadId: workloadId,
+        refreshPeers: true,
+      }).catch(() => undefined);
+      return;
     }
+
+    await this.refreshBatchSummary(orgId, wl.batchId);
+    if (wl.parentPlanId && finalState !== 'outcome_unknown') this.notifyPlanHooks(orgId, workloadId);
+    if (wl.batchId) {
+      void this.rebalance(orgId, { trigger: 'overload', refreshPeers: false, maxDispatch: 50 }).catch(() => undefined);
+    }
+    if (finalState !== 'failed' && finalState !== 'preempted') return;
+    this.bus.emit('compute.workload_completed', {
+      orgId,
+      actor: currentActor(),
+      workloadId: wl.id,
+      attemptId,
+      status: 'failed',
+    });
   }
 
   private async handleAttemptInterruption(
@@ -2155,117 +2552,39 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       logs?: string;
     },
   ) {
-    const now = new Date();
-    if (extra?.attemptId) {
-      await this.prisma.computeExecutionAttempt.update({
-        where: { id: extra.attemptId },
-        data: {
-          state: extra.preempted ? 'preempted' : 'failed',
-          fenced: true,
-          exitCode: extra.exitCode ?? null,
-          cleanupStatus: extra.cleanupStatus ?? 'verified',
-          logs: extra.logs?.slice(-8192) ?? undefined,
-          failureReason: reason,
-          endedAt: now,
-        },
-      }).catch(() => undefined);
-    }
-
-    const retrySafe = isWorkloadRetrySafe(wl) && (!extra?.outcomeUnknown || canRetryAfterUnknownOutcome(wl));
-    const canRetry =
-      wl.hopCount === 0 &&
-      wl.retryCount < wl.maxRetries &&
-      retrySafe;
-
-    if (canRetry) {
-      await this.prisma.computeWorkload.update({
-        where: { id: wl.id },
-        data: {
-          state: 'queued',
-          retryCount: { increment: 1 },
-          executionInstallationId: null,
-          activeAttemptId: null,
-          claimVersion: { increment: 1 },
-          failureReason: reason,
-          logsTail: extra?.logs?.slice(-4096) ?? undefined,
-        },
-      });
-      await this.prisma.computeWorkloadEvent.create({
-        data: {
-          organizationId: orgId,
-          workloadId: wl.id,
-          attemptId: extra?.attemptId ?? null,
-          eventType: extra?.preempted ? 'preempted_retry' : 'retrying',
-          previousState: wl.state,
-          nextState: 'queued',
-          actorInstallationId: wl.originInstallationId,
-          detail: `${reason}; queued for retry #${wl.retryCount + 1}`,
-        },
-      });
-      if (extra?.preempted && extra.attemptId) {
-        this.bus.emit('compute.workload_preempted', {
-          orgId,
-          actor: currentActor(),
-          workloadId: wl.id,
-          attemptId: extra.attemptId,
-          reason,
-        });
-      }
-      void this.rebalance(orgId, {
-        trigger: 'retry',
-        targetWorkloadId: wl.id,
-        refreshPeers: true,
-      }).catch(() => undefined);
-      return;
-    }
-
-    const finalState = extra?.outcomeUnknown
-      ? 'outcome_unknown'
-      : extra?.preempted
-        ? 'preempted'
-        : 'failed';
-    await this.markFinalWorkloadState(orgId, wl.id, undefined, finalState, reason, extra);
-    if (wl.batchId) {
-      void this.rebalance(orgId, { trigger: 'overload', refreshPeers: false, maxDispatch: 50 }).catch(() => undefined);
-    }
-    this.bus.emit('compute.workload_completed', {
-      orgId,
-      actor: currentActor(),
-      workloadId: wl.id,
-      attemptId: extra?.attemptId,
-      status: 'failed',
+    const state = extra?.outcomeUnknown ? 'outcome_unknown' : extra?.preempted ? 'preempted' : 'failed';
+    await this.markFinalWorkloadState(orgId, wl.id, extra?.attemptId, state, reason, {
+      ...extra,
+      claimVersion: wl.claimVersion,
+      allowRetry: isWorkloadRetrySafe(wl) && (!extra?.attemptId || extra.cleanupStatus === 'verified' ||
+        canRetryAfterUnknownOutcome(wl)) && (!extra?.outcomeUnknown || canRetryAfterUnknownOutcome(wl)),
     });
   }
 
   private async refreshBatchSummary(orgId: string, batchId: string | null): Promise<void> {
     if (!batchId) return;
-    const rows = await this.prisma.computeWorkload.findMany({
-      where: { organizationId: orgId, batchId },
-      select: { state: true },
-    });
-    const completed = rows.filter((r) => r.state === 'completed').length;
-    const failed = rows.filter((r) => r.state === 'failed' || r.state === 'outcome_unknown').length;
-    const cancelled = rows.filter((r) => r.state === 'cancelled').length;
-    const active = rows.length - completed - failed - cancelled;
-    const status =
-      active > 0
-        ? 'running'
-        : cancelled === rows.length
-          ? 'cancelled'
-          : failed === 0 && cancelled === 0
-            ? 'completed'
-            : completed > 0
-              ? 'partial'
-              : 'failed';
-    await this.prisma.computeWorkloadBatch.update({
-      where: { id: batchId },
-      data: {
-        completedTasks: completed,
-        failedTasks: failed,
-        cancelledTasks: cancelled,
-        status,
-        completedAt: active === 0 ? new Date() : null,
-      },
+    await this.prisma.$transaction(async tx => {
+      // Acquire the batch lock before sampling. A slow earlier refresh cannot
+      // overwrite a later completion with stale counts from another process.
+      await tx.$executeRaw`SELECT id FROM compute_workload_batch WHERE id = ${batchId} AND "organizationId" = ${orgId} FOR UPDATE`;
+      const groups = await tx.computeWorkload.groupBy({
+        by: ['state'], where: { organizationId: orgId, batchId }, _count: { _all: true },
+      });
+      const counts = new Map(groups.map(group => [group.state, group._count._all]));
+      const completed = counts.get('completed') ?? 0;
+      const failed = (counts.get('failed') ?? 0) + (counts.get('preempted') ?? 0);
+      const cancelled = counts.get('cancelled') ?? 0;
+      const total = groups.reduce((sum, group) => sum + group._count._all, 0);
+      const active = total - completed - failed - cancelled;
+      const status = active ? 'running' : cancelled === total ? 'cancelled' :
+        completed === total ? 'completed' : completed ? 'partial' : 'failed';
+      await tx.computeWorkloadBatch.update({
+        where: { id: batchId, organizationId: orgId },
+        data: {
+          completedTasks: completed, failedTasks: failed, cancelledTasks: cancelled,
+          status, completedAt: active ? null : new Date(),
+        },
+      });
     });
   }
 

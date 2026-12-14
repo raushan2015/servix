@@ -145,7 +145,7 @@ export function useMobileUpdateComputeScheduler(serverId: string) {
         body: JSON.stringify(body),
         remoteActionLabel: 'Update Compute Scheduler Config',
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
   });
 }
 
@@ -173,7 +173,7 @@ export function useMobileToggleResourceSharing(serverId: string) {
         body: JSON.stringify(body),
         remoteActionLabel: body.resourceSharingEnabled ? 'Enable Compute Resource Sharing' : 'Disable Compute Resource Sharing',
       }),
-    onSuccess: async () => {
+    onSettled: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: qk(serverId).compute.pool }),
         qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),

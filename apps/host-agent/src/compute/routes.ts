@@ -14,7 +14,7 @@ import type { ComputeCgroupManager } from './cgroups/cgroup-manager.js';
 import type { ComputeDiagnosticExecutor } from './diagnostics/executor.js';
 import type { ComputeInventoryCollector } from './inventory/collect.js';
 import type { ComputeProtectionEngine } from './protection/engine.js';
-import { dockerCommandOk, inspectContainer } from './runtime/docker-inspect.js';
+import { dockerCommandOk } from './runtime/docker-inspect.js';
 import { dumpxml, fields, virsh, vmName } from '../vm/virsh.js';
 
 export function computeRoutes(deps: {
@@ -196,10 +196,12 @@ export function computeRoutes(deps: {
       approvedRoot(),
       url.searchParams.get('sha256') ?? '',
       url.searchParams.get('uploadId') ?? undefined,
+      url.searchParams.get('verify') === '1',
     ),
     'PUT /v1/compute/artifacts/upload': async ({ req, url }) => artifacts.uploadStream({
       root: approvedRoot(),
       sha256: url.searchParams.get('sha256') ?? '',
+      retainOutput: url.searchParams.get('retainOutput') === '1',
       uploadId: url.searchParams.get('uploadId') ?? '',
       offset: Number(url.searchParams.get('offset') ?? 0),
       totalBytes: Number(url.searchParams.get('totalBytes') ?? 0),

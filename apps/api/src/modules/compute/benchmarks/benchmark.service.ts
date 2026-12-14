@@ -1,12 +1,11 @@
-import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { ComputeBenchmarkRunView } from '@servix/types';
-import type { RunComputeBenchmarkInput } from '@servix/validation';
+import type { LogicalWorkloadSpecInput, RunComputeBenchmarkInput } from '@servix/validation';
 import { currentActor } from '../../../core/context/request-context.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { DomainEventBus } from '../../../core/events/domain-event-bus.js';
 import { HostAgentClient } from '../../../core/host-agent/host-agent.client.js';
-import { executePreparedPartition } from '../adapters/partition-runner.js';
+import { badRequest, problem } from '../../../core/errors/problem.js';
 import { ComputeLogicalWorkloadService } from '../planner/logical-workload.service.js';
 import { ComputeSchedulerService } from '../scheduler/scheduler.service.js';
 
@@ -33,10 +32,13 @@ export class ComputeBenchmarkService {
         // Try next preloaded runtime image
       }
     }
-    return { image: 'node:24-alpine', imageDigest: 'sha256:' + '0'.repeat(64) };
+    throw problem(503, 'BENCHMARK_IMAGE_UNAVAILABLE', 'A pinned local runner image is required for isolated measurements');
   }
 
   async runControlledBenchmark(orgId: string, ownerUserId: string, input: RunComputeBenchmarkInput): Promise<ComputeBenchmarkRunView> {
+    if (input.adapterId !== 'dataset_processing' || input.operation !== 'sum') {
+      throw badRequest('UNSUPPORTED_BENCHMARK', 'Only the dataset_processing sum benchmark is implemented');
+    }
     const [cfg, img] = await Promise.all([this.scheduler.ensureConfig(orgId), this.resolveRunnerImage()]);
     const items = Array.from({ length: input.itemCount }, (_, i) => ({
       id: i,
@@ -46,98 +48,89 @@ export class ComputeBenchmarkService {
     const rawData = items.map((row) => JSON.stringify(row)).join('\n');
     const rawBytes = Buffer.byteLength(rawData, 'utf8');
 
-    const localStart = performance.now();
-    const localOut = await executePreparedPartition(
-      'dataset_processing',
-      {
-        partitionId: 'bench-local',
-        strategy: 'range',
-        nodeId: 'local',
-        start: 0,
-        end: items.length,
-        dependsOn: [],
-        operation: 'sum',
-        input: {
-          format: 'ndjson',
-          field: 'value',
-          schema: [
-            { name: 'id', type: 'number' },
-            { name: 'value', type: 'number' },
-            { name: 'group', type: 'string' },
-          ],
-          recordCount: items.length,
-          data: rawData,
-        },
+    const benchmark: LogicalWorkloadSpecInput = {
+      name: `bench-${input.suiteName}`,
+      adapterId: 'dataset_processing',
+      category: 'data_processing',
+      operation: 'sum',
+      input: {
+        format: 'ndjson',
+        field: 'value',
+        schema: [
+          { name: 'id', type: 'number' },
+          { name: 'value', type: 'number' },
+          { name: 'group', type: 'string' },
+        ],
+        recordCount: items.length,
+        data: rawData,
       },
-      '/tmp',
-    );
-    const localDurationMs = Math.max(1, Math.round(performance.now() - localStart));
-    const localDigest = createHash('sha256').update(JSON.stringify(localOut)).digest('hex');
+      capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'],
+      distributionStrategy: 'parallel_batch',
+      sideEffects: 'none',
+      idempotent: true,
+      duplicateExecutionTolerant: true,
+      stateOwnership: 'shared_stateless',
+      dataLocality: 'any',
+      networkSensitivity: 'low',
+      cpuMillicores: 500,
+      memoryBytes: 64 * 1024 * 1024,
+      storageBytes: 32 * 1024 * 1024,
+      maxDurationSec: 60,
+      executeSynchronously: true,
+      waitForCompletion: true,
+      verificationMode: 'distributed_isolated',
+      image: img.image,
+      imageDigest: img.imageDigest,
+      checkpointSupport: 'none',
+      preemptionBehavior: 'none',
+    };
+    const expected = items.reduce((sum, row) => sum + row.value, 0);
+    const local = await this.planner.submitLogicalWorkload(orgId, ownerUserId, {
+      ...benchmark, distributionStrategy: 'local_only', dataLocality: 'strict_local',
+    });
+    const localDurationMs = local.measuredLocalBaselineMs;
+    if (local.state !== 'completed' || !localDurationMs || local.outputSummary?.count !== items.length ||
+        local.outputSummary?.value !== expected || !local.outputChecksumSha256) {
+      throw problem(502, 'BENCHMARK_BASELINE_FAILED', 'Local isolated execution did not produce the expected result');
+    }
+    const localDigest = local.outputChecksumSha256;
 
     let distributedDurationMs: number | null = null;
     let estimatedLocalBaselineMs: number | null = null;
     let totalTransferredBytes = 0;
     let partitioningOverheadMs = 0;
     let schedulingOverheadMs = 0;
-    let prepOverheadMs = 0;
+    let measuredPlanId = local.id;
     let aggregationOverheadMs = 0;
     let retainedLocalReason: string | null = null;
     let outputVerified = true;
 
     if (input.compareMode !== 'local_only') {
-      const distPlan = await this.planner.submitLogicalWorkload(orgId, ownerUserId, {
-        name: `bench-${input.suiteName}`,
-        adapterId: 'dataset_processing',
-        category: 'data_processing',
-        operation: 'sum',
-        input: {
-          format: 'ndjson',
-          field: 'value',
-          schema: [
-            { name: 'id', type: 'number' },
-            { name: 'value', type: 'number' },
-            { name: 'group', type: 'string' },
-          ],
-          recordCount: items.length,
-          data: rawData,
-        },
-        capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'],
-        distributionStrategy: 'parallel_batch',
-        sideEffects: 'none',
-        idempotent: true,
-        duplicateExecutionTolerant: true,
-        stateOwnership: 'shared_stateless',
-        dataLocality: 'any',
-        networkSensitivity: 'low',
-        cpuMillicores: 500,
-        memoryBytes: 64 * 1024 * 1024,
-        storageBytes: 32 * 1024 * 1024,
-        maxDurationSec: 60,
-        executeSynchronously: true,
-        waitForCompletion: true,
-        verificationMode: img.imageDigest.endsWith('0'.repeat(64)) ? 'local_reference_verification' : 'distributed_isolated',
-        image: img.image,
-        imageDigest: img.imageDigest,
-        checkpointSupport: 'none',
-        preemptionBehavior: 'none',
-      });
-      distributedDurationMs = distPlan.actualDurationMs ?? localDurationMs;
+      const distPlan = await this.planner.submitLogicalWorkload(orgId, ownerUserId, benchmark);
+      measuredPlanId = distPlan.id;
+      distributedDurationMs = distPlan.measuredDistributedMs ?? null;
       estimatedLocalBaselineMs = distPlan.estimatedLocalMs;
       totalTransferredBytes = distPlan.totalTransferredBytes;
       partitioningOverheadMs = distPlan.partitioningOverheadMs;
       schedulingOverheadMs = distPlan.schedulingOverheadMs;
       aggregationOverheadMs = distPlan.aggregationOverheadMs;
-      outputVerified = distPlan.state === 'completed' && Boolean(distPlan.outputChecksumSha256);
-      if (distPlan.chosenPlan === 'local_only') {
+      outputVerified = distPlan.state === 'completed' && distPlan.outputSummary?.count === items.length &&
+        distPlan.outputSummary?.value === expected && distPlan.outputChecksumSha256 === localDigest;
+      if (distributedDurationMs == null) {
         retainedLocalReason = distPlan.reason;
       }
     }
 
     const speedupRatio =
-      distributedDurationMs && distributedDurationMs > 0
+      outputVerified && distributedDurationMs && distributedDurationMs > 0
         ? Math.round((localDurationMs / distributedDurationMs) * 100) / 100
         : null;
 
+    // Sum host preparation work across completed partitions of the measured run.
+    const preparation = await this.prisma.computeWorkload.aggregate({
+      where: { organizationId: orgId, parentPlanId: measuredPlanId, state: 'completed' },
+      _sum: { prepDurationMs: true },
+    });
     const saved = await this.prisma.computeBenchmarkRun.create({
       data: {
         organizationId: orgId,
@@ -147,7 +140,7 @@ export class ComputeBenchmarkService {
         itemCount: input.itemCount,
         workloadInputBytes: BigInt(rawBytes),
         resourceSharingEnabled: cfg.resourceSharingEnabled,
-        networkProfile: cfg.resourceSharingEnabled ? 'live_cluster' : 'local_only_disabled',
+        networkProfile: distributedDurationMs != null ? 'live_cluster' : 'local_only',
         localDurationMs,
         distributedDurationMs,
         estimatedLocalBaselineMs,
@@ -155,7 +148,7 @@ export class ComputeBenchmarkService {
         totalTransferredBytes: BigInt(totalTransferredBytes),
         partitioningOverheadMs,
         schedulingOverheadMs,
-        prepOverheadMs,
+        prepOverheadMs: preparation._sum.prepDurationMs ?? 0,
         aggregationOverheadMs,
         retainedLocalReason,
         outputVerified,

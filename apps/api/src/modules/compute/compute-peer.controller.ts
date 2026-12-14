@@ -149,8 +149,8 @@ export class ComputePeerController {
     @Param('id', zod(uuidParam)) id: string,
     @Body(zod(sealedBodySchema)) body: SealedBody,
   ): Promise<{ sealed: string }> {
-    unwrapFrame(req, body, z.object({}));
-    const result = await this.orchestrator.handlePeerWorkloadStatus(req.connectPeer!, id);
+    const frame = unwrapFrame(req, body, z.object({ verifyRuntime: z.boolean().optional() }));
+    const result = await this.orchestrator.handlePeerWorkloadStatus(req.connectPeer!, id, frame.verifyRuntime);
     return wrapFrame(req, result);
   }
 
@@ -166,9 +166,11 @@ export class ComputePeerController {
     if (!ctx.peer.inboundPermissions.includes('compute:workloads:cancel') && !ctx.peer.inboundPermissions.includes('compute:workloads:execute')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer is not authorized to cancel remote workloads');
     }
-    unwrapFrame(req, body, z.object({}));
+    const frame = unwrapFrame(req, body, z.object({ attemptId: z.string().uuid(), reservationId: z.string().uuid() }));
     const result = await this.orchestrator.cancelWorkload(ctx.identity.organizationId, id, {
       peerOriginInstallationId: ctx.peer.peerInstallationId,
+      peerAttemptId: frame.attemptId,
+      peerReservationId: frame.reservationId,
     });
     return wrapFrame(req, result);
   }
@@ -240,6 +242,7 @@ export class ComputePeerController {
         image: z.string().min(1).max(256),
         imageDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         servicePort: z.number().int().min(80).max(65535),
+        env: z.record(z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/), z.string().max(4096)).optional(),
         healthCheckPath: z.string().min(1).max(256),
         command: z.array(z.string()).default([]),
         arguments: z.array(z.string()).default([]),

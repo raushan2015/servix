@@ -4,6 +4,7 @@ import {
   buildAggregatePool,
   calculateCapacityBreakdown,
   isScheduleWindowActive,
+  localWorkloadLimit,
   type PolicyCalcInput,
 } from '../../src/modules/compute/shared/compute-calculator.js';
 
@@ -141,6 +142,30 @@ const zeroCommitted = {
 };
 
 describe('Compute capacity calculator & aggregate pool', () => {
+  it('reserves actual production CPU demand even under a fixed ceiling', () => {
+    const inventory = baseInventory();
+    inventory.cpu.nonSharedDemandMillicores = 23000;
+    const capacity = calculateCapacityBreakdown({
+      policy: basePolicy({ mode: 'fixed', minCpuHeadroomPct: 25 }), inventory,
+      committed: { ...zeroCommitted, pendingCpuMillicores: 250 }, protectionState: 'normal',
+    });
+    expect(capacity.eligibleCpuMillicores).toBe(750);
+  });
+
+  it('does not credit orphan usage as available RAM or storage', () => {
+    const inventory = baseInventory();
+    inventory.memory.sharedUsageBytes = 6 * GiB;
+    inventory.memory.availableBytes = 5 * GiB;
+    inventory.storagePools[0]!.sharedUsageBytes = 6 * GiB;
+    inventory.storagePools[0]!.availableBytes = 5 * GiB;
+    const capacity = calculateCapacityBreakdown({
+      policy: basePolicy({ minAvailableMemoryBytes: 4 * GiB, minFreeStorageBytes: 4 * GiB }), inventory,
+      committed: { ...zeroCommitted, committedMemoryBytes: GiB, committedStorageBytes: GiB }, protectionState: 'normal',
+    });
+    expect(capacity.eligibleMemoryBytes).toBe(GiB);
+    expect(capacity.eligibleStorageBytes).toBe(GiB);
+  });
+
   it('computes eligible CPU, memory, and storage without overcommitment', () => {
     // 32000m effective, 4800m prod demand (15%), 8000m headroom (25%) -> 19200m available -> capped by 12800m policy
     const res = calculateCapacityBreakdown({
@@ -305,4 +330,11 @@ describe('Compute capacity calculator & aggregate pool', () => {
     // Weighted CPU: (32000*15% + 8000*50%) / (32000 + 8000) = (4800 + 4000) / 40000 = 22.0%
     expect(pool.weightedCpuUtilizationPct).toBe(22);
   });
+});
+
+it('caps planning and dispatch at the same configured local concurrency', () => {
+  expect(localWorkloadLimit('2')).toBe(2);
+  expect(localWorkloadLimit('0')).toBe(4);
+  expect(localWorkloadLimit('1.5')).toBe(4);
+  expect(localWorkloadLimit('bad')).toBe(4);
 });

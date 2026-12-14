@@ -137,6 +137,22 @@ const request = {
   outputBytes: 1e5,
 };
 describe('whole workload', () => {
+  it('does not budget more parallelism than the job permits', () => {
+    const remotes = request.remotes.map(n => ({ ...n, concurrency: 16 }));
+    const plan = planWholeWorkload({ ...request, remotes, maxPartitions: 1 });
+    expect(plan.chosenPlan).toBe('local_only');
+    expect(plan.candidates.filter(c => c.feasible).map(c => c.plan)).toEqual([
+      'local_only', 'complete_remote_offload',
+    ]);
+    expect(() => planWholeWorkload({ ...request, maxPartitions: 0 })).toThrow();
+  });
+  it('prices each split as one partition per participating host', () => {
+    const remotes = request.remotes.map(n => ({ ...n, concurrency: 16 }));
+    const plan = planWholeWorkload({ ...request, remotes, maxPartitions: 2 });
+    const split = plan.candidates.find(c => c.plan === 'local_plus_one_remote')!;
+    expect(split.criticalExecutionMs).toBe(6000);
+    expect(plan.candidates.find(c => c.plan === 'local_plus_multi_remote')?.feasible).toBe(false);
+  });
   it('compares all five and uses heterogeneous parallel critical execution', () => {
     const r = planWholeWorkload(request);
     expect(r.candidates).toHaveLength(5);
@@ -326,4 +342,13 @@ it('combines averages from sums and counts, and requires explicit media assembly
       combine: (parts) => parts.length,
     }),
   ).toMatchObject({ complete: true, output: 2 });
+});
+
+it('charges the entire startup payload for each remote host regardless of the split ratio', () => {
+  const startup = { sha256: 'runner', bytes: 500_000 };
+  const split = (cachedDigests: string[]) => planWholeWorkload({
+    ...request, inputBytes: 0, fixedInputArtifact: startup,
+    remotes: request.remotes.map(n => ({ ...n, cachedDigests, network: { ...network, bytesPerSec: 1e6 } })),
+  }).candidates.find(c => c.plan === 'local_plus_one_remote')!;
+  expect(split([]).inputTransferMs - split(['runner']).inputTransferMs).toBe(500);
 });

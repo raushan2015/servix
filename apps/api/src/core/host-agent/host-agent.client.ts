@@ -91,12 +91,18 @@ export class HostAgentClient {
         ...(contentLength ? { 'content-length': contentLength } : {}),
       });
       req.on('response', (res) => {
+        res.once('error', reject);
+        res.once('aborted', () => reject(new Error('Agent upload response aborted')));
         if ((res.statusCode ?? 500) >= 300) return void HostAgentClient.fail(res).catch(reject);
         let text = '';
         res.on('data', (c) => (text += c));
-        res.on('end', () => resolve(JSON.parse(text) as T));
+        res.on('end', () => {
+          try { resolve(JSON.parse(text) as T); } catch (err) { reject(err); }
+        });
       });
       req.on('error', () => reject(problem(503, 'HOST_AGENT_UNAVAILABLE', 'The server agent is not responding')));
+      req.once('timeout', () => req.destroy(new Error('Agent upload timed out')));
+      from.once('error', (err) => req.destroy(err));
       from.pipe(req);
     });
   }

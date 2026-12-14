@@ -65,7 +65,7 @@ export class GetComputeCooperationSummaryQuery {
     }
 
     const instId = scheduler.installationId;
-    const [localWorkloadsCount, remoteWorkloadsCount, incomingWorkloadsCount, eligibleDistributable, distributedEligibleCount, artifactAgg] = await Promise.all([
+    const [localWorkloadsCount, remoteWorkloadsCount, incomingWorkloadsCount, eligibleDistributable, distributedEligibleCount, transferAgg] = await Promise.all([
       this.prisma.computeWorkload.count({ where: { organizationId: orgId, originInstallationId: instId, executionInstallationId: instId } }),
       this.prisma.computeWorkload.count({ where: { organizationId: orgId, originInstallationId: instId, executionInstallationId: { not: instId } } }),
       this.prisma.computeWorkload.count({ where: { organizationId: orgId, originInstallationId: { not: instId }, executionInstallationId: instId } }),
@@ -85,10 +85,12 @@ export class GetComputeCooperationSummaryQuery {
           originInstallationId: instId,
           hopCount: 0,
           distributionStrategy: { not: 'local_only' },
+          dataLocality: { not: 'strict_local' },
+          capabilities: { has: 'remotely_executable' },
           executionInstallationId: { not: instId },
         },
       }),
-      this.prisma.computeArtifact.aggregate({ where: { organizationId: orgId }, _sum: { sizeBytes: true } }),
+      this.prisma.computeWorkload.aggregate({ where: { organizationId: orgId, hopCount: 0 }, _sum: { bytesTransferred: true } }),
     ]);
     const distributedEligiblePct = eligibleDistributable > 0
       ? Math.round((distributedEligibleCount / eligibleDistributable) * 1000) / 10
@@ -110,7 +112,7 @@ export class GetComputeCooperationSummaryQuery {
       incomingWorkloadsCount,
       outgoingWorkloadsCount: remoteWorkloadsCount,
       distributedEligiblePct,
-      totalDataTransferredBytes: Number(artifactAgg._sum.sizeBytes ?? 0n),
+      totalDataTransferredBytes: Number(transferAgg._sum.bytesTransferred ?? 0n),
       totalTasksOffloaded,
       totalTasksExecutedForPeers,
       totalCpuContributedMillicores,

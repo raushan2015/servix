@@ -45,7 +45,7 @@ class DirectClient {
     this.cookie = [...jar.values()].join('; ');
     const text = await res.text();
     const json = res.headers.get('content-type')?.includes('json');
-    return { status: res.status, body: text ? (json ? JSON.parse(text) : text) : undefined };
+    return { status: res.status, body: (text ? (json ? JSON.parse(text) : text) : undefined) as T };
   }
 
   get = <T = any>(p: string) => this.req<T>('GET', `/api/v1${p}`);
@@ -725,6 +725,21 @@ describe('Servix Connect e2e', () => {
     expect(replayRemoteChat.status, JSON.stringify(replayRemoteChat.body)).toBe(200);
     expect(replayRemoteChat.body.replayed).toBe(true);
     expect(replayRemoteChat.body.data?.id).toBe(createdChatId);
+    const mismatched = await hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.chats`, {
+      operationUuid: opUuid, targetResource: '/different',
+    });
+    expect(mismatched.status).toBe(409);
+    expect(mismatched.body.code).toBe('OPERATION_IDENTITY_MISMATCH');
+
+    const concurrentUuid = randomUUID();
+    const concurrent = await Promise.all(Array.from({ length: 4 }, () =>
+      hostA.client.post(`/connect/peers/${peer2OnA.id}/operations/post.chats`, {
+        operationUuid: concurrentUuid, targetResource: '/chats',
+      }),
+    ));
+    expect(concurrent.filter((r) => r.status === 200 && !r.body.replayed)).toHaveLength(1);
+    expect(concurrent.every((r) => r.status === 200 || r.body.code === 'OPERATION_IN_PROGRESS')).toBe(true);
+
 
     // Operation status query & ledger reflect completion on origin and audit on both servers
     const statusRes = await hostA.client.get(`/connect/peers/${peer2OnA.id}/operations/${opUuid}/status`);

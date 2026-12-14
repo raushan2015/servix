@@ -1,5 +1,5 @@
 export type WorkloadStopReason = 'user' | 'protection' | 'emergency_stop' | 'timeout';
-export interface ManagedWorkloadHandle { allocationId: string }
+export interface ManagedWorkloadHandle { allocationId: string; selfOrigin?: boolean }
 export interface CleanupVerificationResult {
   ok: boolean;
   allocationId: string;
@@ -64,6 +64,17 @@ export class ComputeWorkloadRegistry {
   }
 
   listActive() { return [...this.drivers.values()].flatMap(driver => driver.listActive()); }
+
+  async terminateShared(reason: WorkloadStopReason) {
+    const releases = [...this.drivers.values()].flatMap((driver) =>
+      driver.listActive()
+        .filter((handle) => handle.selfOrigin === false)
+        .map(({ allocationId }) => driver.terminateExecution(allocationId, reason)),
+    );
+    const results = await Promise.all(releases);
+    if (results.some((result) => !result.ok)) throw new Error('Shared allocation cleanup is incomplete');
+    return results.length;
+  }
 
   async terminateAll(reason: WorkloadStopReason) {
     const counts = await Promise.all([...this.drivers.values()].map(driver => driver.terminateAll(reason)));

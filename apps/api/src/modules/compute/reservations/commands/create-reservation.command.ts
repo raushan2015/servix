@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type {
   ComputeNodeHardwareInventory,
   ComputeProtectionState,
@@ -44,6 +44,8 @@ export class CreateComputeReservationCommand {
       try {
         const result = await this.prisma.$transaction(
           async (tx) => {
+            // Stop waiting well before the interactive transaction deadline.
+            await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`;
             // Serialize destination admission against concurrent reservation requests
             await tx.$executeRaw`SELECT id FROM compute_contribution_policy WHERE "organizationId" = ${orgId} FOR UPDATE`;
 
@@ -59,13 +61,19 @@ export class CreateComputeReservationCommand {
               include: { allocation: true },
             });
             if (existing) {
+              const input = opts.input;
+              if (existing.workloadCategory !== input.workloadCategory || existing.runtime !== input.runtime ||
+                  existing.cpuMillicores !== input.cpuMillicores || existing.memoryBytes !== BigInt(input.memoryBytes) ||
+                  existing.storageBytes !== BigInt(input.storageBytes) || existing.pidsLimit !== input.pidsLimit ||
+                  Number(existing.diskReadBps) !== (input.diskReadBps ?? 0) || Number(existing.diskWriteBps) !== (input.diskWriteBps ?? 0) ||
+                  existing.gpuCount !== (input.gpuCount ?? 0) || existing.gpuMemoryBytes !== BigInt(input.gpuMemoryBytes ?? 0)) {
+                throw conflict('RESERVATION_KEY_CONFLICT', 'Reservation key already used with different resource requirements');
+              }
               return { reservation: existing, replayed: true, rejectedReason: existing.rejectionReason };
             }
 
-            const [policy, schedCfg] = await Promise.all([
-              tx.computeContributionPolicy.findUniqueOrThrow({ where: { organizationId: orgId } }),
-              tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId }, select: { resourceSharingEnabled: true, configRevision: true } }),
-            ]);
+            const policy = await tx.computeContributionPolicy.findUniqueOrThrow({ where: { organizationId: orgId } });
+            const schedCfg = await tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId }, select: { resourceSharingEnabled: true, configRevision: true, maxInboundPerPeer: true } });
             const now = new Date();
             const expiresAt = new Date(now.getTime() + opts.input.leaseSeconds * 1000);
 
@@ -124,7 +132,8 @@ export class CreateComputeReservationCommand {
               if (!opts.peerId) {
                 return failReject('PEER_NOT_AUTHORIZED');
               }
-              const grant = await tx.computePeerGrant.findUnique({ where: { peerId: opts.peerId } });
+              await tx.$executeRaw`SELECT id FROM compute_peer_grant WHERE "organizationId" = ${orgId} AND "peerId" = ${opts.peerId} FOR SHARE`;
+              const grant = await tx.computePeerGrant.findUnique({ where: { peerId: opts.peerId, organizationId: orgId } });
               if (!isCurrentGrant(grant)) {
                 return failReject('PEER_NOT_AUTHORIZED');
               }
@@ -145,21 +154,22 @@ export class CreateComputeReservationCommand {
               }
             }
 
-            const [invRow, snapRow, activeRows] = await Promise.all([
-              tx.computeNodeInventory.findUnique({
-                where: { organizationId_installationId: { organizationId: orgId, installationId: destinationInstallationId } },
-              }),
-              tx.computeCapacitySnapshot.findUnique({
-                where: { organizationId_installationId: { organizationId: orgId, installationId: destinationInstallationId } },
-              }),
-              tx.computeReservation.findMany({
-                where: {
-                  organizationId: orgId,
-                  destinationInstallationId,
-                  state: { in: ['accepted', 'active', 'reconciling'] },
-                },
-              }),
-            ]);
+            const node = { organizationId_installationId: { organizationId: orgId, installationId: destinationInstallationId } };
+            const invRow = await tx.computeNodeInventory.findUnique({ where: node, select: { inventory: true } });
+            const snapRow = await tx.computeCapacitySnapshot.findUnique({ where: node, select: { protectionState: true } });
+            const activeRows = await tx.computeReservation.findMany({
+              where: { organizationId: orgId, destinationInstallationId, state: { in: ['accepted', 'active', 'reconciling'] } },
+              select: {
+                state: true, expiresAt: true, requestingInstallationId: true, allocatedGpuIndices: true,
+                cpuMillicores: true, memoryBytes: true, storageBytes: true,
+              },
+            });
+
+            if (!isSelfOrigin && schedCfg && requestingInstallationId !== destinationInstallationId) {
+              const heldByPeer = activeRows.filter((row) => row.requestingInstallationId === requestingInstallationId &&
+                (row.state !== 'accepted' || row.expiresAt > now));
+              if (heldByPeer.length >= schedCfg.maxInboundPerPeer) return failReject('PEER_WORKLOAD_QUOTA_EXCEEDED');
+            }
 
             let committedCpu = 0;
             let pendingCpu = 0;
@@ -173,8 +183,8 @@ export class CreateComputeReservationCommand {
             for (const r of activeRows) {
               if (r.state === 'accepted' && r.expiresAt <= now) continue;
               for (const gIdx of r.allocatedGpuIndices ?? []) allocatedGpuSet.add(gIdx);
+              activeCount++;
               if (r.state === 'active' || r.state === 'reconciling') {
-                activeCount++;
                 committedCpu += r.cpuMillicores;
                 committedMem += Number(r.memoryBytes);
                 committedStorage += Number(r.storageBytes);
@@ -227,6 +237,17 @@ export class CreateComputeReservationCommand {
 
             if (cap.reasonCodes.length > 0) {
               return failReject(cap.reasonCodes[0]!);
+            }
+            // A local queue item can wait without creating a rejected reservation
+            // each tick. Impossible requests and unsupported limits still fail.
+            if (isSelfOrigin && opts.input.workloadCategory !== 'service_replica' && inventory &&
+                inventory.capabilities.cpuQuotaSupported && inventory.capabilities.memoryMaxSupported &&
+                opts.input.cpuMillicores <= cap.effectiveCpuMillicores - cap.reservedCpuHeadroomMillicores &&
+                opts.input.memoryBytes <= cap.totalMemoryBytes - cap.minAvailableMemoryReserveBytes &&
+                opts.input.storageBytes <= cap.approvedStorageTotalBytes - cap.minFreeStorageReserveBytes &&
+                (opts.input.cpuMillicores > cap.enforceableCpuMillicores || opts.input.memoryBytes > cap.enforceableMemoryBytes ||
+                 opts.input.storageBytes > cap.eligibleStorageBytes)) {
+              throw conflict('RESERVATION_REJECTED', 'LOCAL_CAPACITY_BUSY');
             }
             if (opts.input.cpuMillicores > cap.enforceableCpuMillicores) {
               return failReject(`INSUFFICIENT_CPU (requested=${opts.input.cpuMillicores}m, eligible=${cap.enforceableCpuMillicores}m)`);
@@ -303,7 +324,13 @@ export class CreateComputeReservationCommand {
         return mapReservation(result.reservation);
       } catch (err) {
         const code = err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
-        if ((code === 'P2034' || code === '40001') && attempt < maxRetries - 1) {
+        const meta = (err as { meta?: { code?: string; driverAdapterError?: { cause?: { originalCode?: string } } } } | null)?.meta;
+        const sqlState = meta?.driverAdapterError?.cause?.originalCode ?? meta?.code;
+        // Only a confirmed rollback can be treated as a pre-admission refusal.
+        const expired = code === 'P2028' && err instanceof Error && /expired transaction|transaction.*timed out/i.test(err.message);
+        if (expired || code === '55P03' || (code === 'P2010' && sqlState === '55P03')) break;
+        if (code === 'P2034' || code === '40001') {
+          if (attempt + 1 === maxRetries) break;
           await new Promise((r) => setTimeout(r, 15 + attempt * 20));
           continue;
         }

@@ -1,7 +1,8 @@
 'use client';
 
 import type { ComputeContributionMode, ComputeExecutionRuntime, ComputeProtectionMode } from '@servix/types';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { usePolicyField } from '../use-policy-field';
 import { useConnectPeers } from '@/features/connect/api/queries';
 import { useActiveServer } from '@/features/connect/active-server-context';
 import { useMe } from '@/features/profile/api/queries';
@@ -20,7 +21,7 @@ export function ComputePoliciesView() {
   const me = useMe().data;
   const canManage = me?.permissions.includes('compute:policy:manage') ?? false;
   const policyQ = useComputePolicy();
-  const grantsQ = useComputePeerGrants(!isRemote || true);
+  const grantsQ = useComputePeerGrants(true);
   const peersQ = useConnectPeers(!isRemote);
   const updateMut = useUpdateComputePolicy();
   const grantMut = useUpsertComputePeerGrant();
@@ -28,49 +29,27 @@ export function ComputePoliciesView() {
   const p = policyQ.data?.policy;
   const cap = policyQ.data?.capacity;
 
-  const [enabled, setEnabled] = useState(false);
-  const [mode, setMode] = useState<ComputeContributionMode>('disabled');
-  const [maxCpuMillicores, setMaxCpuMillicores] = useState(1000);
-  const [maxMemGib, setMaxMemGib] = useState(1);
-  const [maxStorageGib, setMaxStorageGib] = useState(2);
-  const [maxPids, setMaxPids] = useState(64);
-  const [minCpuHeadroomPct, setMinCpuHeadroomPct] = useState(25);
-  const [minAvailMemMib, setMinAvailMemMib] = useState(1024);
-  const [maxConcurrent, setMaxConcurrent] = useState(2);
-  const [protectionMode, setProtectionMode] = useState<ComputeProtectionMode>('balanced');
-  const [approvedStorage, setApprovedStorage] = useState('/var/lib/servix/compute');
-  const [criticalServices, setCriticalServices] = useState('servix-api,servix-host-agent');
-  const [scheduleTz, setScheduleTz] = useState('UTC');
-  const [allowDocker, setAllowDocker] = useState(false);
-  const [allowKvm, setAllowKvm] = useState(false);
-  const [allowImagePull, setAllowImagePull] = useState(false);
-  const [approvedRegistries, setApprovedRegistries] = useState('');
-  const [approvedImagePatterns, setApprovedImagePatterns] = useState('');
-  const [maxArtifactCacheGib, setMaxArtifactCacheGib] = useState(2);
+  const policyKey = JSON.stringify([activeId, p?.policyRevision]);
+  const [enabled, setEnabled] = usePolicyField(policyKey, p ? p.enabled : false);
+  const [mode, setMode] = usePolicyField<ComputeContributionMode>(policyKey, p ? p.mode : 'disabled');
+  const [maxCpuMillicores, setMaxCpuMillicores] = usePolicyField(policyKey, p ? p.maxCpuMillicores || 1000 : 1000);
+  const [maxMemGib, setMaxMemGib] = usePolicyField(policyKey, p ? Math.max(0.25, Math.round((p.maxMemoryBytes / GiB) * 100) / 100) || 1 : 1);
+  const [maxStorageGib, setMaxStorageGib] = usePolicyField(policyKey, p ? Math.max(0.25, Math.round((p.maxStorageBytes / GiB) * 100) / 100) || 2 : 2);
+  const [maxPids, setMaxPids] = usePolicyField(policyKey, p ? p.maxPids : 64);
+  const [minCpuHeadroomPct, setMinCpuHeadroomPct] = usePolicyField(policyKey, p ? p.minCpuHeadroomPct : 25);
+  const [minAvailMemMib, setMinAvailMemMib] = usePolicyField(policyKey, p ? Math.round(p.minAvailableMemoryBytes / MiB) : 1024);
+  const [maxConcurrent, setMaxConcurrent] = usePolicyField(policyKey, p ? p.maxConcurrentWorkloads : 2);
+  const [protectionMode, setProtectionMode] = usePolicyField<ComputeProtectionMode>(policyKey, p ? p.protectionMode : 'balanced');
+  const [approvedStorage, setApprovedStorage] = usePolicyField(policyKey, p ? p.approvedStoragePaths.join(', ') : '/var/lib/servix/compute');
+  const [criticalServices, setCriticalServices] = usePolicyField(policyKey, p ? p.criticalServices.join(', ') : 'servix-api,servix-host-agent');
+  const [scheduleTz, setScheduleTz] = usePolicyField(policyKey, p ? p.scheduleTimezone : 'UTC');
+  const [allowDocker, setAllowDocker] = usePolicyField(policyKey, p ? p.allowedRuntimes.includes('docker') : false);
+  const [allowKvm, setAllowKvm] = usePolicyField(policyKey, p ? p.allowedRuntimes.includes('kvm_libvirt') : false);
+  const [allowImagePull, setAllowImagePull] = usePolicyField(policyKey, p ? Boolean(p.allowImagePull) : false);
+  const [approvedRegistries, setApprovedRegistries] = usePolicyField(policyKey, p ? (p.approvedRegistries ?? []).join(', ') : '');
+  const [approvedImagePatterns, setApprovedImagePatterns] = usePolicyField(policyKey, p ? (p.approvedImagePatterns ?? []).join(', ') : '');
+  const [maxArtifactCacheGib, setMaxArtifactCacheGib] = usePolicyField(policyKey, p ? Math.max(0.25, Math.round(((p.maxArtifactCacheBytes ?? 2 * GiB) / GiB) * 100) / 100) : 2);
   const [msg, setMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!p) return;
-    setEnabled(p.enabled);
-    setMode(p.mode);
-    setMaxCpuMillicores(p.maxCpuMillicores || 1000);
-    setMaxMemGib(Math.max(0.25, Math.round((p.maxMemoryBytes / GiB) * 100) / 100) || 1);
-    setMaxStorageGib(Math.max(0.25, Math.round((p.maxStorageBytes / GiB) * 100) / 100) || 2);
-    setMaxPids(p.maxPids);
-    setMinCpuHeadroomPct(p.minCpuHeadroomPct);
-    setMinAvailMemMib(Math.round(p.minAvailableMemoryBytes / MiB));
-    setMaxConcurrent(p.maxConcurrentWorkloads);
-    setProtectionMode(p.protectionMode);
-    setApprovedStorage(p.approvedStoragePaths.join(', '));
-    setCriticalServices(p.criticalServices.join(', '));
-    setScheduleTz(p.scheduleTimezone);
-    setAllowDocker(p.allowedRuntimes.includes('docker'));
-    setAllowKvm(p.allowedRuntimes.includes('kvm_libvirt'));
-    setAllowImagePull(Boolean(p.allowImagePull));
-    setApprovedRegistries((p.approvedRegistries ?? []).join(', '));
-    setApprovedImagePatterns((p.approvedImagePatterns ?? []).join(', '));
-    setMaxArtifactCacheGib(Math.max(0.25, Math.round(((p.maxArtifactCacheBytes ?? 2 * GiB) / GiB) * 100) / 100));
-  }, [p, activeId]);
 
   const handleSave = () => {
     setMsg(null);

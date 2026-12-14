@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable } from '@nestjs/common';
 import type { ConnectIdentity, ConnectPeer } from '@servix/database';
 import type { ConnectChallengeResponse, ConnectPeerInfo } from '@servix/types';
 import { ENV, type Env } from '../../../config/env.js';
@@ -66,6 +66,11 @@ export class PeerClientService {
       };
 
       const onRes = (res: http.IncomingMessage) => {
+        res.once('error', reject);
+        res.once('aborted', () => reject(problem(502, 'PEER_RESPONSE_ABORTED', 'Peer response aborted')));
+        res.once('close', () => {
+          if (!res.complete) reject(problem(502, 'PEER_RESPONSE_INCOMPLETE', 'Incomplete peer response'));
+        });
         const status = res.statusCode ?? 500;
         if (status >= 300 && status < 400) {
           res.resume();
@@ -310,10 +315,24 @@ export class PeerClientService {
             );
           }
 
+          if (res.status < 200 || res.status >= 300 || typeof res.body?.sealed !== 'string') {
+            throw problem(502, 'PEER_RESPONSE_INVALID', 'Missing authenticated peer response');
+          }
+          const decrypted = openPeerMessage(
+            peerSecret,
+            nonce,
+            `res:${opts.identity.installationId}:${opts.peer.peerInstallationId}:${timestamp}:${cleanPath}`,
+            res.body.sealed,
+          );
+          const data: unknown = JSON.parse(decrypted);
+          if (!data || typeof data !== 'object') {
+            throw problem(502, 'PEER_RESPONSE_INVALID', 'Invalid peer response payload');
+          }
+
           if (candidate.isPending) {
             // Remote accepted our staged rotation secret; promote it locally now.
             await this.prisma.connectPeer.update({
-              where: { id: opts.peer.id },
+              where: { id: opts.peer.id, pendingSecretSealed: candidate.sealed, trustStatus: 'trusted' },
               data: {
                 previousSecretSealed: opts.peer.peerSecretSealed,
                 previousSecretExpiresAt: new Date(Date.now() + 120_000),
@@ -325,19 +344,11 @@ export class PeerClientService {
             }).catch(() => undefined);
           }
 
-          if (res.body && typeof res.body.sealed === 'string') {
-            const decrypted = openPeerMessage(
-              peerSecret,
-              nonce,
-              `res:${opts.identity.installationId}:${opts.peer.peerInstallationId}:${timestamp}:${cleanPath}`,
-              res.body.sealed,
-            );
-            return { data: JSON.parse(decrypted) as T, latencyMs: res.latencyMs };
-          }
-          return { data: res.body as T, latencyMs: res.latencyMs };
+          return { data: data as T, latencyMs: res.latencyMs };
         } catch (err) {
           lastErr = err;
-          if (err && typeof err === 'object' && 'code' in err && (err as { code: unknown }).code === 'PEER_CREDENTIAL_INVALID') {
+          if (err instanceof HttpException && err.getStatus() === 401 &&
+              (err.getResponse() as { code?: string }).code === 'PEER_CREDENTIAL_INVALID') {
             credentialRejected = true;
             break;
           }

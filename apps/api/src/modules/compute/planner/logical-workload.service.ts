@@ -7,7 +7,6 @@ import type {
   ComputePartitionStrategyKind,
   ComputePerformanceComparisonView,
   ComputeWorkloadCapability,
-  ComputeWorkloadInputArtifactSpec,
   ComputeWorkloadPlanView,
 } from '@servix/types';
 import { COMPUTE_WORKLOAD_CAPABILITIES } from '@servix/types';
@@ -27,17 +26,22 @@ import { executePreparedPartition } from '../adapters/partition-runner.js';
 import { GetComputePoolQuery } from '../capacity/queries/get-pool.query.js';
 import { ComputePerformanceProfilerService } from '../profiler/performance-profiler.service.js';
 import { ComputeNetworkMonitorService } from '../scheduler/network-monitor.service.js';
+import { localWorkloadLimit } from '../shared/compute-calculator.js';
 import { ComputeSchedulerService } from '../scheduler/scheduler.service.js';
 import { resolveNetworkConfidence } from '../scheduler/shared/scheduler-engine.js';
 import { ComputeArtifactTransferService } from '../workloads/artifact-transfer.service.js';
 import { ComputeWorkloadOrchestratorService } from '../workloads/workload-orchestrator.service.js';
 import { buildPartitionDag } from './dag-engine.js';
-import { generatePartitions, type PlannedPartitionSpec } from './partition-engine.js';
+import type { PlannedPartitionSpec } from './partition-engine.js';
 import { aggregatePartitionResults, resultDigest } from './result-aggregator.js';
 import { planWholeWorkload, type NetworkConfidence } from './whole-workload-planner.js';
 
 // Re-export under explicit alias for NestJS injection clarity
 export { ComputeAdapterRegistryService as ComputeAdapterRegistryToken };
+
+function hasEmbeddedRunner(image: string): boolean {
+  return /^servix\/compute-runner(?:[:@]|$)/.test(image);
+}
 
 function toAdapterInput(input: LogicalWorkloadSpecInput): LogicalWorkloadInput {
   return {
@@ -135,14 +139,11 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     const compatible = Boolean(adapter && compat.compatible);
     const totalItems = compatible && adapter?.countUnits ? Math.max(1, adapter.countUnits(spec)) : 1;
 
-    const [cfg, pool, identity, peers, histEst] = await Promise.all([
+    const [cfg, pool, identity, peers] = await Promise.all([
       this.scheduler.ensureConfig(orgId),
       this.poolQuery.runForOrg(orgId, { refreshPeers: false }),
       this.identityService.ensureIdentity(orgId),
       this.prisma.connectPeer.findMany({ where: { organizationId: orgId, trustStatus: 'trusted' } }),
-      adapter
-        ? this.profiler.lookupHistoricalEstimate({ orgId, adapterId: adapter.adapterId, operation: input.operation })
-        : Promise.resolve({ avgExecutionMs: null, avgThroughputItemsPerSec: null, avgPrepMs: null, confidence: 'unknown' as ComputeNetworkConfidence }),
     ]);
 
     const localNode = pool.nodes.find((n) => n.isLocal);
@@ -158,20 +159,16 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       : { inputBytes: input.inputBytes ?? 0, expectedOutputBytes: input.expectedOutputBytes ?? 0, cacheableDigests: [] };
 
     const adapterLocalEst = adapter && compatible
-      ? adapter.estimateExecutionTime(spec, { effectiveCpuMillicores: localCpu, arch: localArch }).estimatedMs
+      ? adapter.estimateExecutionTime(spec, { effectiveCpuMillicores: Math.min(localCpu, input.cpuMillicores), arch: localArch }).estimatedMs
       : Math.max(200, Math.round(totalItems * (input.perItemMs ?? 25)));
-    const localComputeEst = input.perItemMs != null
+    const baselineExecMs = input.perItemMs != null
       ? Math.max(adapterLocalEst, Math.round(totalItems * input.perItemMs))
       : adapterLocalEst;
-    const baselineExecMs = input.perItemMs != null
-      ? localComputeEst
-      : histEst.avgExecutionMs != null
-        ? Math.round(histEst.avgExecutionMs)
-        : localComputeEst;
     const localContentionFactor = localUtilPct >= 50 ? Math.min(4, 100 / Math.max(15, 100 - localUtilPct)) : 1;
     const localExecMs = Math.round(baselineExecMs * localContentionFactor);
 
     const sharingAllowSplit =
+      input.distributionStrategy !== 'local_only' && input.dataLocality !== 'strict_local' &&
       cfg.resourceSharingEnabled &&
       cfg.partitioningEnabled &&
       cfg.consumptionEnabled &&
@@ -179,10 +176,23 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       analysis.capabilities.includes('remotely_executable');
     const partitionable = analysis.capabilities.includes('partitionable') && cfg.partitioningEnabled;
 
+    const effPerItemMs = input.perItemMs ?? Math.max(0.1, adapterLocalEst / totalItems);
+    const minDurItems = input.minPartitionSize ?? Math.max(1, Math.ceil(cfg.minPartitionDurationMs / effPerItemMs));
+    const maxParts = partitionable ? Math.max(1, Math.min(
+      input.maxPartitions ?? cfg.maxPartitionsPerWorkload,
+      cfg.maxPartitionsPerWorkload,
+      Math.floor(totalItems / minDurItems),
+    )) : 1;
+    const localSlots = cfg.resourceSharingEnabled ? Math.max(1, Math.min(
+      localWorkloadLimit(),
+      Math.floor(localSpareCpu / input.cpuMillicores),
+      Math.floor(localAvailRam / input.memoryBytes),
+      maxParts,
+    )) : 1;
     const netByInstall = new Map<string, ReturnType<ComputeNetworkMonitorService['getPeerMetrics']>>();
     await Promise.allSettled(
       peers
-        .filter((p) => p.availabilityStatus === 'online')
+        .filter((p) => sharingAllowSplit && p.availabilityStatus === 'online')
         .map(async (p) => {
           const cur = this.networkMonitor.getPeerMetrics(p);
           if (cur.networkConfidence === 'unknown' || cur.networkConfidence === 'estimated') {
@@ -197,7 +207,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       .map((n) => {
         const net = netByInstall.get(n.installationId);
         const confidence = resolveNetworkConfidence(net) as NetworkConfidence;
-        const cpu = Math.max(500, n.inventory?.cpu.effectiveMillicores ?? 1000);
+        const cpu = Math.min(input.cpuMillicores, Math.max(500, n.inventory?.cpu.effectiveMillicores ?? 1000));
         const feasible =
           sharingAllowSplit &&
           n.connectionState === 'online' &&
@@ -208,12 +218,13 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
           ['normal', 'recovering', 'throttling'].includes(n.protectionState) &&
           (n.capacity?.eligibleCpuMillicores ?? 0) >= input.cpuMillicores &&
           (n.capacity?.eligibleMemoryBytes ?? 0) >= input.memoryBytes &&
+          (n.capacity?.eligibleStorageBytes ?? 0) >= input.storageBytes &&
           n.inventory?.arch === localArch;
         const adapterRemoteEst = adapter && compatible
           ? adapter.estimateExecutionTime(spec, { effectiveCpuMillicores: cpu, arch: n.inventory?.arch ?? localArch }).estimatedMs
-          : Math.round(baselineExecMs * (localCpu / cpu));
+          : Math.round(baselineExecMs * (Math.min(localCpu, input.cpuMillicores) / cpu));
         const estRemoteMs = input.perItemMs != null
-          ? Math.max(adapterRemoteEst, Math.round(baselineExecMs * (localCpu / cpu)))
+          ? Math.max(adapterRemoteEst, Math.round(baselineExecMs * (Math.min(localCpu, input.cpuMillicores) / cpu)))
           : adapterRemoteEst;
         return {
           nodeId: n.installationId,
@@ -222,13 +233,20 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
           feasible,
           queueMs: (n.capacity?.activeWorkloadsCount ?? 0) * 150,
           prepMs: 120,
-          concurrency: Math.max(1, n.capacity ? n.capacity.maxConcurrentWorkloads - n.capacity.activeWorkloadsCount : 1),
+          concurrency: n.capacity ? Math.max(1, Math.min(
+            n.capacity.maxConcurrentWorkloads - n.capacity.activeWorkloadsCount,
+            Math.floor(n.capacity.eligibleCpuMillicores / input.cpuMillicores),
+            Math.floor(n.capacity.eligibleMemoryBytes / input.memoryBytes),
+            Math.floor(n.capacity.eligibleStorageBytes / Math.max(1, input.storageBytes)),
+            maxParts,
+          )) : 1,
           network: {
             confidence,
+            freshProbe: net?.measurementSource === 'probe' && (net.sampleAgeMs ?? Infinity) <= 120_000,
             bytesPerSec:
               confidence === 'historical' && net?.throughputBytesPerSec != null
                 ? Math.round(net.throughputBytesPerSec * 0.85)
-                : (net?.throughputBytesPerSec ?? 0),
+                : (net?.throughputBytesPerSec ?? 0) * (confidence === 'estimated' ? 0.5 : 1),
             latencyMs: (net?.rttMs ?? 25) + (confidence === 'historical' ? 10 : 0),
           },
           cachedDigests: [],
@@ -242,13 +260,16 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
         feasible: localFeasible,
         queueMs: (localNode?.capacity?.activeWorkloadsCount ?? 0) * 100,
         prepMs: 60,
-        concurrency: Math.max(1, Math.floor(localSpareCpu / Math.max(500, input.cpuMillicores))),
+        concurrency: localSlots,
       },
       remotes: remotes.map(({ serverName: _sn, ...rest }) => rest),
       remotelyExecutable: sharingAllowSplit,
       partitionable,
+      maxPartitions: maxParts,
+      minPartitionSize: minDurItems,
       totalItems,
       inputBytes: transferReq.inputBytes,
+      fixedInputArtifact: hasEmbeddedRunner(input.image) ? undefined : { sha256: RUNNER_BUNDLE_SHA256, bytes: RUNNER_BUNDLE_BYTES },
       outputBytes: transferReq.expectedOutputBytes,
       inputArtifacts: transferReq.cacheableDigests.map((sha256) => ({
         sha256,
@@ -259,41 +280,29 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       minAbsoluteSavingMs: cfg.minEstimatedBenefitMs,
     });
 
+    if (compatible && !planResult.chosenPlan && input.verificationMode !== 'local_reference_verification') {
+      throw badRequest('NO_FEASIBLE_EXECUTION_PLAN', planResult.reasons.join('; '));
+    }
     const chosenPlan: ComputeExecutionPlanKind = planResult.chosenPlan ?? 'local_only';
     const chosenCand = planResult.candidates.find((c) => c.plan === chosenPlan) ?? planResult.candidates[0]!;
 
     let partitions: PlannedPartitionSpec[] = [];
     const partitionNodes = Object.entries(chosenCand.allocations)
       .filter(([, count]) => count > 0)
-      .map(([nodeId]) => {
-        const remote = remotes.find((r) => r.nodeId === nodeId);
-        const effCpu =
-          nodeId === identity.installationId
-            ? localSpareCpu
-            : Math.max(500, pool.nodes.find((pn) => pn.installationId === nodeId)?.inventory?.cpu.effectiveMillicores ?? 1000);
-        return { nodeId, effectiveCpuMillicores: effCpu, capacityShare: remote ? 1 : 1 };
-      });
+      .map(([nodeId, count]) => ({ nodeId, effectiveCpuMillicores: count, capacityShare: 1 }));
 
     if (compatible && adapter && partitionNodes.length > 0 && partitionable && totalItems >= 2) {
-      const effPerItemMs = input.perItemMs ?? Math.max(0.1, adapterLocalEst / Math.max(1, totalItems));
-      const minDurItems =
-        !input.minPartitionSize && cfg.minPartitionDurationMs > 0
-          ? Math.ceil(cfg.minPartitionDurationMs / effPerItemMs)
-          : (input.minPartitionSize ?? 1);
-      const canSplitByDuration = totalItems >= minDurItems * 2 || Boolean(input.minPartitionSize);
-      const maxParts = canSplitByDuration ? Math.min(input.maxPartitions ?? cfg.maxPartitionsPerWorkload, totalItems) : 1;
       const singleConcurrency =
         partitionNodes.length === 1
           ? (remotes.find((r) => r.nodeId === partitionNodes[0]!.nodeId)?.concurrency ??
-              Math.max(1, Math.floor(localSpareCpu / Math.max(500, input.cpuMillicores))))
+              localSlots)
           : partitionNodes.length;
       const parallelWaves = Math.min(maxParts, Math.max(partitionNodes.length, singleConcurrency));
       const inferredMaxSize =
         !input.maxPartitionSize &&
         cfg.resourceSharingEnabled &&
         partitionNodes.length === 1 &&
-        parallelWaves >= 2 &&
-        canSplitByDuration
+        parallelWaves >= 2
           ? Math.max(minDurItems, Math.ceil(totalItems / parallelWaves))
           : undefined;
       if (maxParts === 1 && partitionNodes.length === 1) {
@@ -315,8 +324,8 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
           maxPartitions: maxParts,
           minPartitionSize: input.minPartitionSize,
           maxPartitionSize: input.maxPartitionSize ?? inferredMaxSize,
-          perItemMs: input.perItemMs,
-          minEstimatedDurationMs: canSplitByDuration && !input.minPartitionSize ? cfg.minPartitionDurationMs : 0,
+          perItemMs: effPerItemMs,
+          minEstimatedDurationMs: maxParts > 1 && !input.minPartitionSize ? cfg.minPartitionDurationMs : 0,
           maxTransferOverheadPct: cfg.maxTransferOverheadPct,
         });
         partitions = gen.partitions;
@@ -365,14 +374,11 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
         ? Math.round(((estLocalMs - estDistMs) / estLocalMs) * 1000) / 10
         : null;
 
-    const confValues = Object.values(planResult.confidenceBreakdown);
-    const overallConfidence: ComputeNetworkConfidence = confValues.includes('measured')
-      ? 'measured'
-      : confValues.includes('historical')
-        ? 'historical'
-        : histEst.confidence !== 'unknown'
-          ? histEst.confidence
-          : 'unknown';
+    const confValues = [...new Set(partitions.map(p => p.nodeId))]
+      .filter(id => id !== identity.installationId)
+      .map(id => planResult.confidenceBreakdown[id] ?? 'unknown');
+    const overallConfidence: ComputeNetworkConfidence =
+      (['unknown', 'estimated', 'historical', 'measured'] as const).find(c => confValues.includes(c)) ?? 'unknown';
 
     return {
       identity,
@@ -392,6 +398,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       estDistMs,
       estImpPct,
       overallConfidence,
+      estimatedTransferMs: Math.round(chosenCand.inputTransferMs + chosenCand.outputTransferMs),
       partitioningOverheadMs: Math.max(1, Math.round(performance.now() - startedMs)),
       nameLookup: new Map(pool.nodes.map((n) => [n.installationId, n.serverName])),
     };
@@ -418,9 +425,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       partitionCount: evalRes.partitions.length,
       estimatedLocalMs: evalRes.estLocalMs,
       estimatedDistributedMs: evalRes.estDistMs,
-      estimatedTransferMs: Math.round(
-        evalRes.planResult.candidates.find((c) => c.plan === evalRes.chosenPlan)?.inputTransferMs ?? 0,
-      ),
+      estimatedTransferMs: evalRes.estimatedTransferMs,
       estimatedImprovementPct: evalRes.estImpPct,
       predictionConfidence: evalRes.overallConfidence,
       actualDurationMs: null,
@@ -534,10 +539,14 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     const planId = randomUUID();
     const partitionStrategy = (evalRes.partitions[0]?.strategy ?? 'item') as ComputePartitionStrategyKind;
     const aggStrategy = aggregationStrategyFor(evalRes.adapter.adapterId, input.operation);
-    const estTransferBytes = evalRes.partitions.reduce((sum, p) => {
-      if (p.nodeId === evalRes.identity.installationId) return sum;
-      return sum + Math.round(((evalRes.transferReq.inputBytes + evalRes.transferReq.expectedOutputBytes) * (p.end - p.start)) / evalRes.totalItems);
-    }, 0);
+    const coldPeers = new Set<string>();
+    const transferBytes = evalRes.partitions.map(p => {
+      if (executionMode === 'local_reference_verification' || p.nodeId === evalRes.identity.installationId) return 0;
+      const runner = !hasEmbeddedRunner(resolvedImg.image) && !coldPeers.has(p.nodeId) ? RUNNER_BUNDLE_BYTES : 0;
+      coldPeers.add(p.nodeId);
+      return runner + Math.round(((evalRes.transferReq.inputBytes + evalRes.transferReq.expectedOutputBytes) * (p.end - p.start)) / evalRes.totalItems);
+    });
+    const estTransferBytes = transferBytes.reduce((sum, bytes) => sum + bytes, 0);
     const effectiveSelectedDestinations =
       executionMode === 'local_reference_verification'
         ? [evalRes.identity.installationId]
@@ -566,9 +575,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
           partitionCount: evalRes.partitions.length,
           estimatedLocalMs: evalRes.estLocalMs,
           estimatedDistributedMs: evalRes.estDistMs,
-          estimatedTransferMs: Math.round(
-            evalRes.planResult.candidates.find((c) => c.plan === evalRes.chosenPlan)?.inputTransferMs ?? 0,
-          ),
+          estimatedTransferMs: evalRes.estimatedTransferMs,
           estimatedTransferBytes: BigInt(estTransferBytes),
           estimatedImprovementPct: evalRes.estImpPct,
           predictionConfidence: evalRes.overallConfidence,
@@ -615,11 +622,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
           claimVersion: 1,
           estimatedDurationMs: Math.max(10, Math.round(((evalRes.estLocalMs ?? 100) * (p.end - p.start)) / evalRes.totalItems)),
           inputBytes: BigInt(Math.round((evalRes.transferReq.inputBytes * (p.end - p.start)) / evalRes.totalItems)),
-          estimatedTransferBytes: BigInt(
-            p.nodeId === evalRes.identity.installationId
-              ? 0
-              : Math.round(((evalRes.transferReq.inputBytes + evalRes.transferReq.expectedOutputBytes) * (p.end - p.start)) / evalRes.totalItems),
-          ),
+          estimatedTransferBytes: BigInt(transferBytes[idx]!),
         })),
       });
 
@@ -671,7 +674,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       evalRes.cfg.partitioningEnabled &&
       evalRes.chosenPlan !== 'local_only';
 
-    const usesBuiltInRunnerImage = resolvedImg.image.startsWith('servix/compute-runner');
+    const usesBuiltInRunnerImage = hasEmbeddedRunner(resolvedImg.image);
 
     for (const pSpec of evalRes.partitions) {
       const pRow = partitionRows.find((r) => r.partitionId === pSpec.partitionId)!;
@@ -803,10 +806,6 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
         },
       );
       partIdToWorkloadId.set(pSpec.partitionId, child.id);
-      await this.prisma.computeWorkloadPartition.update({
-        where: { id: pRow.id },
-        data: { childWorkloadId: child.id, state: 'dispatched' },
-      });
     }
 
     // Trigger immediate cooperative dispatch across all newly queued partitions
@@ -899,19 +898,13 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     while (Date.now() < deadline) {
       const plan = await this.prisma.computeWorkloadPlan.findFirst({
         where: { id: planId, organizationId: orgId },
-        include: { partitions: true },
+        select: { state: true },
       });
       if (!plan) throw notFound('Workload plan');
       if (['completed', 'failed', 'cancelled'].includes(plan.state)) {
         return this.getPlan(orgId, planId);
       }
-      // Catch any completed children whose async hook may still be settling
-      const unsettled = plan.partitions.filter((p) => p.childWorkloadId && p.state === 'dispatched');
-      for (const part of unsettled) {
-        await this.onChildWorkloadUpdate(orgId, part.childWorkloadId!).catch(() => undefined);
-      }
-      await this.reconcilePlanIfReady(orgId, planId).catch(() => undefined);
-      await this.orchestrator.rebalance(orgId, { trigger: 'overload', refreshPeers: false, maxDispatch: 16 }).catch(() => undefined);
+      // The lifecycle hook and periodic reconciler own recovery, even if the waiter disconnects.
       await new Promise((r) => setTimeout(r, 200));
     }
     return this.getPlan(orgId, planId);
@@ -920,17 +913,25 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
   /** Hook called whenever a child ComputeWorkload transitions to completed, failed, cancelled, or preempted. */
   async onChildWorkloadUpdate(orgId: string, workloadId: string): Promise<void> {
     const wl = await this.prisma.computeWorkload.findFirst({
-      where: { id: workloadId, organizationId: orgId },
-      include: { attempts: { orderBy: { attemptNumber: 'desc' }, take: 1 } },
+      where: { id: workloadId, organizationId: orgId, state: { in: ['completed', 'failed', 'cancelled', 'preempted'] } },
+      select: {
+        id: true, parentPlanId: true, partitionId: true, activeAttemptId: true,
+        state: true, outputManifest: true, resultSummary: true, failureReason: true,
+        executionInstallationId: true, startedAt: true, completedAt: true,
+        imageDigest: true, cpuMillicores: true, memoryBytes: true, prepDurationMs: true,
+        bytesTransferred: true, transferDurationMs: true,
+        attempts: { orderBy: { attemptNumber: 'desc' }, take: 1,
+          select: { id: true, state: true, fenced: true, startedAt: true, endedAt: true } },
+      },
     });
     if (!wl || !wl.parentPlanId || !wl.partitionId) return;
 
     const pRow = await this.prisma.computeWorkloadPartition.findUnique({
       where: { planId_partitionId: { planId: wl.parentPlanId, partitionId: wl.partitionId } },
     });
-    if (!pRow) return;
+    if (!pRow || pRow.childWorkloadId !== wl.id || pRow.state !== 'dispatched') return;
 
-    if (wl.state === 'completed' && pRow.state !== 'completed') {
+    if (wl.state === 'completed') {
       const plan = await this.prisma.computeWorkloadPlan.findUnique({ where: { id: wl.parentPlanId } });
       if (!plan) return;
       const spec = toAdapterInput(plan.logicalSpec as unknown as LogicalWorkloadSpecInput);
@@ -973,7 +974,10 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       let rawPartial: Record<string, unknown> & { start: number; end: number };
       try {
         const parsedJson = JSON.parse(partialBuf.toString('utf8'));
-        const attId = wl.activeAttemptId ?? wl.attempts[0]?.id ?? wl.id;
+        const attId = wl.activeAttemptId;
+        if (!attId || attId !== wl.attempts[0]?.id || wl.attempts[0].fenced || wl.attempts[0].state !== 'completed') {
+          throw new Error('Partition completion does not match the current execution');
+        }
         const verifiedPartial = await adapter.collectPartialResults(
           pRow.partitionId,
           attId,
@@ -1001,9 +1005,11 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       const partialDigest = digestJson(rawPartial);
 
       await this.prisma.computeWorkloadPartition.update({
-        where: { id: pRow.id },
+        where: { id: pRow.id, childWorkloadId: wl.id, claimVersion: pRow.claimVersion, state: 'dispatched' },
         data: {
           state: 'completed',
+          producingAttemptId: wl.activeAttemptId,
+          producingClaimVersion: pRow.claimVersion,
           assignedInstallationId: actualDest,
           actualInstallationId: actualDest,
           executionOrigin: 'actual_isolated',
@@ -1039,13 +1045,13 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
         memoryBytes: Number(wl.memoryBytes),
         prepDurationMs: wl.prepDurationMs,
         executionMs: execMs,
-        transferMs: isRemote ? wl.prepDurationMs : 0,
+        transferMs: isRemote ? wl.transferDurationMs ?? 0 : 0,
         actualTransferredBytes: transferredBytes,
         sampleOrigin: 'actual_isolated',
       });
 
       await this.reconcilePlanIfReady(orgId, plan.id);
-    } else if (['failed', 'cancelled'].includes(wl.state) && !['completed', 'failed', 'cancelled'].includes(pRow.state)) {
+    } else if (['failed', 'cancelled', 'preempted'].includes(wl.state)) {
       await this.failPlanFromPartition(
         orgId,
         wl.parentPlanId,
@@ -1054,16 +1060,6 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
         wl.failureReason ?? `Child workload entered ${wl.state}`,
         wl.state === 'cancelled',
       );
-    } else if (wl.state === 'queued' && pRow.childWorkloadId && pRow.state === 'dispatched') {
-      // Child retry re-queued — increment partition claimVersion & failureCount so old attempt cannot race
-      await this.prisma.computeWorkloadPartition.update({
-        where: { id: pRow.id },
-        data: {
-          assignedInstallationId: wl.executionInstallationId ?? pRow.plannedInstallationId ?? pRow.assignedInstallationId,
-          claimVersion: { increment: 1 },
-          failureCount: { increment: 1 },
-        },
-      }).catch(() => undefined);
     }
   }
 
@@ -1076,35 +1072,11 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     cancelled = false,
   ): Promise<void> {
     const terminalState = cancelled ? 'cancelled' : 'failed';
-    await this.prisma.computeWorkloadPartition.update({
-      where: { id: partitionRowId },
-      data: { state: terminalState, failureReason: reason, failureCount: { increment: 1 } },
-    });
-    await this.prisma.computeTaskGraphStage.updateMany({
-      where: { planId, stageId: partitionId },
-      data: { state: 'failed', completedAt: new Date() },
-    });
-
     const plan = await this.prisma.computeWorkloadPlan.findUnique({
-      where: { id: planId },
-      include: { partitions: true },
+      where: { id: planId, organizationId: orgId }, select: { reason: true, createdAt: true },
     });
-    if (!plan || ['completed', 'failed', 'cancelled'].includes(plan.state)) return;
-
-    await this.prisma.computeWorkloadPlan.update({
-      where: { id: planId },
-      data: {
-        state: terminalState,
-        reason: `${plan.reason} | Partition ${partitionId}: ${reason}`,
-        completedAt: new Date(),
-      },
-    });
-    // Cancel sibling non-terminal children cleanly
-    for (const sib of plan.partitions) {
-      if (sib.id !== partitionRowId && sib.childWorkloadId && !['completed', 'failed', 'cancelled'].includes(sib.state)) {
-        await this.orchestrator.cancelWorkload(orgId, sib.childWorkloadId).catch(() => undefined);
-      }
-    }
+    if (!plan || !await this.terminatePlan(orgId, planId, terminalState,
+      `${plan.reason} | Partition ${partitionId}: ${reason}`, partitionRowId)) return;
     this.bus.emit('compute.plan_completed', {
       orgId,
       actor: currentActor(),
@@ -1143,19 +1115,13 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
         return;
       }
 
-      const children = await this.prisma.computeWorkload.findMany({
-        where: { id: { in: canAggregate.partitions.map((p) => p.childWorkloadId!).filter(Boolean) } },
-        select: { id: true, activeAttemptId: true },
-      });
-      const attemptMap = new Map(children.map((c) => [c.id, c.activeAttemptId ?? c.id]));
-
       const partialsForAggregate = canAggregate.partitions.map((p) => ({
         partitionId: p.partitionId,
-        attemptId: (p.childWorkloadId ? attemptMap.get(p.childWorkloadId) : undefined) ?? `att-${p.id}`,
-        claimVersion: p.claimVersion,
+        attemptId: p.producingAttemptId ?? '',
+        claimVersion: p.producingClaimVersion ?? -1,
         idempotencyKey: `${canAggregate.id}:${p.partitionId}:v${p.claimVersion}`,
         data: p.partialOutput as Record<string, unknown> & { start: number; end: number },
-        checksumSha256: p.partialChecksumSha256 ?? digestJson(p.partialOutput),
+        checksumSha256: p.partialChecksumSha256 ?? '',
       }));
 
       const totalTransferredBytes = canAggregate.partitions.reduce(
@@ -1204,27 +1170,24 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     partitionRows?: Array<{ actualInstallationId: string | null; assignedInstallationId: string }>,
   ): Promise<void> {
     const aggStarted = performance.now();
-    aggregatePartitionResults({
-      strategy: 'custom',
-      required: partialsForAggregate.map((p) => ({
-        partitionId: p.partitionId,
-        activeAttemptId: p.attemptId,
-        claimVersion: p.claimVersion,
-      })),
-      partials: partialsForAggregate,
-      combine: (vals) => vals,
-    });
-    const bundle = await adapter.aggregateResults(
-      spec,
-      partialsForAggregate.map((p) => ({
-        partitionId: p.partitionId,
-        attemptId: p.attemptId,
-        data: p.data,
-        checksumSha256: p.checksumSha256,
-      })),
-      { verifyChecksums: true },
-    );
-    const verified = await adapter.verifyResult(spec, bundle);
+    let bundle: Awaited<ReturnType<typeof adapter.aggregateResults>>;
+    let verified: Awaited<ReturnType<typeof adapter.verifyResult>>;
+    try {
+      bundle = await adapter.aggregateResults(
+        spec,
+        partialsForAggregate.map((p) => ({
+          partitionId: p.partitionId,
+          attemptId: p.attemptId,
+          data: p.data,
+          checksumSha256: p.checksumSha256,
+        })),
+        { verifyChecksums: true },
+      );
+      verified = await adapter.verifyResult(spec, bundle);
+    } catch (err) {
+      await this.recordAggregationFailure(orgId, plan.id, err);
+      return;
+    }
     const aggMs = Math.max(1, Math.round(performance.now() - aggStarted));
     const totalMs = isReferenceMode
       ? Math.max(1, Math.round(performance.now() - startedTimestampOrPerf))
@@ -1241,37 +1204,81 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       ? [...new Set(partitionRows.map((p) => p.actualInstallationId ?? p.assignedInstallationId))]
       : plan.selectedDestinations;
 
-    await this.prisma.computeAggregationAttempt.create({
-      data: {
-        organizationId: orgId,
-        planId: plan.id,
-        strategy: plan.aggregationStrategy,
-        status: verified.verified ? 'completed' : 'failed',
-        verified: verified.verified,
-        outputChecksumSha256: verified.checksumSha256,
-        aggregationMs: aggMs,
-        error: verified.verified ? null : verified.reason,
-        resultSummary: JSON.parse(JSON.stringify(bundle.output)),
-      },
+    const committed = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_workload_plan WHERE id = ${plan.id} FOR UPDATE`;
+      const current = await tx.computeWorkloadPlan.findUnique({
+        where: { id: plan.id, organizationId: orgId }, include: { partitions: true },
+      });
+      if (!current || ['completed', 'failed', 'cancelled'].includes(current.state)) return false;
+      const children = isReferenceMode ? [] : await tx.computeWorkload.findMany({
+        where: { organizationId: orgId, parentPlanId: plan.id },
+        select: {
+          id: true, state: true, activeAttemptId: true,
+          attempts: { orderBy: { attemptNumber: 'desc' }, take: 1, select: { id: true, state: true, fenced: true } },
+        },
+      });
+      const byId = new Map(children.map((child) => [child.id, child]));
+      try {
+        aggregatePartitionResults({
+          strategy: 'custom',
+          required: current.partitions.map((row) => {
+            const child = row.childWorkloadId ? byId.get(row.childWorkloadId) : undefined;
+            const attempt = child?.attempts[0];
+            if (row.state !== 'completed' || (!isReferenceMode &&
+                (!child || child.state !== 'completed' || !attempt || attempt.fenced || attempt.state !== 'completed' ||
+                 child.activeAttemptId !== attempt.id || attempt.id !== row.producingAttemptId))) {
+              throw new Error('Partition result is not from an active completed attempt');
+            }
+            return {
+              partitionId: row.partitionId, claimVersion: row.claimVersion,
+              activeAttemptId: attempt?.id ?? `ref-${plan.id.slice(0, 8)}-${row.partitionId}`,
+            };
+          }),
+          partials: partialsForAggregate,
+          combine: (values) => values,
+        });
+      } catch (err) {
+        return err instanceof Error ? err : new Error('Partition validation failed');
+      }
+      await tx.computeAggregationAttempt.create({
+        data: {
+          organizationId: orgId,
+          planId: plan.id,
+          strategy: plan.aggregationStrategy,
+          status: verified.verified ? 'completed' : 'failed',
+          verified: verified.verified,
+          outputChecksumSha256: verified.checksumSha256,
+          aggregationMs: aggMs,
+          error: verified.verified ? null : verified.reason,
+          resultSummary: JSON.parse(JSON.stringify(bundle.output)),
+        },
+      });
+      await tx.computeTaskGraphStage.updateMany({
+        where: { planId: plan.id, stageId: { in: ['aggregate', 'validate'] } },
+        data: { state: verified.verified ? 'completed' : 'failed', completedAt: new Date() },
+      });
+      await tx.computeWorkloadPlan.update({
+        where: { id: plan.id },
+        data: {
+          state: verified.verified ? 'completed' : 'failed',
+          actualDurationMs: totalMs,
+          ...(executedRemotely ? { measuredDistributedMs: totalMs } : { measuredLocalBaselineMs: totalMs }),
+          selectedDestinations: actualSelected,
+          totalTransferredBytes: BigInt(totalTransferredBytes),
+          aggregationOverheadMs: aggMs,
+          outputChecksumSha256: verified.checksumSha256,
+          outputSummary: JSON.parse(JSON.stringify(bundle.output)),
+          completedAt: new Date(),
+        },
+      });
+
+      return true;
     });
-    await this.prisma.computeTaskGraphStage.updateMany({
-      where: { planId: plan.id, stageId: { in: ['aggregate', 'validate'] } },
-      data: { state: verified.verified ? 'completed' : 'failed', completedAt: new Date() },
-    });
-    await this.prisma.computeWorkloadPlan.update({
-      where: { id: plan.id },
-      data: {
-        state: verified.verified ? 'completed' : 'failed',
-        actualDurationMs: totalMs,
-        ...(executedRemotely ? { measuredDistributedMs: totalMs } : { measuredLocalBaselineMs: totalMs }),
-        selectedDestinations: actualSelected,
-        totalTransferredBytes: BigInt(totalTransferredBytes),
-        aggregationOverheadMs: aggMs,
-        outputChecksumSha256: verified.checksumSha256,
-        outputSummary: JSON.parse(JSON.stringify(bundle.output)),
-        completedAt: new Date(),
-      },
-    });
+    if (committed instanceof Error) {
+      await this.recordAggregationFailure(orgId, plan.id, committed);
+      return;
+    }
+    if (!committed) return;
 
     this.bus.emit('compute.plan_completed', {
       orgId,
@@ -1282,6 +1289,23 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     });
   }
 
+  private async recordAggregationFailure(orgId: string, planId: string, error: unknown) {
+    const completedAt = new Date();
+    const reason = `Result verification failed: ${String(error).slice(0, 500)}`;
+    const failed = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.computeWorkloadPlan.updateMany({
+        where: { id: planId, organizationId: orgId, state: { notIn: ['completed', 'failed', 'cancelled'] } },
+        data: { state: 'failed', reason, completedAt },
+      });
+      if (!result.count) return false;
+      await tx.computeTaskGraphStage.updateMany({
+        where: { planId, stageId: { in: ['aggregate', 'validate'] } }, data: { state: 'failed', completedAt },
+      });
+      return true;
+    });
+    if (failed) this.bus.emit('compute.plan_completed', { orgId, actor: currentActor(), planId, state: 'failed', actualDurationMs: null });
+  }
+
   /** Reconcile in-progress plans on API startup and periodic autonomous tick + replan pending partitions. */
   async reconcilePlansOnStartup(): Promise<void> {
     const identity = await this.identityService.getHostIdentity();
@@ -1289,19 +1313,45 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     await this.periodicReconcileAndReplan(identity.organizationId);
   }
 
+  private lastRecoveryPlanId: string | undefined;
+
   async periodicReconcileAndReplan(orgId: string): Promise<void> {
+    for (const [id, timestamp] of this.lastAutoReplanAt) {
+      if (Date.now() - timestamp >= 5_000) this.lastAutoReplanAt.delete(id);
+    }
     const activePlans = await this.prisma.computeWorkloadPlan.findMany({
-      where: { organizationId: orgId, state: { in: ['planned', 'running', 'aggregating'] }, executionMode: 'distributed_isolated' },
-      include: { partitions: true },
-      take: 20,
+      where: { organizationId: orgId, state: { in: ['planned', 'running', 'aggregating'] }, executionMode: 'distributed_isolated',
+        ...(this.lastRecoveryPlanId ? { id: { gt: this.lastRecoveryPlanId } } : {}) },
+      select: { id: true, updatedAt: true, partitions: { select: { id: true, state: true, childWorkloadId: true } } },
+      orderBy: { id: 'asc' }, take: 20,
     });
+    this.lastRecoveryPlanId = activePlans.length === 20 ? activePlans.at(-1)!.id : undefined;
+    const ids = activePlans.flatMap(plan => plan.partitions.flatMap(p =>
+      p.state === 'dispatched' && p.childWorkloadId ? [p.childWorkloadId] : []));
+    const children = ids.length ? await this.prisma.computeWorkload.findMany({
+      where: { organizationId: orgId, id: { in: ids }, state: { in: ['queued', 'completed', 'failed', 'cancelled', 'preempted'] } },
+      select: { id: true, state: true },
+    }) : [];
+    const states = new Map(children.map(child => [child.id, child.state]));
+    const staleBefore = new Date(Date.now() - 5 * 60_000);
     for (const plan of activePlans) {
+      const missing = plan.partitions.find(p => p.state === 'planned' && !p.childWorkloadId);
+      if (missing && plan.updatedAt < staleBefore) {
+        await this.terminatePlan(orgId, plan.id, 'failed', 'Partition submission interrupted', missing.id, staleBefore);
+        continue;
+      }
+      let pending = false;
       for (const p of plan.partitions) {
-        if (p.childWorkloadId && p.state === 'dispatched') {
+        const state = p.childWorkloadId && states.get(p.childWorkloadId);
+        if (state === 'queued') pending = true;
+        else if (state && p.childWorkloadId) {
           await this.onChildWorkloadUpdate(orgId, p.childWorkloadId).catch(() => undefined);
         }
       }
-      await this.reconcilePlanIfReady(orgId, plan.id).catch(() => undefined);
+      if (plan.partitions.every(p => p.state === 'completed')) {
+        await this.reconcilePlanIfReady(orgId, plan.id).catch(() => undefined);
+      }
+      if (!pending) continue;
       const last = this.lastAutoReplanAt.get(plan.id) ?? 0;
       if (Date.now() - last >= 5_000) {
         this.lastAutoReplanAt.set(plan.id, Date.now());
@@ -1310,33 +1360,59 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     }
   }
 
+  private async terminatePlan(
+    orgId: string, planId: string, state: 'cancelled' | 'failed', reason: string, failedRowId?: string,
+    staleBefore?: Date,
+  ): Promise<boolean> {
+    const completedAt = new Date();
+    const children = await this.prisma.$transaction(async tx => {
+      const changed = await tx.computeWorkloadPlan.updateMany({
+        where: {
+          id: planId, organizationId: orgId, state: { in: ['planned', 'running', 'aggregating'] },
+          ...(staleBefore && { updatedAt: { lt: staleBefore } }),
+          ...(failedRowId && { partitions: { some: { id: failedRowId, state: { in: ['planned', 'dispatched'] } } } }),
+        },
+        data: { state, reason, completedAt },
+      });
+      if (!changed.count) return null;
+      // Child publication also takes the parent lock. Persist all cancellation
+      // intents here so a crash after commit cannot leave siblings runnable.
+      const active = await tx.$queryRaw<Array<{ id: string }>>`
+        UPDATE compute_workload
+        SET state = CASE WHEN "activeAttemptId" IS NULL THEN 'cancelled' ELSE 'cancel_requested' END,
+            "failureReason" = ${reason}, "updatedAt" = ${completedAt},
+            "completedAt" = CASE WHEN "activeAttemptId" IS NULL THEN ${completedAt}::timestamp ELSE NULL END
+        WHERE "organizationId" = ${orgId} AND "parentPlanId" = ${planId}
+          AND state NOT IN ('completed', 'failed', 'cancelled', 'cancel_requested', 'preempted')
+        RETURNING id`;
+      if (failedRowId) {
+        await tx.computeWorkloadPartition.update({
+          where: { id: failedRowId, state: { in: ['planned', 'dispatched'] } },
+          data: { state, failureReason: reason, failureCount: { increment: 1 } },
+        });
+      }
+      await tx.computeWorkloadPartition.updateMany({
+        where: { planId, state: { in: ['planned', 'dispatched'] } },
+        data: { state: 'cancelled', failureReason: reason },
+      });
+      await tx.computeTaskGraphStage.updateMany({
+        where: { planId, state: { in: ['pending', 'ready', 'running'] } }, data: { state: 'failed', completedAt },
+      });
+      return active;
+    });
+    if (!children) return false;
+    for (const child of children) {
+      this.bus.emit('compute.workload_cancelled', { orgId, actor: currentActor(), workloadId: child.id, reason });
+    }
+    return true;
+  }
+
   async cancelPlan(orgId: string, planId: string): Promise<ComputeWorkloadPlanView> {
     const plan = await this.prisma.computeWorkloadPlan.findFirst({
-      where: { id: planId, organizationId: orgId },
-      include: { partitions: true },
+      where: { id: planId, organizationId: orgId }, select: { reason: true },
     });
     if (!plan) throw notFound('Workload plan');
-    if (['completed', 'failed', 'cancelled'].includes(plan.state)) {
-      return this.getPlan(orgId, planId);
-    }
-
-    await this.prisma.computeWorkloadPlan.update({
-      where: { id: plan.id },
-      data: { state: 'cancelled', reason: `${plan.reason} | Cancelled by administrator`, completedAt: new Date() },
-    });
-    await this.prisma.computeWorkloadPartition.updateMany({
-      where: { planId: plan.id, state: { in: ['planned', 'dispatched'] } },
-      data: { state: 'cancelled', failureReason: 'Plan cancelled' },
-    });
-    await this.prisma.computeTaskGraphStage.updateMany({
-      where: { planId: plan.id, state: { in: ['pending', 'ready', 'running'] } },
-      data: { state: 'failed', completedAt: new Date() },
-    });
-    for (const p of plan.partitions) {
-      if (p.childWorkloadId) {
-        await this.orchestrator.cancelWorkload(orgId, p.childWorkloadId).catch(() => undefined);
-      }
-    }
+    await this.terminatePlan(orgId, planId, 'cancelled', `${plan.reason} | Cancelled by administrator`);
     return this.getPlan(orgId, planId);
   }
 
@@ -1362,29 +1438,35 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     if (!pending.length) return { reassignedCount: 0, reason: 'No pending unstarted partitions' };
 
     const evalRes = await this.buildPlanEvaluation(orgId, plan.logicalSpec as unknown as LogicalWorkloadSpecInput);
-    const eligibleRemotes = evalRes.planResult.candidates
-      .filter((c) => c.plan !== 'local_only' && c.feasible)
-      .flatMap((c) => Object.entries(c.allocations).filter(([id, cnt]) => id !== plan.originInstallationId && cnt > 0).map(([id]) => id));
-    const fallbackNode = evalRes.chosenPlan === 'local_only' ? plan.originInstallationId : (eligibleRemotes[0] ?? plan.originInstallationId);
-
+    // Keep the costed mix, matching existing ranges to their new plan by maximum overlap.
     let reassignedCount = 0;
     for (const part of pending) {
-      const currentlyRemote = part.assignedInstallationId !== plan.originInstallationId;
-      const peerStillHealthy = evalRes.chosenPlan !== 'local_only' && eligibleRemotes.includes(part.assignedInstallationId);
-      const newOwner = currentlyRemote && !peerStillHealthy ? fallbackNode : currentlyRemote ? part.assignedInstallationId : fallbackNode;
-      if (newOwner !== part.assignedInstallationId) {
-        await this.prisma.computeWorkloadPartition.update({
-          where: { id: part.id },
-          data: { assignedInstallationId: newOwner, claimVersion: { increment: 1 } },
-        });
-        if (part.childWorkloadId && queuedChildSet.has(part.childWorkloadId)) {
-          await this.prisma.computeWorkload.updateMany({
-            where: { id: part.childWorkloadId, state: 'queued' },
+      let newOwner = plan.originInstallationId;
+      let bestOverlap = 0;
+      for (const candidate of evalRes.partitions) {
+        const overlap = Math.min(part.rangeEnd, candidate.end) - Math.max(part.rangeStart, candidate.start);
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          newOwner = candidate.nodeId;
+        }
+      }
+      if (newOwner === part.assignedInstallationId) continue;
+      const changed = await this.prisma.$transaction(async (tx) => {
+        if (part.childWorkloadId) {
+          const moved = await tx.computeWorkload.updateMany({
+            where: { id: part.childWorkloadId, state: 'queued', activeAttemptId: null,
+              ...(newOwner !== plan.originInstallationId ? { dataLocality: { not: 'strict_local' } } : {}) },
             data: { executionInstallationId: newOwner },
           });
+          if (!moved.count) return false;
         }
-        reassignedCount++;
-      }
+        await tx.computeWorkloadPartition.update({
+          where: { id: part.id, claimVersion: part.claimVersion, state: part.state },
+          data: { assignedInstallationId: newOwner, claimVersion: { increment: 1 } },
+        });
+        return true;
+      });
+      if (changed) reassignedCount++;
     }
     return {
       reassignedCount,
@@ -1449,8 +1531,17 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       }),
     ]);
 
-    const localMeasured = plans.filter((p) => p.chosenPlan === 'local_only' && p.actualDurationMs != null);
-    const distMeasured = plans.filter((p) => p.chosenPlan !== 'local_only' && p.actualDurationMs != null);
+    const localMeasured = plans.filter((p) => p.state === 'completed' && p.measuredLocalBaselineMs != null);
+    const distMeasured = plans.filter((p) => p.state === 'completed' && p.measuredDistributedMs != null);
+    const transfer = distMeasured.length ? await this.prisma.computeWorkload.aggregate({
+      where: {
+        organizationId: orgId,
+        parentPlanId: { in: distMeasured.map((p) => p.id) },
+        state: 'completed',
+        executionInstallationId: { not: cfg.installationId },
+      },
+      _avg: { transferDurationMs: true },
+    }) : null;
     const avg = (nums: number[]) => (nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null);
 
     return {
@@ -1460,10 +1551,10 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       measuredDistributedPlansCount: distMeasured.length,
       retainedLocalInefficientCount: decisions.length,
       totalTransferredBytes: plans.reduce((s, p) => s + p.totalTransferredBytes, 0),
-      avgMeasuredLocalMs: avg(localMeasured.map((p) => p.actualDurationMs!)),
+      avgMeasuredLocalMs: avg(localMeasured.map((p) => p.measuredLocalBaselineMs!)),
       avgEstimatedLocalBaselineMs: avg(distMeasured.map((p) => p.estimatedLocalMs).filter((x): x is number => x != null)),
-      avgMeasuredDistributedMs: avg(distMeasured.map((p) => p.actualDurationMs!)),
-      avgTransferMs: avg(distMeasured.map((p) => p.estimatedTransferMs)),
+      avgMeasuredDistributedMs: avg(distMeasured.map((p) => p.measuredDistributedMs!)),
+      avgTransferMs: transfer?._avg.transferDurationMs ?? null,
       avgPrepMs: avg(profiles.map((p) => p.avgPrepMs)),
       avgSchedulingMs: avg(plans.map((p) => p.schedulingOverheadMs)),
       avgPartitioningMs: avg(plans.map((p) => p.partitioningOverheadMs)),

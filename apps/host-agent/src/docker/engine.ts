@@ -21,6 +21,7 @@ export function engine(method: string, path: string, body?: unknown, timeoutMs =
       },
       (res) => {
         const chunks: Buffer[] = [];
+        res.once('error', () => reject(new AgentError(502, 'DOCKER_UNAVAILABLE', 'Docker Engine response interrupted')));
         res.on('data', (c: Buffer) => chunks.push(c));
         res.on('end', () => resolve({ status: res.statusCode ?? 500, body: Buffer.concat(chunks) }));
       },

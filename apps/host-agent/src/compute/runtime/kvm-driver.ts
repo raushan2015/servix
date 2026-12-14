@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { access, chmod, chown, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { libvirtStatus, virsh } from '../../vm/virsh.js';
 import type { OutputArtifact } from '../isolation/artifacts.js';
@@ -88,6 +89,7 @@ export class KvmWorkloadDriver implements ComputeRuntimeDriver {
   constructor(
     private readonly approvedRoots: () => string[],
     private readonly mayStart: (spec: WorkloadSpec) => boolean = () => true,
+    private readonly maxArtifactCacheBytes: () => number = () => 2 * 1024 ** 3,
   ) {}
 
   fence(ids: string[]) {
@@ -97,7 +99,7 @@ export class KvmWorkloadDriver implements ComputeRuntimeDriver {
     return this.jobs.size;
   }
   listActive() {
-    return [...this.jobs.keys()].map((allocationId) => ({ allocationId }));
+    return [...this.jobs.entries()].map(([allocationId, job]) => ({ allocationId, selfOrigin: job.spec?.selfOrigin }));
   }
 
   validate(input: unknown): WorkloadSpec {
@@ -112,8 +114,15 @@ export class KvmWorkloadDriver implements ComputeRuntimeDriver {
     if (!Number.isSafeInteger(spec.memoryBytes) || spec.memoryBytes < 64 * 1024 * 1024 || spec.memoryBytes > 64 * 1024 ** 3) {
       throw new Error('Invalid KVM memoryBytes');
     }
-    if (!Number.isSafeInteger(spec.maxStorageBytes) || spec.maxStorageBytes < 4 * 1024 * 1024) {
-      throw new Error('Invalid KVM maxStorageBytes (minimum 4 MiB for guest workdisk)');
+    if (!DEFAULT_BASE_IMAGES.some((file) => basename(file, '.qcow2') === spec.image) ||
+        !/^sha256:[0-9a-f]{64}$/.test(spec.imageDigest ?? '')) {
+      throw new Error('KVM requires an approved base image and its SHA-256 digest');
+    }
+    if (!Number.isSafeInteger(spec.maxDurationSec) || spec.maxDurationSec < 1 || spec.maxDurationSec > 86400) {
+      throw new Error('Invalid KVM duration');
+    }
+    if (!Number.isSafeInteger(spec.maxStorageBytes) || spec.maxStorageBytes < 16 * 1024 ** 2 || spec.maxStorageBytes > 512 * 1024 ** 2) {
+      throw new Error('KVM workdisk must be between 16 and 512 MiB');
     }
     if (!spec.command || !Array.isArray(spec.command) || spec.command.length === 0) {
       throw new Error('KVM workload requires an explicit bounded command');
@@ -136,24 +145,30 @@ export class KvmWorkloadDriver implements ComputeRuntimeDriver {
     return j;
   }
 
-  private async resolveBaseGuestImage(root: string): Promise<string> {
+  private async resolveBaseGuestImage(root: string, spec: WorkloadSpec): Promise<string> {
     let basePath: string | null = null;
     for (const cand of DEFAULT_BASE_IMAGES) {
-      if (cand && (await exists(cand))) {
+      if (cand && basename(cand, '.qcow2') === spec.image && (await exists(cand))) {
         basePath = cand;
         break;
       }
     }
     if (!basePath) throw new Error('No approved KVM base guest image found under /var/lib/libvirt/images');
 
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(basePath)) hash.update(chunk);
+    const digest = hash.digest('hex');
+    if (spec.imageDigest !== `sha256:${digest}`) throw new Error('KVM base image digest mismatch');
     const cacheDir = (await exists('/var/lib/libvirt')) ? kvmCacheRoot : join(root, 'kvm-cache');
     await secureDirectory(cacheDir, 0o755);
     await chmod(cacheDir, 0o755);
-    const workerTemplate = join(cacheDir, 'servix-alpine-worker.qcow2');
+    const workerTemplate = join(cacheDir, `servix-alpine-worker-${digest}.qcow2`);
     if (await exists(workerTemplate)) return workerTemplate;
 
-    const tmpTemplate = `${workerTemplate}.tmp-${Date.now()}`;
-    await exec('qemu-img', ['create', '-f', 'qcow2', '-F', 'qcow2', '-b', basePath, tmpTemplate]);
+    const tmpTemplate = `${workerTemplate}.tmp-${randomUUID()}`;
+    const buildDir = await mkdtemp(join(cacheDir, 'build-'));
+    try {
+      await exec('qemu-img', ['create', '-f', 'qcow2', '-F', 'qcow2', '-b', basePath, tmpTemplate]);
     const bootScript = `#!/bin/sh
 for _w in $(seq 1 100); do
   [ -b /dev/vdb ] || [ -b /dev/sdb ] && break
@@ -175,15 +190,19 @@ fi
 sync
 poweroff -f
 `;
-    const scriptFile = join(cacheDir, 'servix-kvm-exec.sh');
-    await writeFile(scriptFile, bootScript, { mode: 0o755 });
-    // Configure one-shot non-interactive execution inside the worker template
-    await exec('virt-copy-in', ['-a', tmpTemplate, scriptFile, '/usr/local/bin/']);
-    await exec('guestfish', ['--rw', '-a', tmpTemplate, '-i', 'sh', 'mv /usr/local/bin/servix-kvm-exec.sh /usr/local/bin/servix-kvm-exec && chmod 0755 /usr/local/bin/servix-kvm-exec && printf "\\n::once:/usr/local/bin/servix-kvm-exec\\n" >> /etc/inittab']);
-    await rm(scriptFile, { force: true }).catch(() => undefined);
-    await chmod(tmpTemplate, 0o644);
-    await exec('mv', [tmpTemplate, workerTemplate]);
-    return workerTemplate;
+      const scriptFile = join(buildDir, 'servix-kvm-exec.sh');
+      await writeFile(scriptFile, bootScript, { mode: 0o755 });
+      // Configure one-shot non-interactive execution inside the worker template
+      await exec('virt-copy-in', ['-a', tmpTemplate, scriptFile, '/usr/local/bin/']);
+      await exec('guestfish', ['--rw', '-a', tmpTemplate, '-i', 'sh', 'mv /usr/local/bin/servix-kvm-exec.sh /usr/local/bin/servix-kvm-exec && chmod 0755 /usr/local/bin/servix-kvm-exec && printf "\\n::once:/usr/local/bin/servix-kvm-exec\\n" >> /etc/inittab']);
+      await rm(scriptFile, { force: true }).catch(() => undefined);
+      await chmod(tmpTemplate, 0o644);
+      await exec('mv', [tmpTemplate, workerTemplate]);
+      return workerTemplate;
+    } finally {
+      await rm(buildDir, { recursive: true, force: true });
+      await rm(tmpTemplate, { force: true });
+    }
   }
 
   async prepare(input: unknown) {
@@ -198,6 +217,9 @@ poweroff -f
     if (!libvirt.available) throw new Error(libvirt.reason ?? 'libvirt unavailable');
 
     const now = Date.now();
+    if (spec.leaseExpiresAt != null && (!Number.isSafeInteger(spec.leaseExpiresAt) || spec.leaseExpiresAt <= now)) {
+      throw new Error('KVM lease has expired');
+    }
     const hardDeadlineAt = now + (spec.maxDurationSec + 30) * 1000;
     const leaseExpiresAt =
       typeof spec.leaseExpiresAt === 'number' && spec.leaseExpiresAt > now ? spec.leaseExpiresAt : hardDeadlineAt + 30_000;
@@ -265,7 +287,7 @@ poweroff -f
           mkdir(stageTmp, { recursive: true, mode: 0o755 }),
         ]);
 
-        const stagedBytes = await stageArtifacts(root, stageInputs, spec.inputs ?? [], spec.maxStorageBytes);
+        const stagedBytes = await stageArtifacts(root, stageInputs, spec.inputs ?? [], spec.maxStorageBytes, this.maxArtifactCacheBytes());
         const envExports = Object.entries(spec.env ?? {})
           .map(([k, v]) => `export ${k}=${shellQuote(v)}`)
           .join('\n');
@@ -280,13 +302,13 @@ ${cmdLine}
 `;
         await writeFile(join(diskStage, 'run.sh'), runSh, { mode: 0o755 });
 
-        const diskBytes = Math.min(Math.max(16 * 1024 * 1024, spec.maxStorageBytes), 512 * 1024 * 1024);
+        const diskBytes = spec.maxStorageBytes;
         if (stagedBytes >= diskBytes - 2 * 1024 * 1024) throw new Error('Insufficient KVM workdisk capacity');
         const workDisk = join(job.vmDir, 'workdisk.ext4');
         await exec('truncate', ['-s', String(diskBytes), workDisk]);
         await exec('mkfs.ext4', ['-q', '-F', '-d', diskStage, workDisk]);
 
-        const templateImg = await this.resolveBaseGuestImage(root);
+        const templateImg = await this.resolveBaseGuestImage(root, spec);
         const guestDisk = join(job.vmDir, 'root.qcow2');
         await exec('qemu-img', ['create', '-f', 'qcow2', '-F', 'qcow2', '-b', templateImg, guestDisk]);
 
@@ -299,9 +321,9 @@ ${cmdLine}
           await chmod(guestDisk, 0o660);
           await chmod(workDisk, 0o660);
           // Allow libvirt-qemu (uid 64055) or qemu running under libvirtd to access overlay disks while host agent retains ownership of job.dir
-          await chown(guestDisk, 64055, 64055).catch(() => chmod(guestDisk, 0o666));
-          await chown(workDisk, 64055, 64055).catch(() => chmod(workDisk, 0o666));
-          await chown(consoleLog, 64055, 64055).catch(() => chmod(consoleLog, 0o666));
+          await chown(guestDisk, 64055, 64055);
+          await chown(workDisk, 64055, 64055);
+          await chown(consoleLog, 64055, 64055);
         }
 
         const domainXml = `<domain type='kvm'>
@@ -310,8 +332,8 @@ ${cmdLine}
   <currentMemory unit='KiB'>${memKiB}</currentMemory>
   <vcpu placement='static'>${vcpus}</vcpu>
   <cputune>
-    <period>100000</period>
-    <quota>${quotaUs}</quota>
+    <global_period>100000</global_period>
+    <global_quota>${quotaUs}</global_quota>
   </cputune>
   <os>
     <type arch='x86_64' machine='pc'>hvm</type>
@@ -388,8 +410,9 @@ ${cmdLine}
   async getStatus(id: string) {
     const job = this.job(id);
     if (job.state !== 'running') return { allocationId: id, state: job.state };
-    const domState = (await virsh(['domstate', job.domainName]).catch(() => 'shut off')).trim().toLowerCase();
-    if (domState.includes('running') || domState.includes('paused')) {
+    const domState = (await virsh(['domstate', job.domainName])).trim().toLowerCase();
+    if (domState.includes('paused')) return { allocationId: id, state: 'reconciling' };
+    if (domState.includes('running')) {
       return { allocationId: id, state: 'running' };
     }
     const status = await this.readExitStatus(job);
@@ -516,6 +539,7 @@ ${cmdLine}
         clearTimeout(job.leaseTimer);
         this.jobs.delete(id);
         this.proofs.set(id, proof);
+        if (this.proofs.size > 4096) this.proofs.delete(this.proofs.keys().next().value!);
       } else {
         job.state = 'reconciling';
       }

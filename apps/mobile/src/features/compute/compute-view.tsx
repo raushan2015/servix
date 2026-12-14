@@ -1,6 +1,7 @@
 import type { ComputeDiagnosticTemplate, ComputeProtectionState, ComputeSchedulingMode } from '@servix/types';
-import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { usePolicyField } from './use-policy-field';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/app-header';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -138,7 +139,33 @@ export function ComputeView() {
   const cancelPlanMut = useMobileCancelLogicalPlan(serverId);
   const cancelMigMut = useMobileCancelMigration(serverId);
   const updateSchedMut = useMobileUpdateComputeScheduler(serverId);
+  const sharingPending = schedQ.data && (schedQ.data.sharingCleanupPending ||
+    schedQ.data.appliedSharingRevision !== schedQ.data.configRevision);
+  const sharingRevision = schedQ.data ? (
+    <Text style={styles.metaText}>
+      {t('Desired')} #{schedQ.data.configRevision} · {t('Applied Revision')}{' '}
+      {schedQ.data.appliedSharingRevision == null ? '—' : `#${schedQ.data.appliedSharingRevision}`}
+      {sharingPending ? ` · ${schedQ.data.sharingCleanupPending ? t('Cleanup') : t('Sharing')} · ${t('Pending')}` : ''}
+    </Text>
+  ) : null;
   const toggleSharingMut = useMobileToggleResourceSharing(serverId);
+  const changeSharing = (enabled: boolean) => {
+    if (enabled) {
+      toggleSharingMut.mutate({ resourceSharingEnabled: true, drainAction: 'drain' });
+      return;
+    }
+    const disable = (drainAction: 'drain' | 'reclaim') =>
+      toggleSharingMut.mutate({ resourceSharingEnabled: false, drainAction });
+    Alert.alert(
+      t('Disable Cooperative Resource Sharing'),
+      t('Stopping resource sharing rejects all new incoming peer workloads and stops outgoing offloading while preserving ordinary local execution. Reclaim active shared workloads immediately or let them finish cleanly?'),
+      [
+        { text: t('Cancel'), style: 'cancel' },
+        { text: t('Disable (Graceful Drain)'), onPress: () => disable('drain') },
+        { text: t('Disable & Reclaim Now'), style: 'destructive', onPress: () => disable('reclaim') },
+      ],
+    );
+  };
   const rebalanceMut = useMobileRebalanceCompute(serverId);
   const scaleSvcMut = useMobileScaleComputeService(serverId);
 
@@ -146,20 +173,13 @@ export function ComputeView() {
   const canCancelWl = (!me || hasPermission(me, 'compute:workloads:cancel')) && can('compute:workloads:cancel');
 
   const policy = policyQ.data?.policy;
-  const [enabled, setEnabled] = useState(false);
-  const [maxCpuStr, setMaxCpuStr] = useState('1000');
-  const [maxMemMibStr, setMaxMemMibStr] = useState('1024');
-  const [headroomStr, setHeadroomStr] = useState('25');
+  const policyKey = JSON.stringify([serverId, policy?.policyRevision]);
+  const [enabled, setEnabled] = usePolicyField(policyKey, policy ? policy.enabled : false);
+  const [maxCpuStr, setMaxCpuStr] = usePolicyField(policyKey, policy ? String(policy.maxCpuMillicores || 1000) : '1000');
+  const [maxMemMibStr, setMaxMemMibStr] = usePolicyField(policyKey, policy ? String(Math.max(256, Math.round(policy.maxMemoryBytes / (1024 * 1024)))) : '1024');
+  const [headroomStr, setHeadroomStr] = usePolicyField(policyKey, policy ? String(policy.minCpuHeadroomPct) : '25');
   const [selectedTpl, setSelectedTpl] = useState<ComputeDiagnosticTemplate>('cpu_quota_verify');
   const [policyMsg, setPolicyMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!policy) return;
-    setEnabled(policy.enabled);
-    setMaxCpuStr(String(policy.maxCpuMillicores || 1000));
-    setMaxMemMibStr(String(Math.max(256, Math.round(policy.maxMemoryBytes / (1024 * 1024)))));
-    setHeadroomStr(String(policy.minCpuHeadroomPct));
-  }, [policy]);
 
   const canManagePolicy = (!me || hasPermission(me, 'compute:policy:manage')) && can('compute:policy:manage');
   const canEmergencyStop = (!me || hasPermission(me, 'compute:emergency:stop')) && can('compute:emergency:stop');
@@ -214,16 +234,17 @@ export function ComputeView() {
                     <Switch
                       value={schedQ.data.resourceSharingEnabled}
                       disabled={!canManageSched || toggleSharingMut.isPending}
-                      onValueChange={(v) =>
-                        toggleSharingMut.mutate({ resourceSharingEnabled: v, drainAction: v ? 'drain' : 'reclaim' })
-                      }
+                      onValueChange={changeSharing}
                     />
                   </View>
-                  <Text style={styles.metaText}>
-                    {schedQ.data.resourceSharingEnabled
-                      ? t('Active on {name}: follows per-peer policies & network-aware gates.', { name: targetName })
-                      : t('Disabled by default: server runs standalone without peer workload exchange.')}
-                  </Text>
+                  {sharingRevision}
+                  {!sharingPending && (
+                    <Text style={styles.metaText}>
+                      {schedQ.data.resourceSharingEnabled
+                        ? t('Active on {name}: follows per-peer policies & network-aware gates.', { name: targetName })
+                        : t('Disabled by default: server runs standalone without peer workload exchange.')}
+                    </Text>
+                  )}
                 </Card>
               </Section>
             ) : null}
@@ -554,11 +575,10 @@ export function ComputeView() {
                 <Switch
                   value={schedQ.data.resourceSharingEnabled}
                   disabled={!canManageSched || toggleSharingMut.isPending}
-                  onValueChange={(v) =>
-                    toggleSharingMut.mutate({ resourceSharingEnabled: v, drainAction: v ? 'drain' : 'reclaim' })
-                  }
+                  onValueChange={changeSharing}
                 />
               </View>
+              {sharingRevision}
               <Text style={styles.metaText}>
                 {t('Min Expected Gain')}: {schedQ.data.minEstimatedImprovementPct ?? 10}% / {schedQ.data.minEstimatedBenefitMs} ms
               </Text>

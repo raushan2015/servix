@@ -385,7 +385,7 @@ export type ScaleComputeServiceInput = z.infer<typeof scaleComputeServiceSchema>
 export const runComputeBenchmarkSchema = z.object({
   suiteName: z.string().trim().min(1).max(80).default('dataset-transform-standard'),
   adapterId: z.enum(['image_processing', 'dataset_processing', 'media_processing', 'scientific_processing', 'file_processing']).default('dataset_processing'),
-  operation: z.string().trim().min(1).max(64).default('filter'),
+  operation: z.string().trim().min(1).max(64).default('sum'),
   itemCount: z.number().int().min(4).max(10_000).default(64),
   compareMode: z.enum(['local_only', 'distributed', 'both']).default('both'),
 });

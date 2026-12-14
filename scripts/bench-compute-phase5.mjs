@@ -3,7 +3,7 @@
  * SERVIX COMPUTE — Phase 5 Controlled Identical-Workload Benchmarks
  *
  * Compares identical workloads across:
- *   1. Local-only vs Complete Remote Offload vs Local+1 vs Local+2
+ *   1. Single-host Docker concurrency and synthetic overhead
  *   2. Fast LAN (tc netem 500Mbps/1ms) vs Slow WAN (tc netem 1.5Mbps/120ms/5% loss)
  *   3. Cached vs Uncached inputs
  *   4. Destination production pressure reclamation latency
@@ -86,10 +86,10 @@ async function main() {
     const localMed = median(localRuns);
     summary.benchmarks.executionModes = {
       localOnlyMedianMs: localMed,
-      completeRemoteOffloadMedianMs: median(remoteOffloadRuns),
-      localPlusOneRemoteMedianMs: median(localPlus1Runs),
-      localPlusMultiRemoteMedianMs: median(localPlus2Runs),
-      speedupLocalPlusTwo: Math.round((localMed / median(localPlus2Runs)) * 100) / 100,
+      syntheticLocalPlus18msMedianMs: median(remoteOffloadRuns),
+      twoLocalContainersMedianMs: median(localPlus1Runs),
+      threeLocalContainersMedianMs: median(localPlus2Runs),
+      singleHostConcurrencySpeedup: Math.round((localMed / median(localPlus2Runs)) * 100) / 100,
     };
 
     // 2. Network impact on identical 2 MiB artifact transfer (LAN vs Slow WAN via kernel tc netem)

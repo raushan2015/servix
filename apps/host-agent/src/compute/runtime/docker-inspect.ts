@@ -1,4 +1,4 @@
-import { engineJson } from '../../docker/engine.js';
+import { engine, engineJson } from '../../docker/engine.js';
 import { env } from '../../env.js';
 import { allocationKey, pathAbsent } from '../isolation/workspace.js';
 import { join } from 'node:path';
@@ -25,13 +25,17 @@ export interface ContainerInspection {
 }
 
 export async function inspectContainer(ref: string, allocationId: string): Promise<ContainerInspection | null> {
-  const result = await dockerCommand(['container', 'inspect', ref], 20_000);
-  if (result.code !== 0) {
-    if (/No such (object|container):/i.test(result.err)) return null;
-    throw new Error('Docker container inspection unavailable');
+  // Status polling is frequent. Use the configured local Engine socket without
+  // spawning a Docker client for every sample, including the final cleanup check.
+  const result = await engine('GET', '/containers/' + encodeURIComponent(ref) + '/json', undefined, 20_000);
+  if (result.status === 404) {
+    const error = JSON.parse(result.body.toString('utf8')) as { message?: string };
+    if (/^No such (object|container):/i.test(error.message ?? '')) return null;
   }
-  const [info] = JSON.parse(result.out) as ContainerInspection[];
-  if (!info || !/^[a-f0-9]{64}$/.test(info.Id) || info.Config.Labels?.['servix.compute.allocation'] !== allocationId) {
+  if (result.status !== 200) throw new Error('Docker container inspection unavailable');
+  const info = JSON.parse(result.body.toString('utf8')) as ContainerInspection;
+  if (!info || !/^[a-f0-9]{64}$/.test(info.Id) || (/^[a-f0-9]{64}$/.test(ref) && info.Id !== ref) ||
+      info.Config?.Labels?.['servix.compute.allocation'] !== allocationId) {
     throw new Error('Container ownership mismatch');
   }
   return info;

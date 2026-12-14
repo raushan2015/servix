@@ -1,3 +1,4 @@
+import { revokePeerReservations } from '../../reservations/revoke-peer-reservations.js';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ComputePeerGrantView } from '@servix/types';
 import type { UpsertComputePeerGrantInput } from '@servix/validation';
@@ -18,37 +19,44 @@ export class UpsertComputePeerGrantCommand {
     const orgId = currentOrgId();
     const actor = currentActor();
 
-    const peer = await this.db.connectPeer.findUnique({ where: { id: peerId } });
-    if (!peer) throw notFound('Peer server not found');
-    if (peer.trustStatus !== 'trusted' && input.enabled) {
-      throw conflict('PEER_REVOKED', 'Cannot authorize Compute contribution for a revoked peer');
-    }
+    const { peer, row } = await this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_contribution_policy WHERE "organizationId" = ${orgId} FOR UPDATE`;
+      await tx.$executeRaw`SELECT id FROM connect_peer WHERE id = ${peerId} AND "organizationId" = ${orgId} FOR SHARE`;
+      const peer = await tx.connectPeer.findUnique({ where: { id: peerId } });
+      if (!peer) throw notFound('Peer server not found');
+      if (peer.trustStatus !== 'trusted' && input.enabled) {
+        throw conflict('PEER_REVOKED', 'Cannot authorize Compute contribution for a revoked peer');
+      }
 
-    const row = await this.db.computePeerGrant.upsert({
-      where: { peerId },
-      update: {
-        enabled: input.enabled,
-        maxCpuMillicores: input.maxCpuMillicores ?? null,
-        maxMemoryBytes: input.maxMemoryBytes == null ? null : BigInt(input.maxMemoryBytes),
-        maxStorageBytes: input.maxStorageBytes == null ? null : BigInt(input.maxStorageBytes),
-        allowedWorkloadCategories: input.allowedWorkloadCategories,
-        allowedRuntimes: input.allowedRuntimes,
-        grantedByUserId: input.enabled ? actor.id : undefined,
-        revokedAt: input.enabled ? null : new Date(),
-      },
-      create: {
-        organizationId: orgId,
-        peerId,
-        enabled: input.enabled,
-        maxCpuMillicores: input.maxCpuMillicores ?? null,
-        maxMemoryBytes: input.maxMemoryBytes == null ? null : BigInt(input.maxMemoryBytes),
-        maxStorageBytes: input.maxStorageBytes == null ? null : BigInt(input.maxStorageBytes),
-        allowedWorkloadCategories: input.allowedWorkloadCategories,
-        allowedRuntimes: input.allowedRuntimes,
-        grantedByUserId: actor.id,
-        revokedAt: input.enabled ? null : new Date(),
-      },
-      include: { peer: { select: { peerInstallationId: true, displayName: true } } },
+      const row = await tx.computePeerGrant.upsert({
+        where: { peerId },
+        update: {
+          enabled: input.enabled,
+          maxCpuMillicores: input.maxCpuMillicores ?? null,
+          maxMemoryBytes: input.maxMemoryBytes == null ? null : BigInt(input.maxMemoryBytes),
+          maxStorageBytes: input.maxStorageBytes == null ? null : BigInt(input.maxStorageBytes),
+          allowedWorkloadCategories: input.allowedWorkloadCategories,
+          allowedRuntimes: input.allowedRuntimes,
+          grantedByUserId: input.enabled ? actor.id : undefined,
+          revokedAt: input.enabled ? null : new Date(),
+        },
+        create: {
+          organizationId: orgId,
+          peerId,
+          enabled: input.enabled,
+          maxCpuMillicores: input.maxCpuMillicores ?? null,
+          maxMemoryBytes: input.maxMemoryBytes == null ? null : BigInt(input.maxMemoryBytes),
+          maxStorageBytes: input.maxStorageBytes == null ? null : BigInt(input.maxStorageBytes),
+          allowedWorkloadCategories: input.allowedWorkloadCategories,
+          allowedRuntimes: input.allowedRuntimes,
+          grantedByUserId: actor.id,
+          revokedAt: input.enabled ? null : new Date(),
+        },
+        include: { peer: { select: { peerInstallationId: true, displayName: true } } },
+      });
+
+      if (!input.enabled) await revokePeerReservations(tx, orgId, peer.peerInstallationId);
+      return { peer, row };
     });
 
     this.bus.emit('compute.peer_grant_updated', {

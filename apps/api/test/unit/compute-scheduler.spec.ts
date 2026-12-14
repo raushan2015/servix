@@ -246,6 +246,16 @@ describe('Servix Compute Phase 4 Overload & Cooperative Scheduler', () => {
     ]);
     expect(overloadedRes.selected?.installationId).toBe('node-b');
 
+    // Twice the host capacity cannot accelerate an unchanged 500m container.
+    const larger = { ...remote, inventory: { ...remote.inventory!,
+      cpu: { ...remote.inventory!.cpu, effectiveMillicores: remote.inventory!.cpu.effectiveMillicores * 2 },
+    } };
+    const largerRes = scoreCandidateNodes(req, [
+      { node: local, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500 },
+      { node: larger, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500, networkMetrics: measuredLan },
+    ]);
+    expect(largerRes.selected?.estimatedRemoteCompletionMs).toBe(overloadedRes.selected?.estimatedRemoteCompletionMs);
+
     const sharingDisabledRes = scoreCandidateNodes(req, [
       { node: local, resourceSharingEnabled: false, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500 },
       { node: remote, resourceSharingEnabled: false, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: true, minEstimatedBenefitMs: 500 },

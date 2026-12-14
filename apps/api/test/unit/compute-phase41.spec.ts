@@ -39,6 +39,8 @@ function makeOrchestrator(overrides?: {
   prisma?: Record<string, unknown>;
   scheduler?: Record<string, unknown>;
   policy?: Record<string, unknown>;
+  peerClient?: Record<string, unknown>;
+  artifactTransfer?: Record<string, unknown>;
 }) {
   const prisma: Record<string, unknown> = {
     computeWorkload: {
@@ -93,12 +95,12 @@ function makeOrchestrator(overrides?: {
     scheduler as never,
     {} as never,
     {} as never,
-    {} as never,
+    (overrides?.artifactTransfer ?? {}) as never,
     {} as never,
     {} as never,
     {} as never,
     { post: vi.fn().mockResolvedValue({}) } as never,
-    {} as never,
+    (overrides?.peerClient ?? {}) as never,
     { seal: (s: string) => s, open: (s: string) => s } as never,
     { emit: vi.fn() } as never,
   );
@@ -177,11 +179,13 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
   it('rejects replayed completed/running peer workload with 409 WORKLOAD_ALREADY_EXECUTED', async () => {
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(1),
+      computeSchedulerConfig: { findUnique: async () => ({ resourceSharingEnabled: true }) },
       computeReservation: {
         findUnique: vi.fn().mockResolvedValue({
           id: '22222222-2222-4222-8222-222222222222',
           organizationId: 'org-1',
           requestingInstallationId: 'peer-a',
+          destinationInstallationId: 'host-inst', runtime: 'docker', workloadCategory: 'batch_processing',
           state: 'accepted',
           expiresAt: new Date(Date.now() + 60_000),
           cpuMillicores: 1000,
@@ -189,9 +193,10 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
         }),
       },
       computeWorkload: {
+        count: async () => 0,
         findUnique: vi.fn().mockResolvedValue({
           id: '11111111-1111-4111-8111-111111111111',
-          state: 'completed',
+          organizationId: 'org-1', state: 'completed',
           remoteOriginPeerInstallationId: 'peer-a',
         }),
       },
@@ -207,6 +212,7 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
         workloadId: '11111111-1111-4111-8111-111111111111',
         reservationId: '22222222-2222-4222-8222-222222222222',
         originInstallationId: 'peer-a',
+        attemptId: '33333333-3333-4333-8333-333333333333',
         attemptNumber: 1,
         hopCount: 1,
         spec: {
@@ -431,12 +437,54 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
     expect(tx.computeWorkload.update).not.toHaveBeenCalled();
   });
 
+  it.each(['lost response', 'cancel while staging'])('protects remote dispatch on %s', async (scenario) => {
+    const workload = {
+      id: 'wl', state: 'scheduling', claimVersion: 1, executionInstallationId: 'peer-a',
+      originInstallationId: 'host-inst', retryCount: 0, maxRetries: 2, gpuMemoryBytes: 0n,
+    };
+    const write = vi.fn(async ({ data }) => { Object.assign(workload, data); return workload; });
+    const updateMany = vi.fn(async ({ where, data }) => {
+      if (typeof where.state === 'string' && where.state !== workload.state) return { count: 0 };
+      Object.assign(workload, data);
+      return { count: 1 };
+    });
+    const callTrustedPeer = vi.fn(async ({ path }) => {
+      if (path.endsWith('/reservations')) return { data: { id: 'res', state: 'accepted' } };
+      if (path.endsWith('/release')) return { data: {} };
+      throw new Error('503 response lost after admission');
+    });
+    const { orchestrator } = makeOrchestrator({
+      peerClient: { callTrustedPeer },
+      artifactTransfer: { stageInputsOnPeer: async () => {
+        if (scenario === 'cancel while staging') workload.state = 'cancel_requested';
+        return { inputs: [] };
+      } },
+      prisma: {
+        computeWorkload: { findUnique: async () => workload, update: write, updateMany },
+        connectPeer: { findUnique: async () => ({ ...peerCtx().peer, trustStatus: 'trusted' }) },
+        computeExecutionAttempt: {
+          count: async () => 0, create: async () => ({ id: 'attempt' }),
+          update: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+      },
+    });
+    await orchestrator.executeRemoteAttempt('org-1', 'wl', 'peer-1');
+    const paths = callTrustedPeer.mock.calls.map(([request]) => request.path);
+    if (scenario === 'lost response') {
+      expect(workload.state).toBe('outcome_unknown');
+      expect(paths.some((path) => path.endsWith('/release'))).toBe(false);
+    } else {
+      expect(workload.state).toBe('cancelled');
+      expect(paths.some((path) => path.endsWith('/workloads'))).toBe(false);
+    }
+  });
+
   it('refuses auto-retry when outcomeUnknown=true and workload is not duplicateExecutionTolerant', async () => {
     const updateWorkload = vi.fn().mockResolvedValue({});
     const { orchestrator } = makeOrchestrator({
       prisma: {
         computeExecutionAttempt: { update: vi.fn().mockResolvedValue({}) },
-        computeWorkload: { update: updateWorkload },
+        computeWorkload: { update: updateWorkload, findUnique: async () => ({ activeAttemptId: 'att-1', state: 'running' }) },
         computeWorkloadEvent: { create: vi.fn().mockResolvedValue({}) },
       },
     });
@@ -470,10 +518,29 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
     );
   });
 
-  it('toggleResourceSharing(false, reclaim) revokes accepted peer reservations and triggers host termination + reconciliation', async () => {
+  it('preserves pending reclaim through a restart and stale admin requests', async () => {
+    const update = vi.fn();
+    const config = { id: 'cfg', configRevision: 7, resourceSharingEnabled: false, pendingSharingAction: 'reclaim' };
+    const scheduler = new ComputeSchedulerService(
+      { computeSchedulerConfig: { findUnique: async () => config, update } } as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    for (const resourceSharingEnabled of [true, false]) {
+      const input = { resourceSharingEnabled, drainAction: 'drain' as const };
+      const conflict = { response: { code: 'SHARING_SYNC_PENDING' } };
+      await expect(scheduler.toggleResourceSharing('org', input)).rejects.toMatchObject(conflict);
+      await expect(scheduler.updateConfig('org', input)).rejects.toMatchObject(conflict);
+    }
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('toggleResourceSharing(false, reclaim) revokes accepted peer reservations and releases only incoming reservations and outbound replicas', async () => {
+    const clearCleanup = vi.fn().mockResolvedValue({ count: 1 });
     const updateManyWorkload = vi.fn().mockResolvedValue({ count: 1 });
     const updateManyResv = vi.fn().mockResolvedValue({ count: 1 });
-    const hostPost = vi.fn().mockResolvedValue({});
+    const hostPost = vi.fn().mockResolvedValue({ resourceSharingEnabled: false, configRevision: 2 });
+    const executeInternal = vi.fn().mockResolvedValue({ state: 'released' });
+    const drain = vi.fn().mockResolvedValue(undefined);
     const startupReconcile = vi.fn().mockResolvedValue(undefined);
     const refreshLocalSnapshot = vi.fn().mockResolvedValue(undefined);
 
@@ -516,13 +583,16 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
       {
         computeSchedulerConfig: {
           findUnique: vi.fn().mockResolvedValue(baseRow),
+          updateMany: clearCleanup,
           update: vi.fn().mockResolvedValue({
             ...baseRow,
+            pendingSharingAction: 'reclaim',
             resourceSharingEnabled: false,
             configRevision: 2,
           }),
         },
         computeWorkload: { updateMany: updateManyWorkload },
+        computeServiceReplica: { findMany: vi.fn().mockResolvedValue([{ id: 'rep-out-1' }]) },
         computeReservation: {
           updateMany: updateManyResv,
           findMany: vi.fn().mockResolvedValue([
@@ -536,7 +606,9 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
       {} as never,
       { post: hostPost } as never,
       { emit: vi.fn() } as never,
+      { executeInternal } as never,
     );
+    scheduler.registerReplicaDrain(drain);
 
     const view = await scheduler.toggleResourceSharing('org-1', {
       resourceSharingEnabled: false,
@@ -544,6 +616,10 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
     });
 
     expect(view.resourceSharingEnabled).toBe(false);
+    expect(view.appliedSharingRevision).toBe(2);
+    expect(clearCleanup).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'cfg-1', configRevision: 2, pendingSharingAction: 'reclaim' },
+    }));
     expect(updateManyWorkload).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ originInstallationId: 'host-inst', state: 'scheduling' }) }),
     );
@@ -553,8 +629,22 @@ describe('Phase 4.1 Hardening Unit Tests', () => {
         data: expect.objectContaining({ state: 'revoked' }),
       }),
     );
-    expect(hostPost).toHaveBeenCalledWith('/v1/compute/workloads/terminate', { allocationId: 'alloc-in-1' });
-    expect(startupReconcile).toHaveBeenCalled();
+    expect(executeInternal).toHaveBeenCalledWith('res-in-1', 'org-1');
+    expect(drain).toHaveBeenCalledWith('org-1', 'rep-out-1', 'reclaim');
+    expect(startupReconcile).not.toHaveBeenCalled();
+    clearCleanup.mockClear();
+    drain.mockRejectedValueOnce(new Error('peer unavailable'));
+    const pending = { ...baseRow, resourceSharingEnabled: false, configRevision: 2, pendingSharingAction: 'reclaim' };
+    await expect(scheduler.reconcileSharing(pending as never)).rejects.toThrow();
+    expect(clearCleanup).not.toHaveBeenCalled();
+    await scheduler.reconcileSharing(pending as never);
+    expect(clearCleanup).toHaveBeenCalledTimes(1);
+    hostPost.mockRejectedValueOnce(new Error('Agent unavailable'));
+    await expect(scheduler.reconcileSharing({ ...baseRow, configRevision: 3 } as never)).rejects.toThrow();
+    vi.spyOn(scheduler, 'reconcileSharing').mockRejectedValueOnce(new Error('Agent unavailable'));
+    await expect(scheduler.toggleResourceSharing('org-1', {
+      resourceSharingEnabled: false, drainAction: 'reclaim',
+    })).rejects.toThrow();
     expect(refreshLocalSnapshot).toHaveBeenCalled();
   });
 });

@@ -88,7 +88,13 @@ export function ComputeSchedulerView() {
             <div>
               <h2 className="text-[0.95rem] font-semibold text-white">{t('Master Resource Sharing Switch')}</h2>
               <p className="text-[0.78rem] text-ink-2">
-                {cfg.resourceSharingEnabled
+                {t('Desired')} #{cfg.configRevision} · {t('Applied Revision')}{' '}
+                {cfg.appliedSharingRevision == null ? '—' : `#${cfg.appliedSharingRevision}`}
+              </p>
+              <p className="text-[0.78rem] text-ink-2">
+                {cfg.sharingCleanupPending || cfg.appliedSharingRevision !== cfg.configRevision
+                  ? <span className="text-amber">{cfg.sharingCleanupPending ? t('Cleanup') : t('Sharing')} · {t('Pending')}</span>
+                  : cfg.resourceSharingEnabled
                   ? t('Resource Sharing is ON: incoming & outgoing cooperative execution follow per-peer policies and network-aware benefit gates.')
                   : t('Resource Sharing is OFF (default): this server operates independently; remote workloads and capacity advertisements are disabled.')}
               </p>

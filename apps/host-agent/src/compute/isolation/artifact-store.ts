@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { link, lstat, mkdir, open, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { link, lstat, open, readdir, rename, rm, unlink } from 'node:fs/promises';
+import type { ServerResponse } from 'node:http';
+import type { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { assertManagedDirectory, isSafeStorageRoot, pathAbsent, secureDirectory } from './workspace.js';
 
@@ -47,6 +48,63 @@ async function computeFileSha256(path: string): Promise<{ sha256: string; sizeBy
  * Avoids loading large binaries into Node/API RAM or PostgreSQL.
  */
 export class ComputeArtifactStore {
+  // Every runtime and the upload endpoint share a cache, even with separate store instances.
+  private static readonly writers = new Map<string, number>();
+  private static accounting = Promise.resolve();
+
+  private async withAccounting<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = ComputeArtifactStore.accounting;
+    let unlock!: () => void;
+    ComputeArtifactStore.accounting = new Promise<void>((resolve) => { unlock = resolve; });
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      unlock();
+    }
+  }
+
+  private async reserveSpace(cacheDir: string, partialDir: string, partPath: string, size: number, limit: number) {
+    return this.withAccounting(async () => {
+      const writers = ComputeArtifactStore.writers;
+      if (writers.has(partPath)) throw new Error('Artifact upload is already in progress');
+      let reserved = size;
+      for (const [path, bytes] of writers) if (path.startsWith(partialDir + '/')) reserved += bytes;
+      for (const name of await readdir(partialDir)) {
+        const path = join(partialDir, name);
+        if (!name.endsWith('.part') || writers.has(path) || path === partPath) continue;
+        const info = await lstat(path).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== 'ENOENT') throw err;
+          return null;
+        });
+        if (!info?.isFile()) continue;
+        if (Date.now() - info.mtimeMs > 24 * 60 * 60_000) await rm(path, { force: true });
+        else reserved += info.size;
+      }
+      if (reserved > limit) throw new Error('Artifact cache capacity exceeded by partial uploads');
+      await this.evictCacheIfNeeded(cacheDir, limit - reserved);
+      writers.set(partPath, size);
+    });
+  }
+
+  // A read-only CAS entry is a retained output. Persist its timestamp across
+  // agent restarts and serialize promotion with eviction, including cache hits.
+  private async retain(path: string, size: number) {
+    await this.withAccounting(async () => {
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const st = await file.stat();
+        if (!st.isFile() || st.nlink !== 1 || st.size !== size) throw new Error('Invalid retained artifact');
+        await file.chmod(0o400);
+        const now = new Date();
+        await file.utimes(now, now);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+    });
+  }
+
   private async ensureStoreDirs(root: string): Promise<{ cacheDir: string; partialDir: string }> {
     if (!isSafeStorageRoot(root)) throw new Error('Unsafe storage root');
     await secureDirectory(root, 0o755);
@@ -62,7 +120,7 @@ export class ComputeArtifactStore {
     return { cacheDir, partialDir };
   }
 
-  async getStatus(root: string, sha256: string, uploadId?: string): Promise<{ cached: boolean; sizeBytes: number; partialBytes: number }> {
+  async getStatus(root: string, sha256: string, uploadId?: string, verify = false): Promise<{ cached: boolean; sizeBytes: number; partialBytes: number }> {
     validateSha256(sha256);
     const { cacheDir, partialDir } = await this.ensureStoreDirs(root);
     const target = join(cacheDir, sha256);
@@ -71,8 +129,8 @@ export class ComputeArtifactStore {
     try {
       const st = await lstat(target);
       if (st.isFile() && st.nlink >= 1) {
-        cached = true;
-        sizeBytes = st.size;
+        cached = !verify || (await computeFileSha256(target)).sha256 === sha256;
+        if (cached) sizeBytes = st.size;
       }
     } catch {
       cached = false;
@@ -94,7 +152,9 @@ export class ComputeArtifactStore {
   async deletePartial(root: string, uploadId: string): Promise<void> {
     validateUploadId(uploadId);
     const { partialDir } = await this.ensureStoreDirs(root);
-    await rm(join(partialDir, `${uploadId}.part`), { force: true }).catch(() => undefined);
+    const path = join(partialDir, `${uploadId}.part`);
+    if (ComputeArtifactStore.writers.has(path)) throw new Error('Artifact upload is in progress');
+    await rm(path, { force: true });
   }
 
   /**
@@ -109,77 +169,87 @@ export class ComputeArtifactStore {
     totalBytes: number;
     maxCacheBytes: number;
     maxUploadBytes: number;
-    req: IncomingMessage;
-  }): Promise<{ sha256: string; sizeBytes: number; bytesReceived: number; complete: boolean }> {
+    retainOutput?: boolean;
+    req: Readable;
+  }): Promise<{ sha256: string; sizeBytes: number; bytesReceived: number; complete: boolean; retained?: boolean }> {
     const sha256 = validateSha256(opts.sha256);
     const uploadId = validateUploadId(opts.uploadId);
     if (!Number.isSafeInteger(opts.offset) || opts.offset < 0 || !Number.isSafeInteger(opts.totalBytes) || opts.totalBytes < 0) {
       throw new Error('Invalid upload offset or totalBytes');
     }
-    if (opts.totalBytes > opts.maxUploadBytes) {
+    if (!Number.isSafeInteger(opts.maxCacheBytes) || opts.totalBytes > opts.maxCacheBytes ||
+        opts.offset > opts.totalBytes || !Number.isSafeInteger(opts.maxUploadBytes) || opts.totalBytes > opts.maxUploadBytes) {
       throw new Error(`Artifact size (${opts.totalBytes}) exceeds storage ceiling (${opts.maxUploadBytes})`);
     }
     const { cacheDir, partialDir } = await this.ensureStoreDirs(opts.root);
     const finalPath = join(cacheDir, sha256);
     if (!(await pathAbsent(finalPath))) {
       // Drain incoming stream safely and deduplicate immediately via cache hit
-      opts.req.resume();
       const verified = await computeFileSha256(finalPath);
       if (verified.sha256 === sha256) {
-        return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: opts.totalBytes - opts.offset, complete: true };
+        if (verified.sizeBytes !== opts.totalBytes) throw new Error('Artifact size mismatch');
+        if (opts.retainOutput) await this.retain(finalPath, verified.sizeBytes);
+        opts.req.resume();
+        return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: opts.totalBytes - opts.offset, complete: true, retained: opts.retainOutput };
       }
       await unlink(finalPath).catch(() => undefined);
     }
 
     const partPath = join(partialDir, `${uploadId}.part`);
-    const fh = await open(partPath, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
-    let writtenThisCall = 0;
+    await this.reserveSpace(cacheDir, partialDir, partPath, opts.totalBytes, opts.maxCacheBytes);
     try {
-      const existingStat = await fh.stat();
-      if (!existingStat.isFile() || existingStat.nlink !== 1) throw new Error('Unsafe partial artifact file');
-      if (opts.offset > existingStat.size) {
-        throw new Error(`Upload offset (${opts.offset}) exceeds existing partial size (${existingStat.size})`);
-      }
-      let pos = opts.offset;
-      for await (const rawChunk of opts.req) {
-        const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
-        if (pos + chunk.length > opts.totalBytes || pos + chunk.length > opts.maxUploadBytes) {
-          throw new Error('Artifact upload exceeded declared size or storage limit');
+      const fh = await open(partPath, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+      let writtenThisCall = 0;
+      try {
+        const existingStat = await fh.stat();
+        if (!existingStat.isFile() || existingStat.nlink !== 1) throw new Error('Unsafe partial artifact file');
+        if (opts.offset !== existingStat.size) {
+          throw new Error(`Upload offset (${opts.offset}) differs from existing partial size (${existingStat.size})`);
         }
-        await fh.write(chunk, 0, chunk.length, pos);
-        pos += chunk.length;
-        writtenThisCall += chunk.length;
+        let pos = opts.offset;
+        for await (const rawChunk of opts.req) {
+          const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+          if (pos + chunk.length > opts.totalBytes || pos + chunk.length > opts.maxUploadBytes) {
+            throw new Error('Artifact upload exceeded declared size or storage limit');
+          }
+          const { bytesWritten } = await fh.write(chunk, 0, chunk.length, pos);
+          if (bytesWritten !== chunk.length) throw new Error('Incomplete artifact write');
+          pos += chunk.length;
+          writtenThisCall += chunk.length;
+        }
+      } finally {
+        await fh.close();
       }
+
+      const finalPartStat = await lstat(partPath);
+      if (finalPartStat.size < opts.totalBytes) {
+        return { sha256, sizeBytes: finalPartStat.size, bytesReceived: writtenThisCall, complete: false };
+      }
+      if (finalPartStat.size !== opts.totalBytes) {
+        await rm(partPath, { force: true }).catch(() => undefined);
+        throw new Error('Partial artifact size mismatch');
+      }
+
+      const verified = await computeFileSha256(partPath);
+      if (verified.sha256 !== sha256) {
+        await rm(partPath, { force: true }).catch(() => undefined);
+        throw new Error(`Artifact SHA-256 verification failed (expected ${sha256}, got ${verified.sha256})`);
+      }
+
+      try {
+        await link(partPath, finalPath).catch(async (e: NodeJS.ErrnoException) => {
+          if (e.code === 'EEXIST') return;
+          await rename(partPath, finalPath);
+        });
+      } finally {
+        await rm(partPath, { force: true }).catch(() => undefined);
+      }
+
+      if (opts.retainOutput) await this.retain(finalPath, verified.sizeBytes);
+      return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: writtenThisCall, complete: true, retained: opts.retainOutput };
     } finally {
-      await fh.close();
+      ComputeArtifactStore.writers.delete(partPath);
     }
-
-    const finalPartStat = await lstat(partPath);
-    if (finalPartStat.size < opts.totalBytes) {
-      return { sha256, sizeBytes: finalPartStat.size, bytesReceived: writtenThisCall, complete: false };
-    }
-    if (finalPartStat.size !== opts.totalBytes) {
-      await rm(partPath, { force: true }).catch(() => undefined);
-      throw new Error('Partial artifact size mismatch');
-    }
-
-    const verified = await computeFileSha256(partPath);
-    if (verified.sha256 !== sha256) {
-      await rm(partPath, { force: true }).catch(() => undefined);
-      throw new Error(`Artifact SHA-256 verification failed (expected ${sha256}, got ${verified.sha256})`);
-    }
-
-    try {
-      await link(partPath, finalPath).catch(async (e: NodeJS.ErrnoException) => {
-        if (e.code === 'EEXIST') return;
-        await rename(partPath, finalPath);
-      });
-    } finally {
-      await rm(partPath, { force: true }).catch(() => undefined);
-    }
-
-    await this.evictCacheIfNeeded(cacheDir, opts.maxCacheBytes, sha256).catch(() => undefined);
-    return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: writtenThisCall, complete: true };
   }
 
   /** Stream a cached SHA-256 artifact out over an HTTP response without full-file RAM buffering. */
@@ -207,6 +277,10 @@ export class ComputeArtifactStore {
       rs.on('error', reject);
       res.on('error', reject);
       res.on('finish', resolve);
+      res.on('close', () => {
+        rs.destroy();
+        if (!res.writableFinished) reject(new Error('Artifact download interrupted'));
+      });
       rs.pipe(res);
     });
   }
@@ -214,62 +288,54 @@ export class ComputeArtifactStore {
   /** Stream a file into content-addressed cache without buffering full contents in heap. */
   async cacheLocalFileStreaming(root: string, srcPath: string, expectedSha256: string, maxCacheBytes: number): Promise<{ sizeBytes: number }> {
     validateSha256(expectedSha256);
-    const { cacheDir } = await this.ensureStoreDirs(root);
-    const dest = join(cacheDir, expectedSha256);
-    const tmp = join(cacheDir, `.tmp-${randomUUID()}`);
     const src = await open(srcPath, constants.O_RDONLY | constants.O_NOFOLLOW);
-    const dst = await open(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
-    const hash = createHash('sha256');
-    let sizeBytes = 0;
+    const uploadId = `output-${randomUUID()}`;
     try {
       const st = await src.stat();
       if (!st.isFile() || st.nlink !== 1) throw new Error('Unsafe source file for artifact cache');
-      const buf = Buffer.alloc(64 * 1024);
-      while (true) {
-        const { bytesRead } = await src.read(buf, 0, buf.length, null);
-        if (!bytesRead) break;
-        const slice = buf.subarray(0, bytesRead);
-        hash.update(slice);
-        await dst.write(slice, 0, bytesRead, null);
-        sizeBytes += bytesRead;
+      const req = src.createReadStream({ autoClose: false });
+      try {
+        const result = await this.uploadStream({
+          root, sha256: expectedSha256, uploadId, offset: 0, totalBytes: st.size,
+          maxUploadBytes: maxCacheBytes, maxCacheBytes, req, retainOutput: true,
+        });
+        if (!result.complete) throw new Error('Incomplete output cache write');
+        return { sizeBytes: result.sizeBytes };
+      } finally {
+        req.destroy();
       }
+    } catch (err) {
+      await this.deletePartial(root, uploadId).catch(() => undefined);
+      throw err;
     } finally {
       await src.close();
-      await dst.close();
     }
-    if (hash.digest('hex') !== expectedSha256) {
-      await rm(tmp, { force: true }).catch(() => undefined);
-      throw new Error('Source artifact hash mismatch while caching');
-    }
-    try {
-      await link(tmp, dest).catch((e: NodeJS.ErrnoException) => {
-        if (e.code !== 'EEXIST') throw e;
-      });
-    } finally {
-      await rm(tmp, { force: true }).catch(() => undefined);
-    }
-    await this.evictCacheIfNeeded(cacheDir, maxCacheBytes, expectedSha256).catch(() => undefined);
-    return { sizeBytes };
   }
 
-  private async evictCacheIfNeeded(cacheDir: string, maxCacheBytes: number, preserveDigest: string): Promise<void> {
-    const entries = await readdir(cacheDir).catch(() => []);
+  private async evictCacheIfNeeded(cacheDir: string, maxCacheBytes: number): Promise<void> {
+    const entries = await readdir(cacheDir);
     const items: Array<{ name: string; path: string; size: number; atimeMs: number }> = [];
     let total = 0;
     for (const name of entries) {
       if (!SHA256_HEX_RE.test(name)) continue;
       const p = join(cacheDir, name);
-      const s = await stat(p).catch(() => null);
+      const s = await lstat(p).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT') throw err;
+        return null;
+      });
       if (!s || !s.isFile()) continue;
       total += s.size;
+      if ((s.mode & 0o200) === 0 && Date.now() - s.mtimeMs < 24 * 60 * 60_000) continue;
       items.push({ name, path: p, size: s.size, atimeMs: s.atimeMs || s.mtimeMs });
     }
     if (total <= maxCacheBytes) return;
+    if (total - items.reduce((sum, item) => sum + item.size, 0) > maxCacheBytes) {
+      throw new Error('Artifact cache capacity reserved for retained outputs');
+    }
     items.sort((a, b) => a.atimeMs - b.atimeMs);
     for (const item of items) {
       if (total <= maxCacheBytes) break;
-      if (item.name === preserveDigest) continue;
-      await unlink(item.path).catch(() => undefined);
+      await rm(item.path, { force: true });
       total -= item.size;
     }
   }

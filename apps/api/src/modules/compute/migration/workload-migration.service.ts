@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import type { ComputeMigration } from '@servix/database';
 import { Injectable } from '@nestjs/common';
 import {
   SUPPORTED_COMPUTE_MIGRATION_STRATEGIES,
@@ -46,6 +46,65 @@ export class ComputeWorkloadMigrationService {
     private readonly bus: DomainEventBus,
   ) {
     this.secrets = new SecretBox(env);
+  }
+
+  onModuleInit() {
+    this.orchestrator.registerPeriodicTickHook(orgId => this.reconcileInterrupted(orgId));
+  }
+
+  private lastRecovery = 0;
+
+  private async reconcileInterrupted(orgId: string) {
+    if (Date.now() - this.lastRecovery < 30_000) return;
+    this.lastRecovery = Date.now();
+    const interrupted = await this.prisma.computeMigration.findMany({
+      where: { organizationId: orgId, updatedAt: { lt: new Date(Date.now() - 300_000) },
+        state: { in: ['reserving', 'transferring', 'verifying_destination', 'switching', 'cleanup_source'] } },
+      orderBy: { updatedAt: 'asc' }, take: 20,
+    });
+    for (const row of interrupted) await this.failMigration(row, 'Migration controller interrupted');
+  }
+
+  private async cleanupReplacement(orgId: string, row: {
+    targetKind: string; targetId: string; newWorkloadId: string | null;
+    reservationId: string | null; destinationInstallationId: string;
+  }) {
+    try {
+      if (row.newWorkloadId) {
+        const workload = await this.orchestrator.cancelWorkload(orgId, row.newWorkloadId);
+        return ['cancelled', 'failed', 'completed'].includes(workload.state) &&
+          Array.isArray(workload.attempts) && workload.attempts.every(a => !a.reservationId || a.cleanupStatus === 'verified');
+      }
+      if (row.targetKind === 'service' && row.reservationId) {
+        const replica = await this.prisma.computeServiceReplica.findFirstOrThrow({
+          where: { organizationId: orgId, serviceId: row.targetId, isLocal: false,
+            installationId: row.destinationInstallationId, reservationId: row.reservationId },
+        });
+        await this.serviceReplication.drainAndStopReplica(orgId, replica.id, 'reclaim');
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async failMigration(row: ComputeMigration, reason: string): Promise<ComputeMigrationState | null> {
+    const { id, organizationId, state, updatedAt } = row;
+    const preSwitch = ['reserving', 'transferring', 'verifying_destination'].includes(state);
+    if (!preSwitch && !['switching', 'cleanup_source'].includes(state)) return null;
+    // Fence a late switch BEFORE sending any cancellation. A lost commit
+    // acknowledgement must never let the old controller destroy the new owner.
+    const claimed = await this.prisma.computeMigration.updateMany({
+      where: { id, organizationId, state, updatedAt },
+      data: { state: 'failed', completedAt: new Date(), error: reason + (preSwitch
+        ? ' | Replacement cleanup unconfirmed' : ' | Ownership switched, verify source cleanup') },
+    });
+    if (!claimed.count) return null;
+    if (!preSwitch || !await this.cleanupReplacement(organizationId, row)) return 'failed';
+    await this.prisma.computeMigration.update({
+      where: { id, organizationId, state: 'failed' }, data: { state: 'rolled_back', error: reason },
+    });
+    return 'rolled_back';
   }
 
   /**
@@ -118,7 +177,8 @@ export class ComputeWorkloadMigrationService {
         0,
       );
       estTransferBytes = declaredArtifactBytes;
-      prerequisites.sourceStateRelocatable = !['cancelled', 'failed', 'cancel_requested'].includes(wl.state);
+      prerequisites.sourceStateRelocatable = wl.state === 'running' && wl.hopCount === 0 &&
+        wl.executionInstallationId === identity.installationId && !wl.parentPlanId && !wl.batchId;
       prerequisites.runtimeSupported = Boolean(destNode?.inventory?.capabilities.dockerIsolationSupported && wl.runtime === 'docker');
       prerequisites.archCompatible = !wl.requiredArch || destNode?.inventory?.arch === wl.requiredArch;
       prerequisites.allowedDestination = !wl.allowedDestinations.length || wl.allowedDestinations.includes(peer.peerInstallationId);
@@ -140,11 +200,14 @@ export class ComputeWorkloadMigrationService {
       }
 
       if (input.strategy === 'restart_relocation') {
-        const restartOk = wl.capabilities.includes('restartable') && (wl.sideEffects === 'none' || wl.sideEffects === 'idempotent');
+        const restartOk = wl.capabilities.includes('restartable') && wl.capabilities.includes('remotely_executable') &&
+          !wl.capabilities.includes('local_only') && wl.dataLocality !== 'strict_local' &&
+          wl.stateOwnership === 'shared_stateless' && wl.duplicateExecutionTolerant &&
+          (wl.sideEffects === 'none' || (wl.sideEffects === 'idempotent' && wl.idempotent));
         prerequisites.restartableWorkload = restartOk;
         if (!restartOk) {
           targetCompatible = false;
-          reasons.push('Workload does not declare restartable capability and safe sideEffects');
+          reasons.push('Relocation requires restartable, remotely executable, duplicate-tolerant stateless work with safe side effects and movable data');
         }
       } else if (input.strategy === 'checkpoint_relocation') {
         const criuBoth = Boolean(localNode?.inventory?.capabilities.criuAvailable && destNode?.inventory?.capabilities.criuAvailable);
@@ -163,12 +226,21 @@ export class ComputeWorkloadMigrationService {
         reasons.push(`Strategy "${input.strategy}" is not valid for targetKind="workload"`);
       }
     } else if (input.targetKind === 'service') {
-      const svc = await this.prisma.computeRegisteredService.findFirst({ where: { id: input.targetId, organizationId: orgId } });
+      const svc = await this.prisma.computeRegisteredService.findFirst({
+        where: { id: input.targetId, organizationId: orgId }, include: { replicas: true },
+      });
       if (!svc) throw notFound('Registered compute service');
       requiredCpu = svc.cpuMillicores;
       requiredMem = Number(svc.memoryBytes);
       estTransferBytes = 0;
       const stateless = svc.stateOwnership === 'shared_stateless';
+      const active = svc.replicas.filter((r) => ['healthy', 'starting', 'degraded'].includes(r.state));
+      const local = active.filter((r) => r.isLocal);
+      if (!cfg.serviceReplicationEnabled || !svc.enabled || local.length !== 1 || local[0]?.state !== 'healthy' ||
+          active.length >= svc.maxReplicas || active.some((r) => r.state !== 'healthy') || active.length < svc.minReplicas) {
+        targetCompatible = false;
+        reasons.push('Service relocation requires enabled replication, one healthy local source, a healthy minimum and a spare replica slot');
+      }
       prerequisites.statelessService = stateless;
       prerequisites.allowedDestination = !svc.allowedDestinations.length || svc.allowedDestinations.includes(peer.peerInstallationId);
       if (!stateless) {
@@ -336,20 +408,21 @@ export class ComputeWorkloadMigrationService {
     });
 
     const identity = await this.identityService.ensureIdentity(orgId);
-    let destReservationId: string | null = null;
-    let createdDestWorkloadId: string | null = null;
-    let switchedOwnership = false;
+    let destinationReplicaId: string | null = null;
     try {
       if (input.targetKind === 'workload' && input.strategy === 'restart_relocation') {
-        const srcWl = await this.prisma.computeWorkload.findFirstOrThrow({ where: { id: input.targetId, organizationId: orgId } });
-        if (['cancelled', 'failed', 'cancel_requested'].includes(srcWl.state)) {
+        const srcWl = await this.prisma.computeWorkload.findFirstOrThrow({
+          where: { id: input.targetId, organizationId: orgId },
+          include: { dependencies: { select: { dependsOnWorkloadId: true } } },
+        });
+        if (srcWl.state !== 'running' || srcWl.executionInstallationId !== identity.installationId || !srcWl.activeAttemptId) {
           throw conflict('SOURCE_NOT_RELOCATABLE', `Source workload in state "${srcWl.state}" cannot be relocated`);
         }
         const freshCfg = await this.scheduler.ensureConfig(orgId);
         if (!freshCfg.resourceSharingEnabled || !freshCfg.migrationEnabled || freshCfg.configRevision !== cfg.configRevision) {
           throw conflict('SHARING_DISABLED_DURING_MIGRATION', 'Sharing or migration disabled before destination reservation');
         }
-        await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'transferring' } });
+        await this.prisma.computeMigration.update({ where: { id: migration.id, state: 'reserving' }, data: { state: 'transferring' } });
 
         // Submit fenced replacement workload pinned strictly to destination peer (zero retries / zero work stealing)
         const migratedWl = await this.orchestrator.submitWorkload(
@@ -364,45 +437,39 @@ export class ComputeWorkloadMigrationService {
             imageDigest: srcWl.imageDigest,
             command: srcWl.command,
             arguments: (Array.isArray(srcWl.arguments) ? srcWl.arguments : []) as string[],
+            env: srcWl.envVarsEncrypted ? JSON.parse(this.secrets.open(srcWl.envVarsEncrypted)) : undefined,
             secretNames: srcWl.secretNames,
             inputArtifacts: (Array.isArray(srcWl.inputArtifacts) ? srcWl.inputArtifacts : []) as never,
             outputDeclarations: (Array.isArray(srcWl.outputDeclarations) ? srcWl.outputDeclarations : []) as never,
             cpuMillicores: srcWl.cpuMillicores,
             memoryBytes: Number(srcWl.memoryBytes),
             storageBytes: Number(srcWl.storageBytes),
+            diskReadBps: srcWl.diskReadBps == null ? null : Number(srcWl.diskReadBps),
+            diskWriteBps: srcWl.diskWriteBps == null ? null : Number(srcWl.diskWriteBps),
+            requiredArch: srcWl.requiredArch,
             pidsLimit: srcWl.pidsLimit,
             gpuCount: 0,
             gpuMemoryBytes: 0,
             maxDurationSec: srcWl.maxDurationSec,
             priority: srcWl.priority,
-            capabilities: ['remotely_executable', 'restartable', 'stateless'],
+            capabilities: srcWl.capabilities as never,
             distributionStrategy: 'offload_single',
             networkAccess: srcWl.networkAccess as never,
             allowedDestinations: [peer.peerInstallationId],
             targetInstallationId: peer.peerInstallationId,
-            dependencyIds: [],
+            dependencyIds: srcWl.dependencies.map((d) => d.dependsOnWorkloadId),
             maxRetries: 0,
             workStealEligible: false,
             sideEffects: srcWl.sideEffects as never,
             idempotent: srcWl.idempotent,
-            duplicateExecutionTolerant: false,
+            duplicateExecutionTolerant: srcWl.duplicateExecutionTolerant,
             stateOwnership: srcWl.stateOwnership as never,
             checkpointSupport: srcWl.checkpointSupport as never,
             preemptionBehavior: srcWl.preemptionBehavior as never,
-            dataLocality: 'any',
+            dataLocality: srcWl.dataLocality as never,
           },
-          { deferDispatch: true },
+          { deferDispatch: true, migrationId: migration.id },
         );
-        createdDestWorkloadId = migratedWl.id;
-
-        await this.prisma.computeMigration.update({
-          where: { id: migration.id },
-          data: {
-            state: 'verifying_destination',
-            newWorkloadId: migratedWl.id,
-          },
-        });
-
         await this.orchestrator.rebalance(orgId, {
           trigger: 'manual',
           targetWorkloadId: migratedWl.id,
@@ -434,10 +501,7 @@ export class ComputeWorkloadMigrationService {
             throw conflict('DESTINATION_WORKLOAD_MISSING', 'Replacement workload record disappeared before verification');
           }
 
-          const destAttempt = destWl.attempts.find((a) => a.executionInstallationId === peer.peerInstallationId);
-          if (destAttempt?.reservationId) {
-            destReservationId = destAttempt.reservationId;
-          }
+          const destAttempt = destWl.attempts.find((a) => a.id === destWl.activeAttemptId && a.executionInstallationId === peer.peerInstallationId);
 
           if (['failed', 'cancelled', 'outcome_unknown', 'preempted'].includes(destWl.state)) {
             lastObservedReason = destWl.failureReason ?? destAttempt?.failureReason ?? `Destination execution ended in "${destWl.state}"`;
@@ -448,11 +512,38 @@ export class ComputeWorkloadMigrationService {
             throw problem(502, 'DESTINATION_VERIFICATION_FAILED', `${lastObservedReason}; source preserved`);
           }
           if (
-            destAttempt &&
+            destAttempt && !destAttempt.fenced &&
             destAttempt.reservationId &&
             ['running', 'collecting_results', 'completed'].includes(destWl.state) &&
             ['running', 'completed'].includes(destAttempt.state)
           ) {
+            const { data: proof } = await this.peerClient.callTrustedPeer<{
+              workloadId: string;
+              originAttemptId: string;
+              allocationId: string;
+              reservationId: string;
+              executionInstallationId: string;
+              state: string;
+              runtimeVerified: boolean;
+              cleanupStatus: string;
+              exitCode: number | null;
+            }>({
+              identity, peer, method: 'POST',
+              path: `/api/v1/connect/peer/compute/workloads/${destWl.id}/status`,
+              body: { verifyRuntime: true },
+              timeoutMs: 6_000,
+            });
+            if (proof.workloadId !== destWl.id || !proof.allocationId || proof.originAttemptId !== destAttempt.id ||
+                proof.reservationId !== destAttempt.reservationId || proof.executionInstallationId !== peer.peerInstallationId) {
+              throw conflict('DESTINATION_IDENTITY_MISMATCH', 'Destination did not confirm the active replacement attempt');
+            }
+            const running = proof.state === 'running' && proof.runtimeVerified === true;
+            const completed = proof.state === 'completed' && proof.exitCode === 0 && proof.cleanupStatus === 'verified' &&
+              destWl.state === 'completed' && destAttempt.state === 'completed';
+            if (!running && !completed) {
+              await new Promise((r) => setTimeout(r, 150));
+              continue;
+            }
             verifiedAttempt = { id: destAttempt.id, reservationId: destAttempt.reservationId };
             const artifactBytes = destWl.artifacts.reduce((sum, art) => sum + Number(art.bytesTransferred), 0);
             actualTransferredBytes = Math.max(Number(destWl.bytesTransferred ?? 0n), artifactBytes);
@@ -465,72 +556,63 @@ export class ComputeWorkloadMigrationService {
           throw problem(504, 'DESTINATION_VERIFICATION_TIMEOUT', `${lastObservedReason}; source preserved`);
         }
 
-        // Ownership handoff only after destination execution is positively verified
-        switchedOwnership = true;
-        await this.prisma.computeMigration.update({
-          where: { id: migration.id },
-          data: {
-            state: 'switching',
-            reservationId: verifiedAttempt.reservationId,
-            stateBytesTransferred: BigInt(actualTransferredBytes),
-          },
+        await this.switchWorkload({
+          orgId, migrationId: migration.id, revision: cfg.configRevision,
+          sourceId: srcWl.id, sourceAttemptId: srcWl.activeAttemptId, destinationId: migratedWl.id,
+          destinationAttemptId: verifiedAttempt.id, installationId: peer.peerInstallationId,
+          reservationId: verifiedAttempt.reservationId!, bytes: actualTransferredBytes,
+          stopSource: input.stopSourceAfterSuccess,
         });
 
-        await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'cleanup_source' } });
+        await this.prisma.computeMigration.update({ where: { id: migration.id, state: 'switching' }, data: { state: 'cleanup_source' } });
         if (input.stopSourceAfterSuccess) {
-          const srcFresh = await this.prisma.computeWorkload.findFirst({ where: { id: srcWl.id, organizationId: orgId } });
-          if (srcFresh && !['completed', 'failed', 'cancelled'].includes(srcFresh.state)) {
-            let sourceCleanupVerified = false;
-            let sourceCleanupErr: string | null = null;
-            try {
-              await this.orchestrator.cancelWorkload(orgId, srcWl.id);
-              const stopDeadline = Date.now() + 12_000;
-              let lastStopState = 'unknown';
-              while (Date.now() < stopDeadline) {
-                const wlAfter = await this.prisma.computeWorkload.findUnique({
-                  where: { id: srcWl.id },
-                  select: { state: true, attempts: { select: { allocationId: true, state: true, cleanupStatus: true } } },
-                });
-                const allocIds = (wlAfter?.attempts ?? [])
-                  .map((a) => a.allocationId)
-                  .filter((id): id is string => Boolean(id));
-                const allocs = allocIds.length
-                  ? await this.prisma.computeAllocation.findMany({
-                      where: { id: { in: allocIds } },
-                      select: { state: true, cleanupStatus: true },
-                    })
-                  : [];
-                lastStopState = `wl=${wlAfter?.state ?? 'missing'}, allocs=${JSON.stringify(allocs)}`;
-                const noRunningAllocs = allocs.every(
-                  (al) => !['preparing', 'running', 'reconciling'].includes(al.state) && !['pending', 'reconciling', 'failed'].includes(al.cleanupStatus),
-                );
-                if (wlAfter && ['cancelled', 'completed'].includes(wlAfter.state) && noRunningAllocs) {
-                  sourceCleanupVerified = true;
-                  break;
-                }
-                await new Promise((r) => setTimeout(r, 150));
+          let sourceCleanupVerified = false;
+          let sourceCleanupErr: string | null = null;
+          try {
+            const stopDeadline = Date.now() + 12_000;
+            let lastStopState = 'unknown';
+            while (Date.now() < stopDeadline) {
+              const wlAfter = await this.prisma.computeWorkload.findUnique({
+                where: { id: srcWl.id },
+                select: { state: true, attempts: { where: { id: srcWl.activeAttemptId }, select: { allocationId: true } } },
+              });
+              const allocIds = (wlAfter?.attempts ?? [])
+                .map((a) => a.allocationId)
+                .filter((id): id is string => Boolean(id));
+              const allocs = allocIds.length
+                ? await this.prisma.computeAllocation.findMany({
+                    where: { id: { in: allocIds } },
+                    select: { state: true, cleanupStatus: true },
+                  })
+                : [];
+              lastStopState = `wl=${wlAfter?.state ?? 'missing'}, allocs=${JSON.stringify(allocs)}`;
+              const noRunningAllocs = allocs.length === 1 && allocs[0]?.state === 'terminated' && allocs[0].cleanupStatus === 'verified';
+              if (wlAfter && ['cancelled', 'completed'].includes(wlAfter.state) && noRunningAllocs) {
+                sourceCleanupVerified = true;
+                break;
               }
-              if (!sourceCleanupVerified) {
-                sourceCleanupErr = `Destination verified active, but source workload termination/cleanup did not verify within 12s (${lastStopState})`;
-              }
-            } catch (cleanupErr) {
-              sourceCleanupErr = `Destination verified active, but source cancellation failed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`;
+              await new Promise((r) => setTimeout(r, 150));
             }
             if (!sourceCleanupVerified) {
-              const unresolved = await this.prisma.computeMigration.update({
-                where: { id: migration.id },
-                data: { state: 'failed', error: sourceCleanupErr, completedAt: new Date() },
-              });
-              this.bus.emit('compute.migration_completed', {
-                orgId,
-                actor: currentActor(),
-                migrationId: unresolved.id,
-                strategy: unresolved.strategy,
-                state: 'failed',
-                durationMs: null,
-              });
-              return this.getMigration(orgId, unresolved.id);
+              sourceCleanupErr = `Destination verified active, but source workload termination/cleanup did not verify within 12s (${lastStopState})`;
             }
+          } catch (cleanupErr) {
+            sourceCleanupErr = `Destination verified active, but source cancellation failed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`;
+          }
+          if (!sourceCleanupVerified) {
+            const unresolved = await this.prisma.computeMigration.update({
+              where: { id: migration.id },
+              data: { state: 'failed', error: sourceCleanupErr, completedAt: new Date() },
+            });
+            this.bus.emit('compute.migration_completed', {
+              orgId,
+              actor: currentActor(),
+              migrationId: unresolved.id,
+              strategy: unresolved.strategy,
+              state: 'failed',
+              durationMs: null,
+            });
+            return this.getMigration(orgId, unresolved.id);
           }
         }
       } else if (input.targetKind === 'service' && input.strategy === 'restart_relocation') {
@@ -538,27 +620,27 @@ export class ComputeWorkloadMigrationService {
           where: { id: input.targetId, organizationId: orgId },
           include: { replicas: true },
         });
-        await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'transferring' } });
+        await this.prisma.computeMigration.update({ where: { id: migration.id, state: 'reserving' }, data: { state: 'transferring' } });
+        const source = svc.replicas.find(r => r.isLocal && r.state === 'healthy');
+        if (!source?.allocationId) throw conflict('SOURCE_CHANGED', 'Local replica is unavailable');
         const scaled = await this.serviceReplication.evaluateAndScale(orgId, svc.id, {
-          desiredRemoteReplicas: Math.max(1, svc.replicas.filter((r) => !r.isLocal && r.state === 'healthy').length + 1),
+          desiredRemoteReplicas: svc.replicas.filter((r) => !r.isLocal && r.state === 'healthy').length + 1,
           drainAction: 'drain',
-        });
-        const newRemote = scaled.replicas?.find((r) => !r.isLocal && r.installationId === peer.peerInstallationId && r.state === 'healthy');
-        if (!newRemote) {
+        }, peer.id, id => { destinationReplicaId = id; }, migration.id);
+        const newRemote = scaled.replicas?.find(r => r.id === destinationReplicaId && !r.isLocal &&
+          r.installationId === peer.peerInstallationId && r.state === 'healthy');
+        if (!newRemote?.reservationId || !newRemote.allocationId) {
           throw problem(502, 'DESTINATION_HEALTH_FAILED', 'Destination service replica failed health verification; source preserved');
         }
-        switchedOwnership = true;
-        await this.prisma.computeMigration.update({
-          where: { id: migration.id },
-          data: { state: 'switching', reservationId: newRemote.reservationId ?? null, stateBytesTransferred: 0n },
+        await this.switchService({
+          orgId, migrationId: migration.id, serviceId: svc.id, sourceId: source.id, sourceAllocationId: source.allocationId,
+          destinationId: newRemote.id, destinationAllocationId: newRemote.allocationId, reservationId: newRemote.reservationId,
+          installationId: peer.peerInstallationId, revision: cfg.configRevision, stopSource: input.stopSourceAfterSuccess,
         });
-        destReservationId = newRemote.reservationId ?? null;
-        await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'cleanup_source' } });
+        await this.prisma.computeMigration.update({ where: { id: migration.id, state: 'switching' }, data: { state: 'cleanup_source' } });
         if (input.stopSourceAfterSuccess) {
           try {
-            for (const localRep of svc.replicas.filter((r) => r.isLocal && ['starting', 'healthy', 'degraded'].includes(r.state))) {
-              await this.serviceReplication.drainAndStopReplica(orgId, localRep.id, 'drain');
-            }
+            await this.serviceReplication.drainAndStopReplica(orgId, source.id, 'drain');
           } catch (drainErr) {
             const unresolved = await this.prisma.computeMigration.update({
               where: { id: migration.id },
@@ -576,7 +658,7 @@ export class ComputeWorkloadMigrationService {
       }
 
       const done = await this.prisma.computeMigration.update({
-        where: { id: migration.id },
+        where: { id: migration.id, state: 'cleanup_source' },
         data: { state: 'completed', completedAt: new Date() },
       });
       this.bus.emit('compute.migration_completed', {
@@ -590,28 +672,9 @@ export class ComputeWorkloadMigrationService {
       return this.getMigration(orgId, done.id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (!switchedOwnership) {
-        if (createdDestWorkloadId) {
-          await this.orchestrator.cancelWorkload(orgId, createdDestWorkloadId).catch(() => undefined);
-        }
-        if (destReservationId) {
-          await this.peerClient
-            .callTrustedPeer({
-              identity,
-              peer,
-              method: 'POST',
-              path: `/api/v1/connect/peer/compute/reservations/${destReservationId}/release`,
-              body: {},
-              timeoutMs: 6_000,
-            })
-            .catch(() => undefined);
-        }
-      }
-      const nextState: ComputeMigrationState = switchedOwnership ? 'failed' : 'rolled_back';
-      await this.prisma.computeMigration.update({
-        where: { id: migration.id },
-        data: { state: nextState, error: msg, completedAt: new Date() },
-      });
+      const current = await this.prisma.computeMigration.findUniqueOrThrow({ where: { id: migration.id } });
+      const nextState = await this.failMigration(current, msg);
+      if (!nextState) return this.getMigration(orgId, migration.id);
       this.bus.emit('compute.migration_completed', {
         orgId,
         actor: currentActor(),
@@ -624,19 +687,112 @@ export class ComputeWorkloadMigrationService {
     }
   }
 
+  private async switchService(input: {
+    orgId: string; migrationId: string; serviceId: string; revision: number; sourceId: string; sourceAllocationId: string;
+    destinationId: string; destinationAllocationId: string; installationId: string; reservationId: string; stopSource: boolean;
+  }) {
+    const { orgId, serviceId } = input;
+    await this.prisma.$transaction(async tx => {
+      // Match the slot claim order. Keep the old route until both leases and policy are verified.
+      await tx.$executeRaw`SELECT id FROM compute_registered_service WHERE id = ${serviceId} AND "organizationId" = ${orgId} FOR UPDATE`;
+      await tx.$executeRaw`SELECT id FROM compute_scheduler_config WHERE "organizationId" = ${orgId} FOR SHARE`;
+      const config = await tx.computeSchedulerConfig.findUnique({
+        where: { organizationId: orgId, resourceSharingEnabled: true, migrationEnabled: true, serviceReplicationEnabled: true,
+          serviceLoadBalancingEnabled: true, configRevision: input.revision },
+      });
+      if (!config) throw conflict('MIGRATION_POLICY_CHANGED', 'Service migration policy changed');
+      await tx.$executeRaw`SELECT id FROM compute_service_replica WHERE "serviceId" = ${serviceId}
+        AND "organizationId" = ${orgId} ORDER BY id FOR UPDATE`;
+      const service = await tx.computeRegisteredService.findFirst({
+        where: { id: serviceId, organizationId: orgId }, include: { replicas: true },
+      });
+      if (!service?.enabled || (service.allowedDestinations.length && !service.allowedDestinations.includes(input.installationId))) {
+        throw conflict('SERVICE_CHANGED', 'Service no longer allows the selected destination');
+      }
+      const now = new Date();
+      const healthy = service.replicas.filter(r => r.state === 'healthy' && r.healthStatus === 'healthy' &&
+        r.weight > 0 && r.leaseExpiresAt && r.leaseExpiresAt > now);
+      if (!healthy.some(r => r.isLocal && r.id === input.sourceId && r.allocationId === input.sourceAllocationId) ||
+          !healthy.some(r => !r.isLocal && r.id === input.destinationId && r.installationId === input.installationId &&
+            r.allocationId === input.destinationAllocationId && r.reservationId === input.reservationId) ||
+          healthy.length - Number(input.stopSource) < service.minReplicas) {
+        throw conflict('SERVICE_CHANGED', 'Service replica health or ownership changed');
+      }
+      await tx.computeMigration.update({
+        where: { id: input.migrationId, organizationId: orgId, state: 'transferring' },
+        data: { state: 'switching', reservationId: input.reservationId, stateBytesTransferred: 0n },
+      });
+      if (input.stopSource) await tx.computeServiceReplica.update({
+        where: { id: input.sourceId, organizationId: orgId, allocationId: input.sourceAllocationId, state: 'healthy' },
+        data: { state: 'draining', weight: 0 },
+      });
+    });
+  }
+
+  private async switchWorkload(input: {
+    orgId: string; migrationId: string; revision: number; sourceId: string; sourceAttemptId: string;
+    destinationId: string; destinationAttemptId: string; installationId: string; reservationId: string;
+    bytes: number; stopSource: boolean;
+  }) {
+    const { orgId, sourceId, destinationId, sourceAttemptId, destinationAttemptId } = input;
+    // No peer I/O under these locks. A cancellation or supersession after the
+    // runtime probe must invalidate the switch before source cleanup is requested.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM compute_scheduler_config WHERE "organizationId" = ${orgId} FOR SHARE`;
+      const current = await tx.computeSchedulerConfig.findUnique({
+        where: { organizationId: orgId, resourceSharingEnabled: true, migrationEnabled: true, configRevision: input.revision },
+      });
+      if (!current) throw conflict('MIGRATION_POLICY_CHANGED', 'Migration policy changed during destination verification');
+      await tx.$executeRaw`SELECT id FROM compute_workload WHERE "organizationId" = ${orgId}
+        AND id IN (${sourceId}, ${destinationId}) ORDER BY id FOR UPDATE`;
+      await tx.$executeRaw`SELECT id FROM compute_execution_attempt WHERE "organizationId" = ${orgId}
+        AND id IN (${sourceAttemptId}, ${destinationAttemptId}) ORDER BY id FOR UPDATE`;
+      const source = await tx.computeWorkload.findFirst({
+        where: { organizationId: orgId, id: sourceId, state: 'running', activeAttemptId: sourceAttemptId,
+          attempts: { some: { id: sourceAttemptId, state: 'running', fenced: false } } },
+        select: { id: true },
+      });
+      if (!source) throw conflict('SOURCE_CHANGED', 'Source execution changed during migration');
+      const target = await tx.computeWorkload.findFirst({
+        where: { organizationId: orgId, id: destinationId, activeAttemptId: destinationAttemptId,
+          executionInstallationId: input.installationId, state: { in: ['running', 'collecting_results', 'completed'] },
+          attempts: { some: { id: destinationAttemptId, executionInstallationId: input.installationId,
+            reservationId: input.reservationId, fenced: false,
+            OR: [{ state: 'running' }, { state: 'completed', exitCode: 0, cleanupStatus: 'verified' }] } } },
+        select: { id: true },
+      });
+      if (!target) throw conflict('DESTINATION_CHANGED', 'Replacement execution changed during migration');
+      await tx.computeMigration.update({
+        where: { id: input.migrationId, organizationId: orgId, state: 'verifying_destination', newWorkloadId: destinationId },
+        data: { state: 'switching', reservationId: input.reservationId, stateBytesTransferred: BigInt(input.bytes) },
+      });
+      if (input.stopSource) await tx.computeWorkload.update({
+        where: { id: sourceId, organizationId: orgId, activeAttemptId: sourceAttemptId, state: 'running' },
+        data: { state: 'cancel_requested' },
+      });
+    });
+  }
+
   async cancelMigration(orgId: string, migrationId: string): Promise<ComputeMigrationView> {
     const row = await this.prisma.computeMigration.findFirst({ where: { id: migrationId, organizationId: orgId } });
     if (!row) throw notFound('Compute migration');
     if (['switching', 'cleanup_source', 'completed', 'rolled_back', 'failed', 'cancelled', 'preflight_failed'].includes(row.state)) {
       return this.getMigration(orgId, row.id);
     }
-    if (row.newWorkloadId) {
-      await this.orchestrator.cancelWorkload(orgId, row.newWorkloadId).catch(() => undefined);
-    }
-    await this.prisma.computeMigration.update({
-      where: { id: row.id },
+    const cancelled = await this.prisma.computeMigration.updateMany({
+      where: { id: row.id, state: { notIn: ['switching', 'cleanup_source', 'completed', 'rolled_back', 'failed', 'cancelled', 'preflight_failed'] } },
       data: { state: 'cancelled', error: 'Cancelled by administrator prior to switch', completedAt: new Date() },
     });
+    if (cancelled.count) {
+      // The replacement may have committed between the first read and the fence.
+      const current = await this.prisma.computeMigration.findUniqueOrThrow({ where: { id: migrationId, organizationId: orgId } });
+      if (!await this.cleanupReplacement(orgId, current)) {
+        await this.prisma.computeMigration.update({
+          where: { id: migrationId, organizationId: orgId, state: 'cancelled' },
+          data: { error: 'Cancelled before switch, replacement cleanup unconfirmed' },
+        });
+      }
+    }
     return this.getMigration(orgId, row.id);
   }
 
@@ -648,7 +804,9 @@ export class ComputeWorkloadMigrationService {
     if (!cfg.resourceSharingEnabled || !cfg.migrationEnabled) {
       throw problem(403, 'MIGRATION_DISABLED', 'Destination resource sharing or migration is disabled');
     }
-    return { accepted: true, migrationId: body.migrationId, strategy: body.strategy };
+    // Restart relocation is admitted through the workload or service endpoint.
+    // This frame contains no runtime state or reservation to verify.
+    return { accepted: false, migrationId: body.migrationId, strategy: body.strategy, reason: 'MIGRATION_STATE_TRANSFER_UNSUPPORTED' };
   }
 
   async listMigrations(orgId: string, limit = 30): Promise<ComputeMigrationView[]> {

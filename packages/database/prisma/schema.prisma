@@ -744,6 +744,7 @@ model ConnectOperation {
   organizationId     String
   peerId             String?
   peerInstallationId String
+  requestFingerprint String?
   operationName      String
   scope              String
   targetResource     String?
@@ -914,6 +915,7 @@ model ComputeReservation {
   cpuMillicores            Int
   memoryBytes              BigInt
   storageBytes             BigInt              @default(0)
+  stagedInputs             Json?
   diskReadBps              BigInt?
   diskWriteBps             BigInt?
   pidsLimit                Int                 @default(32)
@@ -1034,6 +1036,7 @@ model ComputeSchedulerConfig {
   organizationId            String       @unique
   installationId            String       @unique
   resourceSharingEnabled    Boolean      @default(false)
+  pendingSharingAction      String?
   /// disabled | manual | automatic_assistance | balanced_execution | local_preferred
   mode                      String       @default("disabled")
   consumptionEnabled        Boolean      @default(false)
@@ -1135,6 +1138,7 @@ model ComputeWorkload {
   gpuMemoryBytes                 BigInt                      @default(0)
   gpuVendor                      String?
   bytesTransferred               BigInt                      @default(0)
+  transferDurationMs             Int?
   prepDurationMs                 Int                         @default(0)
   requiredArch                   String?
   maxDurationSec                 Int                         @default(120)
@@ -1161,6 +1165,8 @@ model ComputeWorkload {
   claimVersion                   Int                         @default(0)
   activeAttemptId                String?
   remoteOriginPeerInstallationId String?
+  remoteAttemptId                String?
+  remoteReservationId            String?  @unique
   parentPlanId                   String?
   partitionId                    String?
   adapterId                      String?
@@ -1410,6 +1416,8 @@ model ComputeWorkloadPartition {
   actualTransferredBytes BigInt              @default(0)
   executionOrigin        String?
   outputBytes            BigInt?
+  producingAttemptId     String?
+  producingClaimVersion  Int?
   partialChecksumSha256  String?
   partialOutput          Json?
   failureReason          String?
@@ -1571,6 +1579,7 @@ model ComputeServiceReplica {
   isLocal           Boolean                  @default(true)
   reservationId     String?
   allocationId      String?
+  leaseExpiresAt    DateTime?
   endpointHost      String                   @default("127.0.0.1")
   endpointPort      Int?
   /// starting | healthy | degraded | draining | stopped | reclaimed

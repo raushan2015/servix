@@ -15,6 +15,6 @@ export function useToggleResourceSharing() {
         method: 'PUT',
         body: JSON.stringify(input),
       }),
-    onSuccess: () => invalidateCompute(qc, activeId),
+    onSettled: () => invalidateCompute(qc, activeId),
   });
 }

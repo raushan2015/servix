@@ -115,7 +115,10 @@ export class ComputeNetworkMonitorService {
 
     if (sample.success && sample.bytes != null && sample.bytes >= 4096 && sample.durationMs != null && sample.durationMs > 0) {
       const bps = Math.max(1024, Math.round((sample.bytes / sample.durationMs) * 1000));
-      st.throughputBytesPerSec = st.throughputBytesPerSec == null ? bps : Math.round(st.throughputBytesPerSec * 0.65 + bps * 0.35);
+      if (sample.source === 'probe' && st.measurementSource === 'measured' && st.lastTransferMeasuredAtMs != null &&
+          Date.now() - st.lastTransferMeasuredAtMs <= NETWORK_HISTORICAL_TTL_MS) return;
+      st.throughputBytesPerSec = st.throughputBytesPerSec == null || st.measurementSource !== (sample.source ?? 'measured')
+        ? bps : Math.round(st.throughputBytesPerSec * 0.65 + bps * 0.35);
       st.measurementSource = sample.source ?? 'measured';
       st.lastTransferMeasuredAtMs = Date.now();
     } else if (sample.success && st.measurementSource === 'unavailable') {
@@ -147,7 +150,7 @@ export class ComputeNetworkMonitorService {
       });
       const elapsedMs = Math.max(0.5, performance.now() - started);
       this.recordTransferMeasurement(peer, {
-        success: Boolean(res.data),
+        success: res.data?.echoBytes === PROBE_PAYLOAD_BYTES,
         rttMs: Math.round(elapsedMs * 10) / 10,
         bytes: PROBE_PAYLOAD_BYTES,
         durationMs: elapsedMs,
@@ -173,16 +176,16 @@ export class ComputeNetworkMonitorService {
   }
 
   private toView(st: LinkSampleState): ComputePeerNetworkMetricsView {
-    const packetLossPct =
-      st.recentOutcomes.length > 0
-        ? Math.round((st.recentOutcomes.filter((ok) => !ok).length / st.recentOutcomes.length) * 1000) / 10
-        : null;
+    // Failed RPCs include application errors. We have no transport-level packet counters.
+    const noSuccessfulCalls = st.recentOutcomes.length > 0 && !st.recentOutcomes.some(Boolean);
     const now = Date.now();
     const refTs = st.lastTransferMeasuredAtMs ?? st.lastMeasuredAtMs;
     const sampleAgeMs = refTs != null ? Math.max(0, now - refTs) : null;
     let networkConfidence: ComputeNetworkConfidence = 'unknown';
     if (st.throughputBytesPerSec != null && st.lastTransferMeasuredAtMs != null && sampleAgeMs != null) {
-      if (sampleAgeMs <= NETWORK_MEASURED_TTL_MS) {
+      if (st.measurementSource === 'probe') {
+        networkConfidence = sampleAgeMs <= NETWORK_MEASURED_TTL_MS ? 'estimated' : 'unknown';
+      } else if (sampleAgeMs <= NETWORK_MEASURED_TTL_MS) {
         networkConfidence = 'measured';
       } else if (sampleAgeMs <= NETWORK_HISTORICAL_TTL_MS) {
         networkConfidence = 'historical';
@@ -192,7 +195,7 @@ export class ComputeNetworkMonitorService {
     } else if (st.rttMs != null && st.measurementSource !== 'unavailable') {
       networkConfidence = 'estimated';
     }
-    if (packetLossPct != null && packetLossPct >= 100) {
+    if (noSuccessfulCalls) {
       networkConfidence = 'unknown';
     }
     return {
@@ -202,7 +205,7 @@ export class ComputeNetworkMonitorService {
       connectionClass: st.connectionClass,
       rttMs: st.rttMs,
       jitterMs: st.jitterMs,
-      packetLossPct,
+      packetLossPct: null,
       throughputBytesPerSec: st.throughputBytesPerSec,
       measurementSource: st.measurementSource,
       networkConfidence,

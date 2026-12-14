@@ -167,9 +167,7 @@ export function calculateCapacityBreakdown(opts: {
 
   // CPU: eligible = min(maxContribution, effective - nonSharedDemand - headroom) - committedAndPending
   const cpuCeilingAfterHeadroom = Math.max(0, effectiveCpuMillicores - nonSharedDemand - reservedCpuHeadroomMillicores);
-  const maxCpuBudget = policy.mode === 'fixed'
-    ? Math.min(policy.maxCpuMillicores, Math.max(0, effectiveCpuMillicores - reservedCpuHeadroomMillicores))
-    : Math.min(policy.maxCpuMillicores, cpuCeilingAfterHeadroom);
+  const maxCpuBudget = Math.min(policy.maxCpuMillicores, cpuCeilingAfterHeadroom);
 
   const totalCommittedCpu = committed.committedCpuMillicores + committed.pendingCpuMillicores;
   const rawEligibleCpu = Math.max(0, maxCpuBudget - totalCommittedCpu);
@@ -178,7 +176,10 @@ export function calculateCapacityBreakdown(opts: {
   const availMem = inventory.memory.availableBytes;
   const totalMem = inventory.memory.totalBytes;
   const sharedMem = inventory.memory.sharedUsageBytes;
-  const memAfterHeadroom = Math.max(0, availMem - policy.minAvailableMemoryBytes + sharedMem);
+  // Usage from an orphan or a different sample interval must not create spare
+  // capacity. Only offset usage that will actually be subtracted below.
+  const memAfterHeadroom = Math.max(0, availMem - policy.minAvailableMemoryBytes +
+    Math.min(sharedMem, committed.committedMemoryBytes));
   const maxMemBudget = Math.min(policy.maxMemoryBytes, memAfterHeadroom);
   const totalCommittedMem = committed.committedMemoryBytes + committed.pendingMemoryBytes;
   const rawEligibleMem = Math.max(0, maxMemBudget - totalCommittedMem);
@@ -188,7 +189,8 @@ export function calculateCapacityBreakdown(opts: {
   const approvedTotal = approvedPools.reduce((s, p) => s + p.totalBytes, 0);
   const approvedAvailable = approvedPools.reduce((s, p) => s + p.availableBytes, 0);
   const sharedStorage = approvedPools.reduce((s, p) => s + p.sharedUsageBytes, 0);
-  const storageAfterReserve = Math.max(0, approvedAvailable - policy.minFreeStorageBytes + sharedStorage);
+  const storageAfterReserve = Math.max(0, approvedAvailable - policy.minFreeStorageBytes +
+    Math.min(sharedStorage, committed.committedStorageBytes));
   const maxStorageBudget = Math.min(policy.maxStorageBytes, storageAfterReserve);
   const totalCommittedStorage = committed.committedStorageBytes + committed.pendingStorageBytes;
   const rawEligibleStorage = Math.max(0, maxStorageBudget - totalCommittedStorage);
@@ -409,4 +411,9 @@ export function buildAggregatePool(localInstallationId: string, rawNodes: Comput
     unavailableNodeCount,
     nodes,
   };
+}
+
+export function localWorkloadLimit(value = process.env.SERVIX_COMPUTE_MAX_LOCAL_ACTIVE): number {
+  const slots = Number(value);
+  return Number.isSafeInteger(slots) && slots > 0 ? slots : 4;
 }

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, rm } from 'node:fs/promises';
+import { access, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { KvmWorkloadDriver } from '../src/compute/runtime/kvm-driver.js';
-import { libvirtStatus } from '../src/vm/virsh.js';
+import { libvirtStatus, virsh } from '../src/vm/virsh.js';
 
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
@@ -47,6 +47,16 @@ describe('KvmWorkloadDriver disposable KVM/libvirt workloads', () => {
     ).toThrow(/Unsupported KVM workload option/);
   });
 
+  it('rejects unsupported guest identities and unrepresentable workdisk limits', () => {
+    const spec = {
+      allocationId: 'kvm-bounds', cpuMillicores: 1500, memoryBytes: 256 * 1024 ** 2, maxStorageBytes: 32 * 1024 ** 2,
+      image: 'alpine-3.24', imageDigest: 'sha256:' + 'a'.repeat(64), maxDurationSec: 60, command: ['true'],
+    };
+    expect(() => driver.validate({ ...spec, image: 'other' })).toThrow();
+    expect(() => driver.validate({ ...spec, maxStorageBytes: 8 * 1024 ** 2 })).toThrow();
+    expect(() => driver.validate({ ...spec, maxStorageBytes: 1024 ** 3 })).toThrow();
+  });
+
   it.runIf(hasKvmHardware)(
     'boots a disposable KVM overlay VM, executes bounded workload with staged inputs, collects outputs via debugfs, and verifies cleanup',
     async () => {
@@ -57,8 +67,8 @@ describe('KvmWorkloadDriver disposable KVM/libvirt workloads', () => {
         allocationId,
         runtime: 'kvm_libvirt',
         image: 'alpine-3.24',
-        imageDigest: 'sha256:' + '0'.repeat(64),
-        cpuMillicores: 1000,
+        imageDigest: 'sha256:' + sha256(await readFile('/var/lib/libvirt/images/alpine-3.24.qcow2')),
+        cpuMillicores: 1500,
         memoryBytes: 256 * 1024 * 1024,
         maxStorageBytes: 32 * 1024 * 1024,
         pidsLimit: 32,
@@ -79,7 +89,11 @@ describe('KvmWorkloadDriver disposable KVM/libvirt workloads', () => {
         arguments: [],
       });
 
+      const domain = 'servix-kvm-' + allocationId;
       const started = await driver.start(allocationId);
+      const quotas = await virsh(['schedinfo', domain, '--live']);
+      expect(quotas).toMatch(/global_period\s*:\s*100000\b/);
+      expect(quotas).toMatch(/global_quota\s*:\s*150000\b/);
       expect(['running', 'exited']).toContain(started.state);
 
       const deadline = Date.now() + 45_000;

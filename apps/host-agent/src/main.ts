@@ -97,6 +97,7 @@ computeRegistry.register(new DockerWorkloadDriver(
 computeRegistry.register(new KvmWorkloadDriver(
   () => computeProtection.approvedStorageRoots(),
   spec => computeProtection.allowsWorkload(spec),
+  () => computeProtection.maxArtifactCacheBytes(),
 ));
 await computeProtection.init().catch((e: unknown) => log('compute protection init failed', { err: String(e) }));
 computeProtection.startLoop(5_000);

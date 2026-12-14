@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, open, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, open, readdir, realpath, unlink } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { dirname, join } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { ComputeArtifactStore } from './artifact-store.js';
-import { assertManagedDirectory, pathAbsent, secureDirectory } from './workspace.js';
+import { assertManagedDirectory, secureDirectory } from './workspace.js';
 
 export interface InputArtifact {
   relativePath: string;
@@ -24,7 +25,7 @@ const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const entryLimit = 4096;
 
 export function safeRelativePath(value: unknown): string {
-  if (typeof value !== 'string' || !value || value.length > 1024 || /[\\\x00-\x1f]/.test(value) ||
+  if (typeof value !== 'string' || !value || value.length > 1024 || /[\\\p{Cc}]/u.test(value) ||
       /^[a-z]:/i.test(value) || value.split('/').some(s => !s || s === '.' || s === '..')) {
     throw new Error('Unsafe artifact path');
   }
@@ -65,9 +66,10 @@ async function copyCachedFileStreaming(srcPath: string, dstPath: string, expecte
       if (total > limit) throw new Error('Input artifact limit exceeded');
       const slice = buf.subarray(0, bytesRead);
       digest.update(slice);
-      await dst.write(slice, 0, bytesRead, null);
+      await dst.writeFile(slice);
     }
     if (digest.digest('hex') !== expectedSha256) throw new Error('Cached artifact hash mismatch');
+    await dst.chmod(0o444);
     return total;
   } catch (err) {
     if (dst) await unlink(dstPath).catch(() => undefined);
@@ -78,7 +80,7 @@ async function copyCachedFileStreaming(srcPath: string, dstPath: string, expecte
   }
 }
 
-async function ensureCachedPath(root: string, item: InputArtifact, limit: number): Promise<{ path: string; sizeBytes: number }> {
+async function ensureCachedPath(root: string, item: InputArtifact, limit: number, maxCacheBytes: number): Promise<{ path: string; sizeBytes: number }> {
   if (!/^[a-f0-9]{64}$/.test(item.sha256)) throw new Error('Expected SHA-256 artifact hash');
   const cache = join(root, 'cache', 'sha256');
   await secureDirectory(cache);
@@ -89,12 +91,10 @@ async function ensureCachedPath(root: string, item: InputArtifact, limit: number
     if (typeof item.dataBase64 !== 'string' || item.dataBase64.length > Math.ceil(limit / 3) * 4) throw new Error('Artifact exceeds storage limit');
     const bytes = Buffer.from(item.dataBase64, 'base64');
     if (bytes.toString('base64') !== item.dataBase64 || bytes.length > limit || hash(bytes) !== item.sha256) throw new Error('Invalid artifact content');
-    if (await pathAbsent(path)) {
-      const temp = join(cache, randomUUID());
-      await writeFile(temp, bytes, { flag: 'wx', mode: 0o600 });
-      try { await link(temp, path).catch(e => { if (e.code !== 'EEXIST') throw e; }); }
-      finally { await unlink(temp); }
-    }
+    await new ComputeArtifactStore().uploadStream({
+      root, sha256: item.sha256, uploadId: `inline-${randomUUID()}`, offset: 0,
+      totalBytes: bytes.length, maxUploadBytes: limit, maxCacheBytes, req: Readable.from([bytes]),
+    });
   }
   const st = await lstat(path);
   if (!st.isFile() || st.size > limit || st.nlink < 1) throw new Error('Invalid artifact file or storage limit exceeded');
@@ -137,17 +137,28 @@ function* tarEntries(tar: Buffer) {
   throw new Error('Missing tar trailer');
 }
 
-export async function stageArtifacts(root: string, inputs: string, items: InputArtifact[], limit: number) {
+export async function stageArtifacts(root: string, inputs: string, items: InputArtifact[], limit: number, maxCacheBytes = 2 * 1024 ** 3) {
+  // The private inputs root is owned by the container user. Below it, the
+  // agent's umask must not hide staged files or prevent directory traversal.
+  const prepared = new Set<string>();
+  async function inputDirectory(path: string) {
+    await secureDirectory(path, 0o755);
+    for (let dir = path; dir !== inputs && !prepared.has(dir); dir = dirname(dir)) {
+      if (!dir.startsWith(inputs + '/')) throw new Error('Invalid input directory');
+      await chmod(dir, 0o755);
+      prepared.add(dir);
+    }
+  }
   let remaining = limit;
   let count = 0;
   for (const item of items) {
     const name = safeRelativePath(item.relativePath);
-    const cachedRef = await ensureCachedPath(root, item, remaining);
+    const cachedRef = await ensureCachedPath(root, item, remaining, maxCacheBytes);
     const archive = item.format === 'tar';
     if (!archive) {
       if (++count > entryLimit) throw new Error('Input artifact limit exceeded');
       const target = join(inputs, name);
-      await secureDirectory(dirname(target), 0o755);
+      await inputDirectory(dirname(target));
       const copied = await copyCachedFileStreaming(cachedRef.path, target, item.sha256, remaining);
       remaining -= copied;
       continue;
@@ -158,8 +169,14 @@ export async function stageArtifacts(root: string, inputs: string, items: InputA
       if (++count > entryLimit || entry.data.length > remaining) throw new Error('Input artifact limit exceeded');
       remaining -= entry.data.length;
       const target = join(inputs, name, entry.relativePath);
-      await secureDirectory(entry.directory ? target : dirname(target), 0o755);
-      if (!entry.directory) await writeFile(target, entry.data, { flag: 'wx', mode: 0o444 });
+      await inputDirectory(entry.directory ? target : dirname(target));
+      if (!entry.directory) {
+        const file = await open(target, 'wx', 0o444);
+        try {
+          await file.writeFile(entry.data);
+          await file.chmod(0o444);
+        } finally { await file.close(); }
+      }
     }
   }
   return limit - remaining;

@@ -109,17 +109,20 @@ export class DockerImagePreparer {
 
   async inspectLocalImage(imageRef: string, expectedDigest: string): Promise<{ localId: string; sizeBytes: number; matched: boolean } | null> {
     const res = await dockerCommand(['image', 'inspect', '--format', '{{.Id}}|{{json .RepoDigests}}|{{.Size}}', imageRef], 6_000).catch(() => null);
-    if (!res || res.code !== 0 || !res.out.trim()) return null;
-    const [idRaw, repoDigestsRaw, sizeRaw] = res.out.trim().split('|');
-    const localId = (idRaw ?? '').trim();
-    if (!DIGEST_RE.test(localId)) return null;
-    let repoDigests: string[] = [];
+    if (res?.code === 1 && /No such (image|object):/i.test(res.err)) return null;
+    const unavailable = new Error('IMAGE_INSPECTION_UNAVAILABLE: Cannot verify the local Docker image');
+    if (!res || res.code !== 0) throw unavailable;
+    const [localId, raw, size, extra] = res.out.trim().split('|');
+    if (!localId || !DIGEST_RE.test(localId) || !raw || !size || extra !== undefined) throw unavailable;
+    let repoDigests: unknown;
     try {
-      repoDigests = JSON.parse(repoDigestsRaw || '[]') as string[];
+      repoDigests = JSON.parse(raw) ?? [];
     } catch {
-      repoDigests = [];
+      throw unavailable;
     }
-    const sizeBytes = Number(sizeRaw) || 0;
+    const sizeBytes = Number(size);
+    if (!Array.isArray(repoDigests) || repoDigests.some((rd) => typeof rd !== 'string') ||
+        !Number.isSafeInteger(sizeBytes) || sizeBytes < 0) throw unavailable;
     const matched = localId === expectedDigest || repoDigests.some((rd) => rd.endsWith(`@${expectedDigest}`));
     return { localId, sizeBytes, matched };
   }

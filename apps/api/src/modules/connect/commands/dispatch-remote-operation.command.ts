@@ -10,7 +10,8 @@ import { StepUpService } from '../../../core/auth/step-up.js';
 import { currentContext, currentOrgId } from '../../../core/context/request-context.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { TENANT_DB, type TenantDb } from '../../../core/database/tenant-db.js';
-import { badRequest, conflict, notFound, problem } from '../../../core/errors/problem.js';
+import { badRequest, notFound, problem } from '../../../core/errors/problem.js';
+import { claimOperation } from '../shared/operation-claim.js';
 import { ConnectEventRecorder } from '../shared/connect-event-recorder.js';
 import { ConnectIdentityService } from '../shared/connect-identity.service.js';
 import { redactForLedger, supportsRemoteAdminProtocol } from '../shared/connect-mapper.js';
@@ -115,68 +116,33 @@ export class DispatchRemoteOperationCommand {
     const trackInLedger = spec.method !== 'GET' || spec.audit !== 'none';
 
     if (trackInLedger) {
-      const existing = await this.prisma.connectOperation.findUnique({
-        where: {
-          organizationId_role_operationUuid: {
-            organizationId: orgId,
-            role: 'origin',
-            operationUuid,
-          },
-        },
-      });
+      const existing = await claimOperation(this.prisma, {
+        organizationId: orgId,
+        role: 'origin',
+        operationUuid,
+        peerId: peer.id,
+        peerInstallationId: peer.peerInstallationId,
+        operationName: spec.operationId,
+        scope: spec.scope,
+        targetResource,
+        originUserId: ctx.userId,
+        originUserEmail: ctx.email ?? null,
+        originUserName: ctx.userName ?? null,
+        status: 'accepted',
+        idempotent: spec.idempotent,
+        destructive: spec.destructive,
+        expectedDisconnect: spec.expectedDisconnect,
+        correlationId: operationUuid,
+      }, input);
       if (existing) {
-        if (existing.status === 'completed') {
-          return {
-            operationUuid: existing.operationUuid,
-            replayed: true,
-            expectedDisconnect: existing.expectedDisconnect,
-            status: 'completed',
-            data: (existing.responseBody as ConnectOperationDispatchResponse['data']) ?? { ok: true },
-          };
-        }
-        if (existing.status === 'running' || existing.status === 'accepted') {
-          throw conflict('OPERATION_IN_PROGRESS', 'This remote operation is still running on the target server');
-        }
-        if (existing.status === 'unknown' || (existing.status === 'failed' && !spec.idempotent)) {
-          throw conflict(
-            'OPERATION_OUTCOME_UNKNOWN',
-            `Previous non-idempotent operation (${existing.operationUuid}) ended in state "${existing.status}". Check operation status on "${peer.displayName}" before retrying.`,
-          );
-        }
+        return {
+          operationUuid: existing.operationUuid,
+          replayed: true,
+          expectedDisconnect: existing.expectedDisconnect,
+          status: 'completed',
+          data: (existing.responseBody as ConnectOperationDispatchResponse['data']) ?? { ok: true },
+        };
       }
-
-      await this.prisma.connectOperation.upsert({
-        where: {
-          organizationId_role_operationUuid: {
-            organizationId: orgId,
-            role: 'origin',
-            operationUuid,
-          },
-        },
-        create: {
-          organizationId: orgId,
-          role: 'origin',
-          operationUuid,
-          peerId: peer.id,
-          peerInstallationId: peer.peerInstallationId,
-          operationName: spec.operationId,
-          scope: spec.scope,
-          targetResource,
-          originUserId: ctx.userId,
-          originUserEmail: ctx.email ?? null,
-          originUserName: ctx.userName ?? null,
-          status: 'accepted',
-          idempotent: spec.idempotent,
-          destructive: spec.destructive,
-          expectedDisconnect: spec.expectedDisconnect,
-          correlationId: operationUuid,
-        },
-        update: {
-          status: 'accepted',
-          errorCode: null,
-          errorMessage: null,
-        },
-      });
     }
 
     const identity = await this.identityService.ensureIdentity(orgId);
@@ -220,6 +186,9 @@ export class DispatchRemoteOperationCommand {
         timeoutMs: spec.timeoutMs,
       });
 
+      if (data.operationUuid !== operationUuid || data.status !== 'completed' || typeof data.replayed !== 'boolean') {
+        throw problem(502, 'PEER_RESPONSE_INVALID', 'Peer did not confirm the requested operation');
+      }
       const nextStatus = spec.expectedDisconnect
         ? spec.operationId.includes('reboot') || spec.operationId.includes('shutdown')
           ? 'restarting'
@@ -249,6 +218,7 @@ export class DispatchRemoteOperationCommand {
       if (trackInLedger) {
         await this.prisma.connectOperation.update({
           where: {
+            status: 'accepted',
             organizationId_role_operationUuid: {
               organizationId: orgId,
               role: 'origin',
@@ -316,6 +286,7 @@ export class DispatchRemoteOperationCommand {
         await this.prisma.connectOperation
           .update({
             where: {
+              status: 'accepted',
               organizationId_role_operationUuid: {
                 organizationId: orgId,
                 role: 'origin',

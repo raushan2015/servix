@@ -4,8 +4,9 @@ import { REMOTE_OPERATIONS_BY_ID } from '@servix/types';
 import type { PeerOperationFrameInput } from '@servix/validation';
 import { RequestContextStore } from '../../../core/context/request-context.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
-import { badRequest, conflict, problem } from '../../../core/errors/problem.js';
+import { badRequest, problem } from '../../../core/errors/problem.js';
 import { RemoteOperationDispatcherService } from '../operations/remote-operation-dispatcher.service.js';
+import { claimOperation } from '../shared/operation-claim.js';
 import { ConnectEventRecorder } from '../shared/connect-event-recorder.js';
 import { redactForLedger } from '../shared/connect-mapper.js';
 import type { AuthenticatedPeerContext } from '../shared/peer-auth.guard.js';
@@ -69,69 +70,34 @@ export class HandlePeerOperationCommand {
 
     const trackInLedger = spec.method !== 'GET' || spec.audit !== 'none';
     if (trackInLedger) {
-      const existing = await this.prisma.connectOperation.findUnique({
-        where: {
-          organizationId_role_operationUuid: {
-            organizationId: ctx.identity.organizationId,
-            role: 'destination',
-            operationUuid: input.operationUuid,
-          },
-        },
-      });
+      const existing = await claimOperation(this.prisma, {
+        organizationId: ctx.identity.organizationId,
+        role: 'destination',
+        operationUuid: input.operationUuid,
+        peerId: ctx.peer.id,
+        peerInstallationId: ctx.peer.peerInstallationId,
+        operationName: spec.operationId,
+        scope: spec.scope,
+        targetResource: input.targetResource?.slice(0, 256) ?? null,
+        originUserId: input.originActor.userId,
+        originUserEmail: input.originActor.email,
+        originUserName: input.originActor.name,
+        delegatedUserId: delegatedCtx.userId ?? null,
+        status: 'running',
+        idempotent: spec.idempotent,
+        destructive: spec.destructive,
+        expectedDisconnect: spec.expectedDisconnect,
+        correlationId: input.operationUuid,
+      }, input);
       if (existing) {
-        if (existing.status === 'completed') {
-          return {
-            operationUuid: existing.operationUuid,
-            replayed: true,
-            expectedDisconnect: existing.expectedDisconnect,
-            status: 'completed',
-            data: (existing.responseBody ?? { ok: true }) as Record<string, unknown>,
-          };
-        }
-        if (existing.status === 'running' || existing.status === 'accepted') {
-          throw conflict('OPERATION_IN_PROGRESS', 'An identical remote operation is currently executing');
-        }
-        if (existing.status === 'failed' && !spec.idempotent) {
-          throw conflict(
-            'NON_IDEMPOTENT_RETRY_BLOCKED',
-            `Operation ${existing.operationUuid} already failed (${existing.errorCode ?? 'ERROR'}). Start a fresh operation instead of repeating.`,
-          );
-        }
+        return {
+          operationUuid: existing.operationUuid,
+          replayed: true,
+          expectedDisconnect: existing.expectedDisconnect,
+          status: 'completed',
+          data: (existing.responseBody ?? { ok: true }) as Record<string, unknown>,
+        };
       }
-
-      await this.prisma.connectOperation.upsert({
-        where: {
-          organizationId_role_operationUuid: {
-            organizationId: ctx.identity.organizationId,
-            role: 'destination',
-            operationUuid: input.operationUuid,
-          },
-        },
-        create: {
-          organizationId: ctx.identity.organizationId,
-          role: 'destination',
-          operationUuid: input.operationUuid,
-          peerId: ctx.peer.id,
-          peerInstallationId: ctx.peer.peerInstallationId,
-          operationName: spec.operationId,
-          scope: spec.scope,
-          targetResource: input.targetResource?.slice(0, 256) ?? null,
-          originUserId: input.originActor.userId,
-          originUserEmail: input.originActor.email,
-          originUserName: input.originActor.name,
-          delegatedUserId: delegatedCtx.userId ?? null,
-          status: 'running',
-          idempotent: spec.idempotent,
-          destructive: spec.destructive,
-          expectedDisconnect: spec.expectedDisconnect,
-          correlationId: input.operationUuid,
-        },
-        update: {
-          status: 'running',
-          errorCode: null,
-          errorMessage: null,
-        },
-      });
     }
 
     if (!ctx.peer.lastSeenAt || Date.now() - ctx.peer.lastSeenAt.getTime() > 30_000) {
@@ -155,6 +121,7 @@ export class HandlePeerOperationCommand {
       if (trackInLedger) {
         await this.prisma.connectOperation.update({
           where: {
+            status: 'running',
             organizationId_role_operationUuid: {
               organizationId: ctx.identity.organizationId,
               role: 'destination',
@@ -208,6 +175,7 @@ export class HandlePeerOperationCommand {
         await this.prisma.connectOperation
           .update({
             where: {
+              status: 'running',
               organizationId_role_operationUuid: {
                 organizationId: ctx.identity.organizationId,
                 role: 'destination',
