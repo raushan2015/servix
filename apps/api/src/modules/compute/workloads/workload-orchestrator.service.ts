@@ -600,7 +600,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
     try {
       const wl = await this.prisma.computeWorkload.findUnique({ where: { id: workloadId } });
-      if (!wl || wl.state === 'cancel_requested' || wl.state === 'cancelled') return;
+      if (!wl || wl.state === 'cancelled') return;
+      if (wl.state === 'cancel_requested') {
+        if (reservationId) {
+          await this.releaseReservation.executeInternal(reservationId, orgId).catch(() => undefined);
+        }
+        await this.markFinalWorkloadState(orgId, wl.id, undefined, 'cancelled', 'Cancelled prior to execution');
+        return;
+      }
 
       const isSelf = wl.hopCount === 0 && !opts?.existingReservationId;
       if (!reservationId) {
@@ -943,6 +950,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           where: { id: wl.id },
           data: { state: 'queued', executionInstallationId: null },
         });
+        this.log.warn(
+          `Peer ${peer.displayName} rejected reservation for workload ${wl.id}: ${resvRes.data?.rejectionReason ?? 'policy'}`,
+        );
         await this.prisma.computeWorkloadEvent.create({
           data: {
             organizationId: orgId,
@@ -1308,6 +1318,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             where: { id: wl.id },
             data: { state: 'queued', executionInstallationId: null },
           });
+          this.log.warn(`Transient admission defer for workload ${wl.id} (${peer?.displayName ?? 'local'}): ${msg}`);
           await this.prisma.computeWorkloadEvent.create({
             data: {
               organizationId: orgId,
@@ -1693,7 +1704,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           include: { attempts: true, dependencies: { select: { dependsOnWorkloadId: true } } },
         });
       }
-      if (['submitted', 'validating', 'queued', 'retrying'].includes(wl.state)) {
+      if (
+        ['submitted', 'validating', 'queued', 'retrying', 'scheduling', 'reserving'].includes(wl.state) ||
+        (wl.state === 'preparing' && !wl.activeAttemptId && !this.inFlightExecutions.has(wl.id))
+      ) {
         return tx.computeWorkload.update({
           where: { id: wl.id },
           data: { state: 'cancelled', failureReason: 'Cancelled before execution', completedAt: new Date() },

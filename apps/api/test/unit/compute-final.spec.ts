@@ -324,7 +324,7 @@ describe('Servix Compute Final Phase — Adapters, Packaged Runner & GPU Capacit
     expect(disabledGpu.eligibleGpuCount).toBe(0);
     expect(disabledGpu.eligibleGpuMemoryBytes).toBe(0);
 
-    const enabledGpuWithOneAllocated = calculateCapacityBreakdown({
+    const blockedGpuEvenIfPolicyFlagSet = calculateCapacityBreakdown({
       policy: { ...basePolicy, gpuEnabled: true, approvedGpuIds: ['gpu-0', 'gpu-1'], maxGpuMemoryBytes: 24 * 1024 ** 3 },
       inventory: inv as any,
       committed: {
@@ -340,7 +340,7 @@ describe('Servix Compute Final Phase — Adapters, Packaged Runner & GPU Capacit
       },
       protectionState: 'normal',
     });
-    expect(enabledGpuWithOneAllocated.eligibleGpuCount).toBe(1);
-    expect(enabledGpuWithOneAllocated.eligibleGpuMemoryBytes).toBe(12 * 1024 ** 3);
+    expect(blockedGpuEvenIfPolicyFlagSet.eligibleGpuCount).toBe(0);
+    expect(blockedGpuEvenIfPolicyFlagSet.eligibleGpuMemoryBytes).toBe(0);
   });
 });

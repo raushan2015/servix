@@ -1316,6 +1316,10 @@ export const COMPUTE_MIGRATION_STRATEGIES = [
 ] as const;
 export type ComputeMigrationStrategy = (typeof COMPUTE_MIGRATION_STRATEGIES)[number];
 
+/** Only migration strategies whose end-to-end execution + cleanup path is implemented and verified. */
+export const SUPPORTED_COMPUTE_MIGRATION_STRATEGIES = ['restart_relocation'] as const;
+export type SupportedComputeMigrationStrategy = (typeof SUPPORTED_COMPUTE_MIGRATION_STRATEGIES)[number];
+
 export const COMPUTE_MIGRATION_TARGET_KINDS = [
   'workload',
   'service',
@@ -1323,6 +1327,9 @@ export const COMPUTE_MIGRATION_TARGET_KINDS = [
   'kvm_vm',
 ] as const;
 export type ComputeMigrationTargetKind = (typeof COMPUTE_MIGRATION_TARGET_KINDS)[number];
+
+export const SUPPORTED_COMPUTE_MIGRATION_TARGET_KINDS = ['workload', 'service'] as const;
+
 
 export const COMPUTE_MIGRATION_STATES = [
   'planned',

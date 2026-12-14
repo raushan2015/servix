@@ -350,6 +350,22 @@ export function ComputePlannerView() {
                 <p className="mt-[0.2rem] text-ink-3">
                   {p.executionMode ?? 'distributed_isolated'} · {t('Partitions')}: {p.partitionCount} · {t('Duration')}: {p.actualDurationMs ?? '—'} ms · {t('Transferred')}: {formatBytes(p.totalTransferredBytes)} · {t('Checksum')}: {p.outputChecksumSha256?.slice(0, 12) ?? '—'}
                 </p>
+                {(p.partitions?.length ?? 0) > 0 && (
+                  <div className="mt-[0.4rem] space-y-[0.15rem] border-t border-line/60 pt-[0.35rem] font-mono text-[0.7rem] text-ink-3">
+                    {(p.partitions ?? []).map((part) => (
+                      <div key={part.partitionId} className="flex flex-wrap justify-between gap-[0.4rem]">
+                        <span>
+                          {part.partitionId} [{part.rangeStart}..{part.rangeEnd}) · {part.state}
+                        </span>
+                        <span>
+                          {t('Planned')}: {(part.plannedInstallationId ?? part.assignedInstallationId).slice(0, 8)} → {t('Actual')}:{' '}
+                          {part.actualInstallationId ? `${part.actualInstallationId.slice(0, 8)} (${part.executionOrigin ?? 'actual'})` : t('Pending')} ·{' '}
+                          {formatBytes(part.actualTransferredBytes ?? 0)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

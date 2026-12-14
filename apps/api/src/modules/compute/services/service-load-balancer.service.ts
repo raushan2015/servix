@@ -59,12 +59,27 @@ export function selectReplicaEndpoint(
     )[0]!;
   }
 
-  // weighted_health: score proportional to effective health weight / active load
-  return [...healthy].sort((a, b) => {
-    const scoreA = a.weight / ((1 + a.activeConnections) * (1 + a.errorCount * 0.25) * (1 + (a.avgLatencyMs ?? 5) / 100));
-    const scoreB = b.weight / ((1 + b.activeConnections) * (1 + b.errorCount * 0.25) * (1 + (b.avgLatencyMs ?? 5) / 100));
-    return scoreB - scoreA;
-  })[0]!;
+  // weighted_health: Nginx-style deterministic smooth weighted round-robin weighted by health, active load & latency
+  const scored = healthy.map((e) => ({
+    e,
+    rawScore: e.weight / ((1 + e.activeConnections) * (1 + e.errorCount * 0.25) * (1 + (e.avgLatencyMs ?? 5) / 200)),
+  }));
+  const maxRaw = Math.max(...scored.map((x) => x.rawScore), 0.0001);
+  const weights = scored.map((x) => Math.max(1, Math.min(10, Math.round((x.rawScore / maxRaw) * 10))));
+  const total = weights.reduce((a, b) => a + b, 0);
+  const steps = (Math.abs(rrCounter) % total) + 1;
+  const cur = new Array<number>(scored.length).fill(0);
+  let chosenIdx = 0;
+  for (let s = 0; s < steps; s++) {
+    let best = 0;
+    for (let i = 0; i < scored.length; i++) {
+      cur[i] = cur[i]! + weights[i]!;
+      if (cur[i]! > cur[best]!) best = i;
+    }
+    cur[best] = cur[best]! - total;
+    chosenIdx = best;
+  }
+  return scored[chosenIdx]!.e;
 }
 
 export function renderHaproxyBackendConfig(
@@ -159,31 +174,30 @@ export class ComputeServiceLoadBalancerService {
       }
     }
 
-    const row = await this.prisma.computeRoutingState.upsert({
-      where: { serviceId: svc.id },
-      create: {
-        organizationId: orgId,
-        serviceId: svc.id,
-        revision: 1,
-        backendKind,
-        healthyEndpoints: JSON.parse(JSON.stringify(healthyEndpoints)),
-        drainingEndpoints,
-        haproxyConfigPreview,
-        haproxyConfigPath,
-        lastAppliedAt,
-        lastApplyError,
-      },
-      update: {
-        revision: { increment: 1 },
-        backendKind,
-        healthyEndpoints: JSON.parse(JSON.stringify(healthyEndpoints)),
-        drainingEndpoints,
-        haproxyConfigPreview,
-        haproxyConfigPath,
-        lastAppliedAt,
-        lastApplyError,
-      },
-    });
+    const payload = {
+      backendKind,
+      healthyEndpoints: JSON.parse(JSON.stringify(healthyEndpoints)),
+      drainingEndpoints,
+      haproxyConfigPreview,
+      haproxyConfigPath,
+      lastAppliedAt,
+      lastApplyError,
+    };
+    const row = await this.prisma.computeRoutingState
+      .upsert({
+        where: { serviceId: svc.id },
+        create: { organizationId: orgId, serviceId: svc.id, revision: 1, ...payload },
+        update: { revision: { increment: 1 }, ...payload },
+      })
+      .catch(async (err) => {
+        if ((err as { code?: string })?.code === 'P2002') {
+          return this.prisma.computeRoutingState.update({
+            where: { serviceId: svc.id },
+            data: { revision: { increment: 1 }, ...payload },
+          });
+        }
+        throw err;
+      });
 
     return {
       serviceId: svc.id,

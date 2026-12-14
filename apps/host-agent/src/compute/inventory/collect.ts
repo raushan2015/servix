@@ -358,7 +358,6 @@ export class ComputeInventoryCollector {
       opts?.sharedStorageBytes ?? 0,
     );
 
-    const approvedGpuSet = new Set(opts?.approvedGpuIds ?? []);
     const gpus: ComputeGpuInventory[] = rawGpus.map((g) => {
       const deviceId = `${g.vendor.toLowerCase()}-${g.index}`;
       return {
@@ -370,10 +369,12 @@ export class ComputeInventoryCollector {
         memoryUsedBytes: g.memoryUsedBytes,
         utilizationPct: g.utilizationPct,
         driverAvailable: g.utilizationPct != null || g.memoryTotalBytes != null,
-        runtimeSupported: capabilities.dockerAvailable && g.vendor === 'NVIDIA',
-        adminEligible: approvedGpuSet.has(deviceId),
+        // GPU device passthrough, VRAM isolation, and reclamation are unvalidated in Compute runtime drivers
+        runtimeSupported: false,
+        adminEligible: false,
       };
     });
+    void opts?.approvedGpuIds;
 
     const linkInfo = iface ? await link(iface.name) : null;
     const netCounters = iface ? await counters(iface.name) : null;

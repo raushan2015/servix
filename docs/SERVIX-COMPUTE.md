@@ -183,9 +183,9 @@ Phase 4 elevates Servix Compute from resource pooling into a **general-purpose c
 
 ---
 
-## 14. Final Phase — Unified Execution, KVM/libvirt Driver, L7 Ingress & Workload Migration
+## 14. Final Phase — Unified Execution, KVM/libvirt Driver, L7 Ingress & Supported Migration
 
-See [SERVIX-COMPUTE-FINAL.md](./SERVIX-COMPUTE-FINAL.md) for the complete Final Phase specification, audit matrix, security gates, and observed test/benchmark/3-VM validation results:
+See [SERVIX-COMPUTE-FINAL.md](./SERVIX-COMPUTE-FINAL.md) for the complete Final Phase specification, defect closures, audit matrix, security gates, runbook, and post-edit verification/benchmark/3-VM results:
 - **Real Isolated Partition Runner (`servix/compute-runner:v1` & `runner.mjs`):** Connects `ComputeLogicalWorkloadService` directly to real isolated `docker` / `kvm_libvirt` execution with mandatory SHA-256 partial artifacts, 5 built-in adapters (`dataset_processing`, `image_processing`, `media_processing`, `scientific_processing`, `file_processing`), and strict separation between `distributed_isolated` execution and `local_reference_verification`.
 - **Disposable KVM/libvirt Driver (`apps/host-agent/src/compute/runtime/kvm-driver.ts`):** Provisions ephemeral QEMU/KVM domains with cgroup v2 CPU/memory enforcement, lease deadlines, and verified workspace/overlay cleanup.
-- **Authenticated HTTP L7 Service Ingress & Migration Framework:** Serves real application traffic via `/api/v1/compute/services/:id/ingress` (`ComputeServiceLoadBalancerService`) with allowlisted headers & bounded bodies, opt-in GPU capacity accounting, and fenced workload relocation (`ComputeWorkloadMigrationService` with fail-closed CRIU checks). All new toggles (`automaticSchedulingEnabled`, `migrationEnabled`, `gpuEnabled`) default to `false` (`20261216000000_servix_compute_final`).
+- **Authenticated HTTP L7 Service Ingress, Fail-Closed GPU & Supported Migration:** Serves live HTTP traffic via `/api/v1/compute/services/:id/ingress` (`ComputeServiceLoadBalancerService`) with smooth weighted round-robin routing, allowlisted headers, and bounded bodies; enables fenced `restart_relocation` migration (`ComputeWorkloadMigrationService` with positive destination verification and source preservation) while keeping `checkpoint_relocation`, `stopped_container_relocation`, `kvm_vm_migration`, and GPU execution/VRAM pooling disabled fail-closed. All master/feature toggles default to `false` (`20261216000000_servix_compute_final`).

@@ -368,6 +368,11 @@ export function scoreCandidateNodes(
       continue;
     }
 
+    if ((req.gpuCount ?? 0) > 0 || (req.gpuMemoryBytes ?? 0) > 0) {
+      reject('GPU workload execution is unsupported in this release (hardware runtime attachment & VRAM isolation unvalidated)');
+      continue;
+    }
+
     if (!node.isLocal) {
       if (item.resourceSharingEnabled !== true) {
         reject('Resource sharing master switch is disabled');

@@ -886,6 +886,9 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       });
       expect(bench.status).toBe(200);
       expect(bench.body.localDurationMs).toBeGreaterThanOrEqual(1);
+      if (!bench.body.outputVerified) {
+        throw new Error(`Benchmark output unverified: ${JSON.stringify(bench.body)}`);
+      }
       expect(bench.body.outputVerified).toBe(true);
 
       // Verify comparison dashboard separates measured vs counterfactual estimates
@@ -995,7 +998,7 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       expect(Number(sciPlan.body.outputSummary.result)).toBeGreaterThan(2.9);
       expect(Number(sciPlan.body.outputSummary.result)).toBeLessThan(3.4);
 
-      // Final Phase: Real authenticated HTTP L7 ingress endpoint while service is still enabled
+      // Final Phase: Real authenticated HTTP L7 ingress endpoint reaching both local AND remote replicas
       const svc2 = await nodeA!.client.post('/compute/services', {
         name: 'stateless-ingress',
         image: pinnedImg,
@@ -1008,27 +1011,68 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
           `require('http').createServer((req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({ok:true,path:req.url,ingress:true}))}).listen(8081,'0.0.0.0')`,
         ],
         minReplicas: 1,
-        maxReplicas: 2,
-        routingStrategy: 'local_preferred',
+        maxReplicas: 3,
+        routingStrategy: 'weighted_health',
       });
       expect(svc2.status).toBe(200);
-      await nodeA!.client.post(`/compute/services/${svc2.body.id}/scale`, { desiredRemoteReplicas: 0, drainAction: 'drain' });
-      const ingressRes = await (nodeA!.client.req('GET', `/api/v1/compute/services/${svc2.body.id}/ingress/health`) as Promise<any>);
-      expect(ingressRes.status).toBe(200);
-      expect(ingressRes.body).toEqual({ ok: true, path: '/health', ingress: true });
-      expect(ingressRes.headers['x-servix-replica-id']).toBeTruthy();
+      await nodeA!.client.put('/compute/scheduler', { serviceReplicationEnabled: true, serviceLoadBalancingEnabled: true });
+      const scaledRemoteSvc = await nodeA!.client.post(`/compute/services/${svc2.body.id}/scale`, {
+        demandLatencyMs: 600,
+        desiredRemoteReplicas: 1,
+        drainAction: 'drain',
+      });
+      if (scaledRemoteSvc.status !== 200) {
+        throw new Error(`scale failed (${scaledRemoteSvc.status}): ${JSON.stringify(scaledRemoteSvc.body)}`);
+      }
+      expect(scaledRemoteSvc.status).toBe(200);
+      const remoteRep = scaledRemoteSvc.body.replicas.find((r: any) => !r.isLocal && r.state === 'healthy');
+      expect(remoteRep).toBeTruthy();
 
-      // Final Phase: Supported Workload Migration compatibility gates & fenced restart_relocation
+      const seenInstalls = new Set<string>();
+      for (let i = 0; i < 12; i++) {
+        const ingressRes = await (nodeA!.client.req('GET', `/api/v1/compute/services/${svc2.body.id}/ingress/health`) as Promise<any>);
+        expect(ingressRes.status).toBe(200);
+        expect(ingressRes.body).toEqual({ ok: true, path: '/health', ingress: true });
+        expect(ingressRes.headers['x-servix-replica-id']).toBeTruthy();
+        if (ingressRes.headers['x-servix-installation-id']) {
+          seenInstalls.add(String(ingressRes.headers['x-servix-installation-id']));
+        }
+      }
+      expect(seenInstalls.has(nodeB!.installationId)).toBe(true);
+
+      await nodeA!.client.post(`/compute/services/${svc2.body.id}/scale`, { desiredRemoteReplicas: 0, drainAction: 'drain' });
+      await nodeA!.client.put(`/compute/services/${svc2.body.id}`, { enabled: false });
+      await nodeA!.client.put(`/compute/services/${goodSvc.body.id}`, { enabled: false });
+      haA!.state.cpuUtilPct = 10;
+      haB!.state.cpuUtilPct = 10;
+      await Promise.all([nodeA!.client.get('/compute/pool?refresh=1'), nodeB!.client.get('/compute/pool?refresh=1')]);
+
+      // Final Phase: GPU sharing & unsupported execution remain fail-closed
+      const gpuPolicyReject = await nodeA!.client.put('/compute/policy', { gpuEnabled: true });
+      expect(gpuPolicyReject.status).toBe(400);
+      const gpuWlReject = await nodeA!.client.post('/compute/workloads', {
+        name: 'gpu-blocked',
+        category: 'batch',
+        runtime: 'docker',
+        image: pinnedImg,
+        imageDigest: pinnedDigest,
+        command: ['node', '-e', 'console.log("x")'],
+        gpuCount: 1,
+      });
+      expect(gpuWlReject.status).toBe(400);
+
+      // Final Phase: Supported Workload Migration compatibility gates, rollback preservation, & verified restart_relocation
       const migWl = await nodeA!.client.post('/compute/workloads', {
         name: 'migratable-task',
         category: 'batch',
         runtime: 'docker',
         image: pinnedImg,
         imageDigest: pinnedDigest,
-        command: ['node', '-e', 'console.log("migrated-ok")'],
+        command: ['node', '-e', 'setTimeout(() => console.log("migrated-ok"), 15000)'],
         cpuMillicores: 250,
-        memoryBytes: 64 * 1024 * 1024,
-        storageBytes: 8 * 1024 * 1024,
+        memoryBytes: 128 * 1024 * 1024,
+        storageBytes: 16 * 1024 * 1024,
+        maxDurationSec: 30,
         capabilities: ['remotely_executable', 'independently_executable', 'restartable', 'stateless'],
         distributionStrategy: 'local_only',
         sideEffects: 'none',
@@ -1038,6 +1082,10 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         dataLocality: 'any',
       });
       expect(migWl.status).toBe(200);
+      await eventually(async () => {
+        const s = await nodeA!.client.get(`/compute/workloads/${migWl.body.id}`);
+        expect(s.body.state).toBe('running');
+      }, 15_000, 150);
       const { peerBOnA } = await (async () => {
         const peers = await nodeA!.client.get('/connect/peers');
         return { peerBOnA: peers.body.find((x: any) => x.peerInstallationId === nodeB!.installationId) };
@@ -1055,7 +1103,7 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       expect(dryBlocked.body.compatible).toBe(false);
       expect(dryBlocked.body.compatibilityReport.prerequisites.migrationEnabled).toBe(false);
 
-      // Enable migration explicitly; CRIU checkpoint_relocation must still fail closed when criuAvailable=false
+      // Enable migration explicitly; CRIU checkpoint_relocation must still fail closed even when unsupported
       await nodeA!.client.put('/compute/scheduler', { migrationEnabled: true });
       const dryCriu = await nodeA!.client.post('/compute/migrations/dry-run', {
         targetKind: 'workload',
@@ -1067,8 +1115,32 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       expect(dryCriu.status).toBe(200);
       expect(dryCriu.body.compatible).toBe(false);
       expect(dryCriu.body.compatibilityReport.prerequisites.criuAvailable).toBe(false);
+      expect(dryCriu.body.compatibilityReport.prerequisites.strategyImplemented).toBe(false);
 
-      // Execute supported restart_relocation from Node A -> Node B
+      // Rollback safety check: failing destination MUST preserve active source workload
+      const prevAllowList = await nodeB!.client.get('/compute/policy');
+      await nodeB!.client.put('/compute/policy', { maxCpuMillicores: 100 });
+      const failedDestMig = await nodeA!.client.post('/compute/migrations', {
+        targetKind: 'workload',
+        targetId: migWl.body.id,
+        destinationPeerId: peerBOnA.id,
+        strategy: 'restart_relocation',
+        stopSourceAfterSuccess: true,
+      });
+      expect(failedDestMig.status).toBe(400);
+      const srcPreserved = await nodeA!.client.get(`/compute/workloads/${migWl.body.id}`);
+      if (!['queued', 'preparing', 'running'].includes(srcPreserved.body.state)) {
+        const resvsA = await nodeA!.client.get('/compute/reservations?limit=50');
+        const poolNow = await nodeA!.client.get('/compute/pool');
+        throw new Error(`Expected preserved source workload to stay queued/preparing/running, got: ${JSON.stringify(srcPreserved.body)} | resvsA=${JSON.stringify(resvsA.body)} | poolA=${JSON.stringify(poolNow.body)}`);
+      }
+      const restorePolicyRes = await nodeB!.client.put('/compute/policy', {
+        maxCpuMillicores: prevAllowList.body.policy.maxCpuMillicores,
+      });
+      expect(restorePolicyRes.status).toBe(200);
+      await Promise.all([nodeB!.client.get('/compute/pool?refresh=1'), nodeA!.client.get('/compute/pool?refresh=1')]);
+
+      // Execute supported restart_relocation from Node A -> Node B with positive destination verification
       const migExec = await nodeA!.client.post('/compute/migrations', {
         targetKind: 'workload',
         targetId: migWl.body.id,
@@ -1076,10 +1148,16 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         strategy: 'restart_relocation',
         stopSourceAfterSuccess: true,
       });
+      if (migExec.status !== 200 || migExec.body.state !== 'completed') {
+        throw new Error(`migExec failed (${migExec.status}): ${JSON.stringify(migExec.body)}`);
+      }
       expect(migExec.status).toBe(200);
       expect(migExec.body.state).toBe('completed');
       expect(migExec.body.newWorkloadId).toBeTruthy();
       expect(migExec.body.destinationInstallationId).toBe(nodeB!.installationId);
+      const srcAfter = await nodeA!.client.get(`/compute/workloads/${migWl.body.id}`);
+      expect(srcAfter.body.state).toBe('cancelled');
+      await nodeA!.client.post(`/compute/workloads/${migExec.body.newWorkloadId}/cancel`, {});
     },
     240_000,
   );

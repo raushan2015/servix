@@ -162,6 +162,10 @@ describe('Phase 5 Service Load Balancer & Work-Stealing Gate', () => {
     expect(selectReplicaEndpoint(eps, 'local_preferred')?.replicaId).toBe('rep-local');
     expect(selectReplicaEndpoint(eps, 'lowest_latency')?.replicaId).toBe('rep-remote-fast');
     expect(selectReplicaEndpoint([eps[2]!], 'weighted_health')).toBeNull();
+    const distHits = new Set(Array.from({ length: 6 }, (_, i) => selectReplicaEndpoint(eps, 'weighted_health', i)?.replicaId));
+    expect(distHits.has('rep-local')).toBe(true);
+    expect(distHits.has('rep-remote-fast')).toBe(true);
+    expect(distHits.has('rep-unhealthy')).toBe(false);
 
     const cfg = renderHaproxyBackendConfig('inference-api', [
       { id: 'aaaa1111bbbb', endpointHost: '127.0.0.1', endpointPort: 18081, weight: 100, state: 'healthy', healthStatus: 'healthy' },

@@ -31,6 +31,16 @@ export class ComputeServiceReplicationService implements OnModuleInit {
   private readonly secrets: SecretBox;
   private readonly log = new Logger('ServixComputeServices');
   private readonly lastSeenRequests = new Map<string, { count: number; at: number }>();
+  private readonly serviceLocks = new Map<string, Promise<unknown>>();
+
+  private withServiceLock<T>(serviceId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.serviceLocks.get(serviceId) ?? Promise.resolve();
+    const cur = prev.catch(() => undefined).then(fn);
+    this.serviceLocks.set(serviceId, cur);
+    return cur.finally(() => {
+      if (this.serviceLocks.get(serviceId) === cur) this.serviceLocks.delete(serviceId);
+    });
+  }
 
   constructor(
     @Inject(ENV) env: Env,
@@ -127,6 +137,9 @@ export class ComputeServiceReplicationService implements OnModuleInit {
         ...(input.allowedDestinations !== undefined ? { allowedDestinations: input.allowedDestinations } : {}),
       },
     });
+    if (input.enabled === false) {
+      return this.evaluateAndScale(orgId, serviceId, { desiredRemoteReplicas: 0, drainAction: 'drain' });
+    }
     await this.loadBalancer.syncRoutingTable(orgId, serviceId);
     return this.getService(orgId, serviceId);
   }
@@ -140,74 +153,84 @@ export class ComputeServiceReplicationService implements OnModuleInit {
     serviceId: string,
     input: ScaleComputeServiceInput,
   ): Promise<ComputeRegisteredServiceView> {
-    const [svc, cfg, identity, pool] = await Promise.all([
-      this.prisma.computeRegisteredService.findFirst({
-        where: { id: serviceId, organizationId: orgId },
-        include: { replicas: true },
-      }),
-      this.scheduler.ensureConfig(orgId),
-      this.identityService.ensureIdentity(orgId),
-      this.poolQuery.runForOrg(orgId, { refreshPeers: true }),
-    ]);
-    if (!svc) throw notFound('Registered compute service');
+    return this.withServiceLock(serviceId, async () => {
+      const [svc, cfg, identity, pool] = await Promise.all([
+        this.prisma.computeRegisteredService.findFirst({
+          where: { id: serviceId, organizationId: orgId },
+          include: { replicas: true },
+        }),
+        this.scheduler.ensureConfig(orgId),
+        this.identityService.ensureIdentity(orgId),
+        this.poolQuery.runForOrg(orgId, { refreshPeers: true }),
+      ]);
+      if (!svc) throw notFound('Registered compute service');
 
-    const activeLocal = svc.replicas.filter((r) => r.isLocal && ['starting', 'healthy', 'degraded'].includes(r.state));
-    const activeRemote = svc.replicas.filter((r) => !r.isLocal && ['starting', 'healthy', 'degraded'].includes(r.state));
+      const activeLocal = svc.replicas.filter((r) => r.isLocal && ['starting', 'healthy', 'degraded'].includes(r.state));
+      const activeRemote = svc.replicas.filter((r) => !r.isLocal && ['starting', 'healthy', 'degraded'].includes(r.state));
 
-    // Scale out local primary replica first if below minReplicas and none locally running
-    if (svc.enabled && activeLocal.length === 0 && svc.minReplicas >= 1) {
-      await this.launchLocalReplica(orgId, svc.id, identity.installationId, svc, true);
-    }
-
-    const highDemand =
-      (input.demandLatencyMs != null && input.demandLatencyMs > svc.targetLatencyMs) ||
-      (input.demandCpuPct != null && input.demandCpuPct >= svc.scaleOutCpuPct) ||
-      (input.requestBacklog != null && input.requestBacklog > 0);
-
-    const desiredRemote = input.desiredRemoteReplicas ?? (highDemand ? Math.min(svc.maxReplicas - Math.max(1, activeLocal.length), activeRemote.length + 1) : 0);
-
-    // Master sharing switch & opt-in serviceReplicationEnabled gate remote scaling strictly
-    if (!svc.enabled || !cfg.resourceSharingEnabled || !cfg.serviceReplicationEnabled || desiredRemote < activeRemote.length) {
-      const toDrain = !svc.enabled || !cfg.resourceSharingEnabled || !cfg.serviceReplicationEnabled
-        ? activeRemote
-        : activeRemote.slice(0, activeRemote.length - desiredRemote);
-      for (const r of toDrain) {
-        await this.drainAndStopReplica(orgId, r.id, input.drainAction);
+      if (!svc.enabled) {
+        for (const r of [...activeRemote, ...activeLocal]) {
+          await this.drainAndStopReplica(orgId, r.id, input.drainAction);
+        }
+        await this.loadBalancer.syncRoutingTable(orgId, svc.id);
+        return this.getService(orgId, svc.id);
       }
+
+      // Scale out local primary replica first if below minReplicas and none locally running
+      if (activeLocal.length === 0 && svc.minReplicas >= 1) {
+        await this.launchLocalReplica(orgId, svc.id, identity.installationId, svc, true);
+      }
+
+      const highDemand =
+        (input.demandLatencyMs != null && input.demandLatencyMs > svc.targetLatencyMs) ||
+        (input.demandCpuPct != null && input.demandCpuPct >= svc.scaleOutCpuPct) ||
+        (input.requestBacklog != null && input.requestBacklog > 0);
+
+      const desiredRemote = input.desiredRemoteReplicas ?? (highDemand ? Math.min(svc.maxReplicas - Math.max(1, activeLocal.length), activeRemote.length + 1) : 0);
+
+      // Master sharing switch & opt-in serviceReplicationEnabled gate remote scaling strictly
+      if (!cfg.resourceSharingEnabled || !cfg.serviceReplicationEnabled || desiredRemote < activeRemote.length) {
+        const toDrain = !cfg.resourceSharingEnabled || !cfg.serviceReplicationEnabled
+          ? activeRemote
+          : activeRemote.slice(0, activeRemote.length - desiredRemote);
+        for (const r of toDrain) {
+          await this.drainAndStopReplica(orgId, r.id, input.drainAction);
+        }
+        await this.loadBalancer.syncRoutingTable(orgId, svc.id);
+        return this.getService(orgId, svc.id);
+      }
+
+      if (desiredRemote > activeRemote.length && cfg.resourceSharingEnabled && cfg.serviceReplicationEnabled) {
+        const needed = desiredRemote - activeRemote.length;
+        const eligiblePeers = pool.nodes.filter(
+          (n) =>
+            !n.isLocal &&
+            n.connectionState === 'online' &&
+            !n.stale &&
+            n.contributionEnabled &&
+            n.enforcementSupported &&
+            ['normal', 'recovering'].includes(n.protectionState) &&
+            n.capacity?.eligible &&
+            n.capacity.eligibleCpuMillicores >= svc.cpuMillicores &&
+            n.capacity.eligibleMemoryBytes >= Number(svc.memoryBytes) &&
+            (svc.allowedDestinations.length === 0 || svc.allowedDestinations.includes(n.installationId)) &&
+            n.inventory?.capabilities.dockerIsolationSupported,
+        );
+
+        for (const peerNode of eligiblePeers.slice(0, needed)) {
+          await this.launchRemoteReplica(orgId, svc, identity, peerNode.installationId, peerNode.peerId!, cfg.configRevision).catch(
+            () => undefined,
+          );
+        }
+      }
+
+      await this.prisma.computeRegisteredService.update({
+        where: { id: svc.id },
+        data: { lastScaledAt: new Date() },
+      });
       await this.loadBalancer.syncRoutingTable(orgId, svc.id);
       return this.getService(orgId, svc.id);
-    }
-
-    if (desiredRemote > activeRemote.length && cfg.resourceSharingEnabled && cfg.serviceReplicationEnabled) {
-      const needed = desiredRemote - activeRemote.length;
-      const eligiblePeers = pool.nodes.filter(
-        (n) =>
-          !n.isLocal &&
-          n.connectionState === 'online' &&
-          !n.stale &&
-          n.contributionEnabled &&
-          n.enforcementSupported &&
-          ['normal', 'recovering'].includes(n.protectionState) &&
-          n.capacity?.eligible &&
-          n.capacity.eligibleCpuMillicores >= svc.cpuMillicores &&
-          n.capacity.eligibleMemoryBytes >= Number(svc.memoryBytes) &&
-          (svc.allowedDestinations.length === 0 || svc.allowedDestinations.includes(n.installationId)) &&
-          n.inventory?.capabilities.dockerIsolationSupported,
-      );
-
-      for (const peerNode of eligiblePeers.slice(0, needed)) {
-        await this.launchRemoteReplica(orgId, svc, identity, peerNode.installationId, peerNode.peerId!, cfg.configRevision).catch(
-          () => undefined,
-        );
-      }
-    }
-
-    await this.prisma.computeRegisteredService.update({
-      where: { id: svc.id },
-      data: { lastScaledAt: new Date() },
     });
-    await this.loadBalancer.syncRoutingTable(orgId, svc.id);
-    return this.getService(orgId, svc.id);
   }
 
   private async launchLocalReplica(
@@ -591,8 +614,15 @@ export class ComputeServiceReplicationService implements OnModuleInit {
 
     const nowMs = Date.now();
     for (const svc of services) {
+      if (this.serviceLocks.has(svc.id)) continue;
       let tableDirty = false;
       const activeReplicas = svc.replicas.filter((r) => ['starting', 'healthy', 'degraded'].includes(r.state));
+      if (!svc.enabled) {
+        if (activeReplicas.length > 0) {
+          await this.evaluateAndScale(orgId, svc.id, { desiredRemoteReplicas: 0, drainAction: 'drain' }).catch(() => undefined);
+        }
+        continue;
+      }
 
       for (const rep of activeReplicas) {
         // Renew lease proactively when expiry is < 180s away

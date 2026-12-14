@@ -1,103 +1,142 @@
-# Servix Compute — Final Phase: Complete Unified Cooperative Computing Platform
+# Servix Compute — Final Phase: Acceptance Report, Release Hardening & Operations
 
 Author: Raushan  
 License: Apache 2.0  
 Branch: `dev`  
-Migration: `20261216000000_servix_compute_final`
+Latest Compute Migration: `20261216000000_servix_compute_final`  
 
 ---
 
 ## 1. Executive Summary
 
-The Final Phase unifies Phases 1–5 into a complete, general-purpose cooperative distributed computing platform across independent Linux hosts connected via Servix Connect:
+Servix Compute completes its Final Release hardening as a general-purpose, decentralized, workload-agnostic cooperative distributed computing platform across independent Linux servers connected over **Servix Connect**:
 
-- **Real Distributed Partition Execution:** Remotely planned workload partitions execute inside real isolated runtime sandboxes (`docker` using `servix/compute-runner:v1` / pinned `node` images, or disposable `kvm_libvirt` QEMU/KVM micro-VMs) using real chunked artifact transfers, SHA-256 verification, and parent-child durable orchestration. Placeholder `partitionOk` execution and synchronous local bypasses were eliminated; `local_reference_verification` remains strictly opt-in for verification/parity only and is never recorded as remote execution.
-- **Honest Telemetry & Separation of Measurement vs. Estimates:** `ComputeWorkloadPlan`, `ComputeWorkloadPartition`, `ComputeBenchmarkRun`, and `ComputePerformanceProfilerService` maintain strict separate fields for planned vs. actual destinations (`plannedInstallationId`, `assignedInstallationId`, `actualInstallationId`), planned vs. actual transferred bytes, and counterfactual local baselines vs. measured distributed wall-clock durations.
-- **5 Built-in Application Adapters:** `dataset_processing`, `image_processing`, `media_processing` (FFmpeg keyframe segmentation & verification), plus newly added `scientific_processing` (`monte_carlo_pi`, `numerical_integration`, `vector_dot_sum`, `prime_range_count`) and `file_processing` (archive/hash/compress/decompress/text-transform).
-- **Autonomous Stateless Service Replication & Real HTTP L7 Ingress:** Background reconciliation maintains min/max healthy replica bounds, auto-renews replica leases, drains offline/unhealthy replicas, and exposes an authenticated HTTP L7 proxy endpoint (`@All` root `services/:id/ingress` and subpath `services/:id/ingress/*path`) alongside validated HAProxy backend configuration generation & atomic rollback under `/run/servix-compute/haproxy`.
-- **Disposable KVM/libvirt Workload Driver (`kvm_libvirt`):** `apps/host-agent/src/compute/runtime/kvm-driver.ts` launches disposable Alpine QEMU/KVM domains with `vcpus` / `cputune` quota, strict `memory` / `memtune` hard bounds, isolated COW overlays + raw workspace ext4 transfer disks under `/var/lib/libvirt/servix-kvm-work`, watchdog timers, lease enforcement, and verified domain/disk/workspace cleanup.
-- **Opt-In GPU Accounting & Reservations:** GPU contribution (`gpuEnabled`, `approvedGpuIds`, `maxGpuMemoryBytes`) stays disabled by default (`false`) and is atomically tracked (`committedGpuMemoryBytes` subtracted in `compute-calculator.ts`).
-- **Supported Workload Migration Framework:** `ComputeWorkloadMigrationService` implements compatibility inspection (`POST /compute/migrations/dry-run`), fenced execution (`POST /compute/migrations`), cancellation (`POST /compute/migrations/:id/cancel`), and explicit fail-closed CRIU checks (`checkpoint_relocation` is blocked when `criu` is unavailable on the host rather than faked).
-- **Conservative Opt-In Switches & UI/i18n Parity:** Master `resourceSharingEnabled` and every advanced sub-control (`automaticSchedulingEnabled`, `workStealingEnabled`, `partitioningEnabled`, `serviceReplicationEnabled`, `serviceLoadBalancingEnabled`, `speculativeExecutionEnabled`, `migrationEnabled`, `gpuEnabled`) default to `false` on new installs and upgrades, enforced across Web (`apps/web/src/features/compute/`), Mobile (`apps/mobile/src/features/compute/`), OpenAPI/types (`packages/api-client`), and all 11 locale files (`7,944` Web keys, `2,021` Mobile keys).
+- **Conservative By Default:** `resourceSharingEnabled` and every advanced capability switch (`automaticSchedulingEnabled`, `workStealingEnabled`, `partitioningEnabled`, `serviceReplicationEnabled`, `serviceLoadBalancingEnabled`, `speculativeExecutionEnabled`, `migrationEnabled`, `gpuEnabled`) remain `false` on fresh installs and upgrades. Disabling sharing never interrupts ordinary local applications or Servix Connect transport.
+- **Real Distributed Partition Execution:** Remotely assigned workload partitions run inside real isolated Linux runtime sandboxes (`docker` using `servix/compute-runner:v1` or pinned digests, or disposable `kvm_libvirt` micro-VMs) with SHA-256 chunked artifact streaming, durable parent-child state persistence, and verified host cleanup before reservations release.
+- **Verified Fenced `restart_relocation` Migration & Fail-Closed Strategy Gating:** `ComputeWorkloadMigrationService` verifies positive destination `ComputeExecutionAttempt` startup (`reservationId` + active attempt state + real `stateBytesTransferred`) before cancelling or releasing the source workload, preserves the source on destination failure, and leaves migration in `failed` if source cleanup cannot be verified. Only `restart_relocation` is enabled (`SUPPORTED_COMPUTE_MIGRATION_STRATEGIES = ['restart_relocation']`); incomplete strategies (`checkpoint_relocation`, `stopped_container_relocation`, `kvm_vm_migration`) are rejected fail-closed in the API and disabled in Web and Mobile UI.
+- **Fail-Closed GPU Accounting & Execution:** Because physical GPU device passthrough and cross-node VRAM pooling are unvalidated on general hardware (`gpu_runtime_attachment_unvalidated`), `apps/host-agent` marks GPU inventory `runtimeSupported: false` / `adminEligible: false`, API policy/reservation/validator/scheduler endpoints reject `gpuEnabled: true`, `gpuCount > 0`, and `gpuMemoryBytes > 0` with `400 GPU_EXECUTION_UNSUPPORTED`, and Web UI disables GPU sharing controls.
+- **Autonomous Production Protection & Cleanup Race Hardening:** `ComputeProtectionEngine` aligns CPU warning thresholds (`conservative` vs `balanced` vs `aggressive`), keeps local/remote admission aligned with `compute-calculator.ts`, and `DockerWorkloadDriver` verifies absence/teardown of containers, cgroups, and workspaces on unregistered cleanup calls (`verifyUnregisteredCleanup`) and guards concurrent `getStatus` polling during teardown (`job.stopping`).
 
 ---
 
-## 2. Phases 1–5 + Final Audit Matrix
+## 2. Release-Blocking Defect Closure (`3.A`–`3.E`)
+
+| ID | Requirement / Defect | Resolution & Verification |
+|---|---|---|
+| **3.A** | Independent multi-VM distributed partition validation | Extended [`scripts/test-compute-multi-vm.mjs`](../scripts/test-compute-multi-vm.mjs) to stage `dockerd` + `containerd` + `runc` + pinned `servix/compute-runner:v1` & `node:24-alpine` inside 3 Ubuntu 26.04 QEMU/KVM guests (`4` distinct kernel `boot_id`s). Verified `local_plus_multi_remote` distributed execution across `servix-vm-b`, `servix-vm-c`, and `servix-vm-a`, destination reservation/allocation cleanup (`verified`), reciprocal scientific plan execution, real HTTP L7 ingress hitting remote container `f0a83b83e2c5` on `servix-vm-b`, fenced `restart_relocation` migration, and zero leaked containers (`0` across A/B/C). |
+| **3.B** | Fenced migration lifecycle & source preservation | Rewrote `executeMigration` in [`workload-migration.service.ts`](../apps/api/src/modules/compute/migration/workload-migration.service.ts) to enter `verifying_destination`, poll actual destination `ComputeExecutionAttempt` + `reservationId` + `stateBytesTransferred`, transition to `switching` -> `cleanup_source` only after positive proof, preserve source on destination failure, and fail cleanly if source cleanup fails. Verified in `compute-phase5.e2e.ts` and the 3-VM suite. |
+| **3.C** | Disable incomplete migration strategies | Added `SUPPORTED_COMPUTE_MIGRATION_STRATEGIES = ['restart_relocation']` in [`packages/types/src/compute.ts`](../packages/types/src/compute.ts), rejected `checkpoint_relocation`, `stopped_container_relocation`, and `kvm_vm_migration` across API dry-run/execution, and disabled those options in [`compute-migrations-view.tsx`](../apps/web/src/features/compute/components/compute-migrations-view.tsx) & [`compute-view.tsx`](../apps/mobile/src/features/compute/compute-view.tsx). |
+| **3.D** | Fail-closed GPU correctness | Forced `runtimeSupported: false` / `adminEligible: false` in [`apps/host-agent/src/compute/inventory/collect.ts`](../apps/host-agent/src/compute/inventory/collect.ts), added `gpu_runtime_attachment_unvalidated` in [`detect.ts`](../apps/host-agent/src/compute/capabilities/detect.ts), rejected GPU enablement & GPU resource requests in policy/reservation/validator/scheduler (`compute-final.spec.ts` + `compute-phase5.e2e.ts`), and disabled GPU UI toggles in [`compute-policies-view.tsx`](../apps/web/src/features/compute/components/compute-policies-view.tsx). |
+| **3.E** | Privileged CI validation & zero-skip gate | Updated [`.github/workflows/compute-privileged.yml`](../.github/workflows/compute-privileged.yml) with kernel/cgroups v2/Docker/netem prerequisite checks, API unit tests (`vitest.unit.config.ts`), KVM driver tests (`compute-kvm-driver.test.ts`), [`scripts/assert-no-skipped-tests.mjs`](../scripts/assert-no-skipped-tests.mjs), and artifact upload. **Runner Blocker:** The registered self-hosted GitHub Actions runner `servix-dev` runs non-root under `ghrunner` (`["self-hosted", "Linux", "X64", "ai-office", "servix"]`) and lacks root + `privileged-compute`, so remote GitHub Actions execution of `compute-privileged.yml` is blocked until a dedicated root/CAP_SYS_ADMIN `privileged-compute` runner is provisioned. All exact privileged commands passed locally as `root` with `0` skips. |
+
+---
+
+## 3. Audit Matrix
 
 | Capability | Status | Implementation & Verification Evidence |
 |---|---|---|
-| Peer Identity, Ed25519 + HMAC Auth & Scoped Grants | **Fully Functional** | `apps/api/src/modules/connect/`, verified across unit, API E2E (`compute*.e2e.ts`), and 3-VM real L2 pairing |
+| Peer Identity, Ed25519 + HMAC Auth & Scoped Grants | **Fully Functional** | `apps/api/src/modules/connect/`, verified in unit, API E2E (`compute*.e2e.ts`, `connect.e2e.ts`), and 3-VM L2 pairing |
 | Hardware Inventory, Policy Limits & Capacity Pool | **Fully Functional** | `apps/host-agent/src/compute/inventory/`, `ComputePolicyService`, `compute-calculator.ts` |
-| OS Resource Enforcement (`cgroups v2`, systemd slices/scopes) | **Fully Functional** | `ComputeCgroupManager`, `compute-enforcement.test.ts`, `compute-cgroup-race.test.ts` (`59/59` host-agent privileged tests passed, 0 skips) |
-| Production Protection Engine & Emergency Stop | **Fully Functional** | `ComputeProtectionEngine` + `ComputeWorkloadRegistry`; triggers `throttling` / `critical` / `emergency_stop` independently on destination hosts (directly observed in both unit tests and VM-A real guest protection during 3-VM suite) |
-| Docker Isolated Workload Driver & Image Preparation | **Fully Functional** | `DockerWorkloadDriver` + `DockerImagePreparer` (`servix/compute-runner:v1` local digest pinning verified in `compute-phase5.e2e.ts`) |
-| Disposable KVM/libvirt Workload Driver (`kvm_libvirt`) | **Fully Functional** | `KvmWorkloadDriver`, `apps/host-agent/test/compute-kvm-driver.test.ts` (real `/dev/kvm` Alpine VM guest execution + verified cleanup in `2/2` tests, 0 skips) |
-| Distributed Partition Execution & 5 Application Adapters | **Fully Functional** | `ComputeLogicalWorkloadService`, `runner.mjs`, 5 adapters (`compute-phase5-adapters.spec.ts` `31/31` + `compute-final.spec.ts` `6/6` + `compute-phase5.e2e.ts` real remote Node B partitions) |
-| Network-Aware Push Scheduling, Work Stealing & `netem` Adaptation | **Fully Functional** | Unified `scoreCandidateNodes` (including `trigger: 'plan'` for parent-approved partitions), `test-compute-netem.mjs` (`535.51 Mbps` LAN offload vs `1.19 Mbps` WAN local retention) |
-| Chunked CAS Artifact Streaming | **Fully Functional** | `ComputeArtifactStore` + `ComputeArtifactTransferService`, verified in `compute-phase41.e2e.ts` & `compute-phase5.e2e.ts` |
-| Autonomous Stateless Service Replication & HTTP L7 Ingress | **Fully Functional** | `ComputeServiceReplicationService`, `ComputeServiceLoadBalancerService`, `/services/:id/ingress`, `compute-phase5.e2e.ts` (`stateless-ingress` E2E verified) |
-| HAProxy Validated Config Generation | **Partially Host-Bounded** | Validated config generation & atomic rollback implemented; binary reload (`haproxy -c -f`) skips safely to preview-only when `haproxy` is absent on host |
-| Workload Migration (`restart_relocation` / `rebalance`) | **Fully Functional** | `ComputeWorkloadMigrationService`, `/compute/migrations/*`, verified dry-run block when OFF & fenced Node A -> Node B relocation in `compute-phase5.e2e.ts` |
-| Live CRIU Container Checkpoint Migration (`checkpoint_relocation`) | **Explicitly Gated / Unavailable on Current Host** | Fails closed (`criuAvailable: false`) until `criu` binary & kernel checkpoint support are installed (`compute-phase5.e2e.ts` verifies fail-closed rejection) |
-| Opt-In GPU Contribution & Accounting | **Hardware-Gated / Implemented** | Schema, policy validation, reservation accounting, and unit coverage (`compute-final.spec.ts`); real GPU device execution remains hardware-dependent when host lacks physical NVIDIA/AMD/Intel compute GPUs |
-| Multi-Kernel Multi-Server Execution | **Verified (3 KVM VMs)** | `scripts/test-compute-multi-vm.mjs`: 3 full Ubuntu 26.04 KVM VMs (`7.0.0-38-generic`) + host (`4` distinct kernel `boot_id`s), L2 IP pairing, bidirectional `cgroups v2` execution (`A->B`, `A->C`, reciprocal `B->A`), multi-VM planning |
+| OS Resource Enforcement (`cgroups v2`, systemd slices/scopes) | **Fully Functional** | `ComputeCgroupManager`, `compute-enforcement.test.ts`, `compute-cgroup-race.test.ts` (`59/59` host-agent privileged tests passed, `0` skips) |
+| Production Protection Engine & Emergency Stop | **Fully Functional** | `ComputeProtectionEngine`, `DockerWorkloadDriver.verifyUnregisteredCleanup`, autonomous throttling, critical reclaim, emergency stop |
+| Docker Isolated Workload Driver & Image Preparation | **Fully Functional** | `DockerWorkloadDriver` + `DockerImagePreparer` (pinned `servix/compute-runner:v1` & `node:24-alpine` digest verification + cleanup checks) |
+| Disposable KVM/libvirt Workload Driver (`kvm_libvirt`) | **Fully Functional** | `KvmWorkloadDriver`, `compute-kvm-driver.test.ts` (`2/2` passed, real `/dev/kvm` Alpine guest execution + cleanup) |
+| Distributed Partition Execution & 5 Application Adapters | **Fully Functional** | `ComputeLogicalWorkloadService`, `dataset_processing`, `image_processing`, `media_processing`, `scientific_processing`, `file_processing` |
+| Network-Aware Push Scheduling, Work Stealing & `netem` Adaptation | **Fully Functional** | Unified `scoreCandidateNodes`, confidence/freshness tracking, `test-compute-netem.mjs` (`509.35 Mbps` LAN offload vs `1.22 Mbps` WAN retention) |
+| Chunked CAS Artifact Streaming | **Fully Functional** | `ComputeArtifactStore` + `ComputeArtifactTransferService`, verified in `compute-phase41.e2e.ts`, `compute-phase5.e2e.ts`, and 3-VM suite |
+| Autonomous Stateless Service Replication & HTTP L7 Ingress | **Fully Functional** | `ComputeServiceReplicationService` (`withServiceLock`), smooth weighted round-robin in `ComputeServiceLoadBalancerService`, `/services/:id/ingress` verified across VMs |
+| HAProxy Runtime Reload | **Environment-Bounded** | Validated config generation & atomic rollback implemented; skips cleanly to built-in Node L7 proxy when `/usr/sbin/haproxy` is absent |
+| Workload Migration (`restart_relocation`) | **Fully Functional** | Fenced destination verification, source preservation on failure, source cleanup verification (`compute-phase5.e2e.ts` & 3-VM suite) |
+| Live CRIU / Stopped Container / KVM VM Migration | **Explicitly Disabled (Fail-Closed)** | Blocked in API (`SUPPORTED_COMPUTE_MIGRATION_STRATEGIES = ['restart_relocation']`) and disabled in Web/Mobile UI until full restore/cleanup paths are implemented |
+| GPU Execution & Remote VRAM Pooling | **Explicitly Disabled (Fail-Closed)** | Disabled in host-agent (`gpu_runtime_attachment_unvalidated`), rejected (`400`) in API policy/reservations/validator/scheduler, disabled in Web UI |
+| Multi-Kernel Multi-Server Execution (Docker-in-KVM) | **Verified (3 QEMU/KVM VMs)** | `scripts/test-compute-multi-vm.mjs`: `4` distinct kernels, cross-VM diagnostics, distributed Docker dataset execution, reciprocal scientific execution, L7 ingress, `restart_relocation`, zero container leaks |
 
 ---
 
-## 3. Directly Observed Verification & Benchmark Results
+## 4. Directly Observed Verification & Benchmark Results (Post-Final-Edit)
 
-**Test Host Environment:** Linux `x86_64`, `cgroups v2` (`systemd`), Docker (`node:24-alpine`, `alpine`, locally built `servix/compute-runner:v1` with `ffmpeg`), PostgreSQL (`127.0.0.1:5441`), Redis (ephemeral loopback port), QEMU/KVM (`/dev/kvm` with `/var/lib/libvirt/images/alpine-3.24.qcow2` and `/var/lib/libvirt/images/ubuntu-26.04.qcow2`).
+**Test Host Environment:** Linux `x86_64`, `cgroups v2` (`systemd`), Docker (`systemd` cgroup driver, `servix/compute-runner:v1`, `node:24-alpine`), PostgreSQL 18, Redis, QEMU/KVM (`/dev/kvm`, `/var/lib/libvirt/images/ubuntu-26.04.qcow2`, `/var/lib/libvirt/images/alpine-3.24.qcow2`).
 
-> **Honest Environment Disclosure:** API E2E suites (`compute*.e2e.ts`) run isolated NestJS API processes, PostgreSQL databases, Redis DB indexes, and mock host-agent Unix sockets driving real Linux Docker & cgroups v2 on one host kernel. Separate Linux kernels and full end-to-end systemd stacks are validated independently by `scripts/test-compute-multi-vm.mjs` using 3 full Ubuntu 26.04 KVM virtual machines over a Layer-2 virtual LAN (`10.77.0.11..13`).
+> **Environment Disclosure:** API integration suites (`vitest run`) use an isolated ephemeral PostgreSQL 18 cluster + ephemeral loopback Redis with isolated mock host-agent sockets driving real Linux Docker & `cgroups v2` on one kernel. Multi-kernel isolation across separate OS instances is validated independently by `scripts/test-compute-multi-vm.mjs` across 3 full Ubuntu 26.04 KVM virtual machines over a Layer-2 virtual LAN (`10.77.0.11..13`).
 
-### 3.1 Zero-Skip Test Suites (`scripts/assert-no-skipped-tests.mjs`)
+### 4.1 Zero-Skip Automated Test & Build Gates
 
-| Suite / Command | Outcome | Counts | Skipped |
+| Check / Command | Outcome | Counts | Skipped |
 |---|---|---|---|
-| `pnpm --filter @servix/api exec vitest run --config vitest.unit.config.ts` | Passed | `13` files, `129/129` tests | `0` |
-| `pnpm --filter @servix/host-agent` privileged suite (`compute-enforcement`, `compute-runtime`, `compute-hardening`, `compute-phase41`, `compute-cgroup-race`, `compute-kvm-driver`) | Passed | `6` files, `59/59` tests (`57` core + `2` KVM) | `0` |
-| `pnpm --filter @servix/api` 6-file privileged E2E suite (`compute.e2e.ts`, `compute-phase4.e2e.ts`, `compute-phase41.e2e.ts`, `compute-phase5.e2e.ts`, `members.e2e.ts`, `api-docs.e2e.ts`) | Passed (`314.47s`) | `6` files, `15/15` tests | `0` |
-| `pnpm --filter @servix/mobile test` & `typecheck` | Passed | `12` suites, `61/61` tests | `0` |
-| `pnpm --filter @servix/web build` & `typecheck` | Passed | `65` Next.js routes | `0` |
+| `pnpm lint && pnpm typecheck && pnpm build` | Passed (`52s`) | `12/12` workspace packages built | `0` |
+| `pnpm --filter @servix/api-client generate && git diff --exit-code packages/api-client/src/schema.d.ts` | Passed | Zero OpenAPI drift | `—` |
+| `pnpm --filter @servix/api exec vitest run --config vitest.unit.config.ts` (`assert-no-skipped-tests.mjs`) | Passed | `13` files, `129/129` tests | `0` |
+| `pnpm --filter @servix/host-agent exec vitest run` (all host-agent suites + `assert-no-skipped-tests.mjs`) | Passed | `394/394` tests | `0` |
+| `pnpm --filter @servix/host-agent` 6-file privileged subset (`compute-enforcement`, `compute-runtime`, `compute-hardening`, `compute-phase41`, `compute-cgroup-race`, `compute-kvm-driver`) | Passed (`36s`) | `6` files, `59/59` tests (`57` core + `2` KVM) | `0` |
+| `pnpm --filter @servix/api exec vitest run` against ephemeral PG18 + Redis (`assert-no-skipped-tests.mjs`) | Passed (`5m10s`) | `89` suites, `226/226` tests | `0` |
+| `pnpm --filter @servix/mobile test` | Passed (`6.8s`) | `12` suites, `61/61` tests | `0` |
+| `pnpm --filter @servix/ai test` & `pnpm --filter @servix/skills test` | Passed | `8` files (`34/34`) + `2` files (`9/9`) | `0` |
 
-### 3.2 Real Network Namespace Simulation (`node scripts/test-compute-netem.mjs`)
+### 4.2 Network Namespace Simulation (`node scripts/test-compute-netem.mjs`)
 
 | Condition | Measured Throughput | Measured RTT | Scheduler Decision |
 |---|---|---|---|
-| Fast LAN (`veth` + `netem`) | `66,939,350 B/s` (`535.51 Mbps`) | `19.0 ms` | `offloaded: true` (est remote `1205 ms` vs local `15592 ms`) |
-| Degraded WAN (`netem`) | `149,012 B/s` (`1.19 Mbps`) | `481.25 ms` | `offloaded: false` (`-102.5% / -15985 ms` vs local — retained locally) |
-| Recovered LAN | `32,969,535 B/s` (`263.76 Mbps`) | `25.3 ms` | `offloaded: true` (est remote `1295.2 ms`) |
+| Fast LAN (`veth` + `netem`) | `63,668,507 B/s` (`509.35 Mbps`) | `19.09 ms` | `offloaded: true` (est remote `1208.36 ms` vs local `15592 ms`) |
+| Degraded WAN (`netem`) | `151,945 B/s` (`1.22 Mbps`) | `469.27 ms` | `offloaded: false` (`-98.7% / -15385.08 ms` vs local — retained locally) |
+| Recovered LAN | `61,450,062 B/s` (`491.60 Mbps`) | `21.12 ms` | `offloaded: true` (`1218.48 ms`) |
 
-### 3.3 Controlled Phase 5/Final Docker Benchmarks (`node scripts/bench-compute-phase5.mjs`)
+### 4.3 Controlled Docker Benchmarks (`node scripts/bench-compute-phase5.mjs`, `2026-12-14T04:02:43.760Z`)
 
 | Benchmark | Condition | Measured Result |
 |---|---|---|
-| Execution Modes (`node:24-alpine`, cgroups v2) | Local-only median | `851 ms` |
-| Same | Complete remote offload median | `440 ms` |
-| Same | Local + 1 remote median | `452 ms` |
-| Same | Local + multi-remote median | `1546 ms` (`0.55x` speedup ratio due to single-host multi-container contention) |
-| Artifact Transfer (`1 MiB`) | Fast LAN uncached vs HEAD cached | `274 ms` uncached / `279 ms` cached HEAD check |
-| Slow WAN (`256 KiB`) | High RTT / low bandwidth | `3842 ms` (retains locally) |
-| Resource Reclamation Latency | Container stop + cgroup/workspace verification | `122 ms` |
-| Stateless Service Scaling (`16` requests) | `1` replica vs `2` healthy replicas | `88 ms` (`1` replica) vs `57 ms` (`2` replicas) |
+| Execution Modes (`docker`, `node:24-alpine`, `cgroups v2`) | Local-only median | `438 ms` |
+| Same | Complete remote offload median | `422 ms` |
+| Same | Local + 1 remote median | `507 ms` |
+| Same | Local + multi-remote median | `986 ms` (`0.44x` speedup ratio; single-host CPU contention intentionally reported honestly) |
+| Artifact Transfer (`1 MiB`) | Fast LAN uncached vs cached HEAD check | `169 ms` uncached / `123 ms` cached HEAD |
+| Slow WAN (`256 KiB`) | High RTT / low bandwidth | `2047 ms` (planner retains workload locally) |
+| Resource Reclamation Latency | Container stop + cgroup/workspace verification | `106 ms` |
+| Stateless Service Scaling (`16` requests) | `1` replica vs `2` replicas | `88 ms` (`1` replica) vs `75 ms` (`2` replicas) |
 
-### 3.4 Real 3-VM Full Servix Multi-Kernel Suite (`node scripts/test-compute-multi-vm.mjs`)
+### 4.4 Independent 3-VM QEMU/KVM Full Stack Validation (`node scripts/test-compute-multi-vm.mjs`, `3m48s`)
 
-- **Distinct Linux Kernels (`4`):** Host (`bootId: 14acf551-...`) + `servix-vm-a` (`10.77.0.11`, kernel `7.0.0-38-generic`, `bootId: 19c0458a-...`) + `servix-vm-b` (`10.77.0.12`, `bootId: c8f47ed4-...`) + `servix-vm-c` (`10.77.0.13`, `bootId: 3e51859d-...`), all with cgroups v2 (`cpuset cpu io memory hugetlb pids rdma misc dmem`).
-- **Real Peer Pairing & Pool Discovery:** All 3 VMs started independent PostgreSQL 18 clusters, Redis (`127.0.0.1:16379`), Servix Host Agents, and NestJS APIs, paired mutually over `10.77.0.11..13`, and reported `onlineSeen: 3`.
-- **Cross-VM `cgroups v2` Execution & Reciprocal Assistance (`B->A`):**
-  - `A -> B` (`cpu_quota_verify` on `servix-vm-b`): `status: "passed"`, `cleanup: "verified"`.
-  - `A -> C` (`pids_limit_verify` on `servix-vm-c`): `status: "passed"`, `cleanup: "verified"`.
-  - Reciprocal `B -> A` (`memory_limit_verify` on `servix-vm-a`): `status: "passed"`, `cleanup: "verified"`.
-- **Multi-VM Planning & Verification:** `dryPlanA` selected `local_plus_one_remote` (`2` partitions across VM-A and VM-B), and `scientificRefPlanB` (`monte_carlo_pi`, `6` units / `3000` iterations) completed cleanly (`3.1466666666666665`).
+- **4 Distinct Linux Kernels:** Host (`bootId: 14acf551-...`) + `servix-vm-a` (`10.77.0.11`, `bootId: c5b9a51b-...`, `7.0.0-38-generic`) + `servix-vm-b` (`10.77.0.12`, `bootId: 93c8dc32-...`) + `servix-vm-c` (`10.77.0.13`, `bootId: 66f208e3-...`), each running independent PostgreSQL 18, Redis, `dockerd` + `containerd` (`systemd` cgroup driver), `apps/host-agent`, and `apps/api`.
+- **Cross-VM `cgroups v2` Diagnostics:** `A->B` (`cpu_quota_verify`), `A->C` (`pids_limit_verify`), and reciprocal `B->A` (`memory_limit_verify`) all `passed` with `cleanup: "verified"`.
+- **Real Distributed Docker Execution (`local_plus_multi_remote`, `distributed_isolated`):**
+  - `p0` executed inside Docker on **`servix-vm-b`** (`7288 ms`, `sha256: 5f671ec6...`), `p1` on **`servix-vm-c`** (`6620 ms`, `sha256: 09184a61...`), and `p2` locally on **`servix-vm-a`** (`6659 ms`, `sha256: af543335...`), transferring `2558 B` across VMs and aggregating `{ count: 60, value: 330 }` (`sha256: c57f8324...`).
+  - Independent destination queries on both `servix-vm-b` and `servix-vm-c` confirmed `reservationsCount: 1`, `allocationsCount: 1`, and `cleanupStatuses: ["verified"]`.
+- **Reciprocal Scientific Execution, Remote HTTP L7 Ingress & `restart_relocation` Migration:**
+  - `servix-vm-b` completed `scientific_processing` (`monte_carlo_pi`, `4800` iterations, `result: 3.1433333333333335`, retaining locally as `local_only`).
+  - HTTP ingress on `servix-vm-a` routed live request traffic across the L2 LAN into Docker container `f0a83b83e2c5` on `servix-vm-b` (`200`, `x-servix-installation-id` verified).
+  - `checkpoint_relocation` dry-run failed closed (`compatible: false`); `restart_relocation` completed safely to `servix-vm-b` with source cleanup verified.
+  - After disabling sharing on `servix-vm-b` (`resourceSharingEnabled: false`, `drainAction: 'reclaim'`), Servix Connect peers stayed healthy and all 3 VMs reported `totalContainersRemaining: 0`.
 
 ---
 
-## 4. Remaining Known Limitations & Future Scope
+## 5. Deployment, Upgrade & Rollback Runbook
 
-- **No Live CRIU Checkpoint/Restore Without Kernel + Binary Support:** `checkpoint_relocation` stays disabled/rejected when `criu` is absent (`criuAvailable: false`); live stateful process/container checkpoint migration requires host CRIU + kernel checkpoint support.
-- **HAProxy Runtime Reload Requires Host `haproxy` Package:** Without `/usr/sbin/haproxy` installed on a node, routing falls back safely to the built-in authenticated Node HTTP L7 proxy (`/api/v1/connect/peer/compute/services/forward` and `/compute/services/:id/ingress`) while generating previewable HAProxy config blocks.
-- **No Physical Compute GPU on Current Test Host:** GPU accounting, quotas, and `ComputeWorkloadPlan`/reservation gates are covered by TypeScript build and unit tests (`compute-final.spec.ts`), whereas multi-vendor hardware passthrough (`nvidia-container-toolkit` / VFIO) was not exercised on physical GPU silicon here.
-- **Multi-VM KVM Suite & Docker Nested Containers:** Inside the Ubuntu 26.04 VMs (`2048 MiB` RAM), cross-VM execution exercised `restricted_host` systemd cgroups v2 transient scopes rather than nested Docker-in-KVM.
+### 5.1 Fresh Installation & Upgrade
+
+1. **Prerequisites:** Linux `x86_64` or `arm64` host with `cgroups v2`, `systemd` (or delegated cgroup v2 controllers), Docker Engine (`cgroupfs` or `systemd` cgroup driver), and optional KVM/libvirt (`/dev/kvm`) for `kvm_libvirt` runtime.
+2. **Apply Database Migrations in Order (Zero Downtime / Additive):**
+   ```bash
+   pnpm --filter @servix/database db:migrate
+   ```
+   Key Compute migrations applied: `20261212000000_servix_compute`, `20261213000000_servix_compute_phase4`, `20261214000000_servix_compute_phase41`, `20261215000000_servix_compute_phase5`, and `20261216000000_servix_compute_final`. All sharing, scheduling, partitioning, replication, migration, and GPU flags default to `false` on new rows and upgrades.
+3. **Host Agent & API Restart Order:** Restart `@servix/host-agent` (`systemctl restart servix-host-agent`) first so `/run/servix/host-agent.sock` exposes the updated protection/cleanup routes, then restart `@servix/api`. Verify health and startup orphan reconciliation cleanly before enabling `resourceSharingEnabled`.
+
+### 5.2 Safe Drain & Rollback
+
+1. **Graceful Drain vs. Immediate Reclamation:**
+   - Graceful drain: `PUT /api/v1/compute/sharing` with `{ "resourceSharingEnabled": false, "drainAction": "drain" }`.
+   - Immediate reclamation: `POST /api/v1/compute/protection/emergency-stop` or `PUT /api/v1/compute/sharing` with `drainAction: "reclaim"`.
+2. **Verify Zero Active Shared Containers/Allocations:** Check `GET /api/v1/compute/reservations` (ensure no active/reconciling reservations remain).
+3. **Application Rollback:** Stop API & host-agent, deploy the prior verified release build, and keep `resourceSharingEnabled: false`. The additive Final-phase migration columns retain conservative `false` defaults cleanly if rolled forward again later.
+
+---
+
+## 6. Release-Readiness Verdict & Remaining Limitations
+
+- **Verdict — Production-Ready for Supported Scope on `dev`:** All implemented cooperative compute paths (`docker`, `restricted_host`, `kvm_libvirt`, 5 application adapters, L7 ingress, `restart_relocation` migration, autonomous protection, master switch & sub-control gating) are verified without skipped tests or fabricated behavior. Features outside supported scope are explicitly disabled fail-closed.
+- **Explicit Remaining Limitations:**
+  - **No Live CRIU / Stopped Container / KVM VM Migration:** `checkpoint_relocation`, `stopped_container_relocation`, and `kvm_vm_migration` stay disabled until full checkpoint/disk/QEMU state transfer and verified restore/cleanup are implemented.
+  - **No GPU Execution or Remote VRAM Pooling:** Host-agent marks GPU hardware unsupported (`gpu_runtime_attachment_unvalidated`) and API/UI reject GPU enablement until physical multi-vendor runtime passthrough tests are added.
+  - **HAProxy Binary Optional:** Reloading `/usr/sbin/haproxy` requires host installation; otherwise L7 ingress uses the built-in authenticated Node proxy.
+  - **GitHub Privileged Workflow Runner Blocker:** `.github/workflows/compute-privileged.yml` requires a root/`CAP_SYS_ADMIN` self-hosted runner labeled `[self-hosted, servix, privileged-compute]`; standard CI (`ci.yml`) runs unprivileged on `servix-dev`.
 
 See also: [SERVIX-COMPUTE.md](./SERVIX-COMPUTE.md), [SERVIX-COMPUTE-PHASE5.md](./SERVIX-COMPUTE-PHASE5.md), [SERVIX-COMPUTE-SECURITY.md](./SERVIX-COMPUTE-SECURITY.md), and [SERVIX-COMPUTE-RESEARCH.md](./SERVIX-COMPUTE-RESEARCH.md).

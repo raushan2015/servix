@@ -157,7 +157,11 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
     const spec = this.validate(input);
     const id = spec.allocationId;
     const root = this.approvedRoots().find(isSafeStorageRoot);
-    if (!root || this.launchFence.has(id) || this.jobs.has(id) || this.proofs.has(id) || !this.mayStart(spec)) throw new Error('Allocation unavailable');
+    if (!root) throw new Error('Allocation unavailable: no approved storage root');
+    if (this.launchFence.has(id) || this.jobs.has(id) || this.proofs.has(id)) {
+      throw new Error('Allocation unavailable: duplicate allocationId');
+    }
+    if (!this.mayStart(spec)) throw new Error('Allocation unavailable: protection policy blocked admission');
     const now = Date.now();
     const hardDeadlineAt = now + (spec.maxDurationSec + 15) * 1000;
     const leaseExpiresAt = typeof spec.leaseExpiresAt === 'number' && spec.leaseExpiresAt > now ? spec.leaseExpiresAt : hardDeadlineAt + 30_000;
@@ -344,6 +348,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
   async getStatus(id: string) {
     const job = this.job(id);
     if (job.state !== 'running') return { allocationId: id, state: job.state, hostPort: job.hostPort };
+    if (job.stopping) return { allocationId: id, state: 'reconciling', hostPort: job.hostPort };
     const info = await inspectContainer(job.containerId!, id);
     if (!info) throw new Error('Managed container missing');
     return { allocationId: id, state: info.State.Status, exitCode: info.State.ExitCode, hostPort: job.hostPort };
@@ -458,10 +463,69 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
     }
   }
 
+  private async verifyUnregisteredCleanup(id: string): Promise<CleanupVerificationResult> {
+    try {
+      const containerRemoved = await removeContainer(name(id), id);
+      if (!containerRemoved) return unverified(id, 'Orphaned container still present');
+      const managed = await this.cgroups.listManagedAllocations();
+      let remainingPids = 0;
+      let cgroupRemoved = true;
+      for (const entry of managed) {
+        if (entry.allocationId !== id && !entry.cgroupPath.includes(id)) continue;
+        const cg = await this.cgroups.killAndRemoveAllocation({ cgroupPath: entry.cgroupPath });
+        remainingPids += Math.max(0, cg.remainingPids);
+        if (!cg.killed || cg.remainingPids !== 0 || !(await pathAbsent(entry.cgroupPath))) {
+          cgroupRemoved = false;
+        }
+      }
+      if (!cgroupRemoved || remainingPids !== 0) {
+        return {
+          allocationId: id,
+          ok: false,
+          terminated: false,
+          remainingPids,
+          cgroupRemoved,
+          workspaceRemoved: false,
+          containerRemoved,
+          error: 'Orphaned cgroup or processes still present',
+        };
+      }
+      let workspaceRemoved = true;
+      for (const root of this.approvedRoots().filter(isSafeStorageRoot)) {
+        const wsDir = workspace(root, id);
+        const mkFile = join(markerDir(root), id);
+        if (!(await pathAbsent(wsDir))) {
+          if (!(await removeIsolatedWorkspace(wsDir))) workspaceRemoved = false;
+        }
+        await rm(mkFile, { force: true }).catch(() => undefined);
+        if (!(await pathAbsent(mkFile))) workspaceRemoved = false;
+      }
+      if (!workspaceRemoved) {
+        return unverified(id, 'Orphaned workspace directory still present');
+      }
+      const proof: CleanupVerificationResult = {
+        allocationId: id,
+        ok: true,
+        terminated: true,
+        remainingPids: 0,
+        cgroupRemoved: true,
+        workspaceRemoved: true,
+        containerRemoved: true,
+        error: null,
+      };
+      this.proofs.set(id, proof);
+      if (this.proofs.size > 4096) this.proofs.delete(this.proofs.keys().next().value!);
+      return proof;
+    } catch (e) {
+      return unverified(id, String(e));
+    }
+  }
+
   terminateExecution(id: string, _reason: WorkloadStopReason) {
-    const job = this.jobs.get(allocationKey(id));
+    const key = allocationKey(id);
+    const job = this.jobs.get(key);
     this.fence([id]);
-    this.imagePreparer.cancelByAllocation(allocationKey(id));
+    this.imagePreparer.cancelByAllocation(key);
     if (job) {
       job.stopping = true;
       if (job.state === 'starting' && job.containerId) {
@@ -470,8 +534,11 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
       }
     }
     return this.locked(id, async () => {
-      const active = this.jobs.get(id);
-      return active ? this.remove(active) : this.proofs.get(id) ?? unverified(id, 'Unknown allocation; reconcile host inventory');
+      const active = this.jobs.get(key);
+      if (active) return this.remove(active);
+      const cached = this.proofs.get(key);
+      if (cached) return cached;
+      return this.verifyUnregisteredCleanup(key);
     });
   }
 

@@ -205,23 +205,9 @@ export function calculateCapacityBreakdown(opts: {
   const enforceableCpu = caps.cpuQuotaSupported ? eligibleCpu : 0;
   const enforceableMem = caps.memoryMaxSupported ? eligibleMem : 0;
 
-  const busyGpuSet = new Set(committed.allocatedGpuIndices ?? []);
-  const eligibleGpus =
-    policy.enabled && policy.gpuEnabled && !hardBlocked
-      ? inventory.gpus.filter(
-          (g) =>
-            g.driverAvailable &&
-            g.runtimeSupported &&
-            !busyGpuSet.has(g.index) &&
-            (policy.approvedGpuIds?.length ? policy.approvedGpuIds.includes(g.deviceId) || policy.approvedGpuIds.includes(String(g.index)) : true),
-        )
-      : [];
-  const rawGpuMem = eligibleGpus.reduce((s, g) => s + (g.memoryTotalBytes ?? 0), 0);
-  const remainingGpuCap =
-    policy.maxGpuMemoryBytes && policy.maxGpuMemoryBytes > 0
-      ? Math.max(0, policy.maxGpuMemoryBytes - (committed.committedGpuMemoryBytes ?? 0))
-      : rawGpuMem;
-  const eligibleGpuMemoryBytes = Math.min(remainingGpuCap, rawGpuMem);
+  // GPU passthrough & VRAM isolation are unsupported/unvalidated in this release: fail closed cleanly
+  const eligibleGpus: ComputeNodeHardwareInventory['gpus'] = [];
+  const eligibleGpuMemoryBytes = 0;
 
   return {
     physicalCpuMillicores,

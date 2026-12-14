@@ -9,11 +9,11 @@ import { useComputeMigrations, useComputePool, useComputeWorkloads } from '../ap
 import { formatBytes } from '../compute-format';
 import { ComputeHeader } from './compute-header';
 
-const STRATEGIES: ComputeMigrationStrategy[] = [
-  'restart_relocation',
-  'stopped_container_relocation',
-  'checkpoint_relocation',
-  'kvm_vm_migration',
+const STRATEGY_OPTIONS: Array<{ value: ComputeMigrationStrategy; supported: boolean; labelKey: string }> = [
+  { value: 'restart_relocation', supported: true, labelKey: 'restart_relocation (Supported)' },
+  { value: 'stopped_container_relocation', supported: false, labelKey: 'stopped_container_relocation (Unsupported in this release)' },
+  { value: 'checkpoint_relocation', supported: false, labelKey: 'checkpoint_relocation — CRIU (Unsupported in this release)' },
+  { value: 'kvm_vm_migration', supported: false, labelKey: 'kvm_vm_migration (Unsupported in this release)' },
 ];
 
 export function ComputeMigrationsView() {
@@ -77,14 +77,14 @@ export function ComputeMigrationsView() {
     <section className="lg:col-start-2 lg:col-span-2 lg:row-start-1 flex min-h-0 flex-col gap-[0.9rem] overflow-y-auto pt-[0.35rem] pb-[1rem]">
       <ComputeHeader
         title={t('Supported Workload Relocation & Migration')}
-        subtitle={t('Inspect migration compatibility across connected peers, dry-run strategy gates (restart, stopped container image+workspace transfer, CRIU, KVM/libvirt), and monitor fenced ownership handoff.')}
+        subtitle={t('Verify compatibility and execute fenced restart-based relocation across connected peers. CRIU checkpoint, stopped-container, and live/cold VM migration remain disabled in this release.')}
       />
 
       {canManage && (
         <div className="rounded-card border border-line bg-panel p-[1rem]">
           <h2 className="text-[0.95rem] font-semibold text-white">{t('Plan or Execute Workload Migration')}</h2>
           <p className="mt-[0.2rem] text-[0.75rem] text-ink-3">
-            {t('Live checkpoint/restore and arbitrary live process migration remain fail-closed when CRIU or shared storage is absent.')}
+            {t('Only verified restart_relocation (with positive destination startup verification before source cleanup) is enabled. Checkpoint and VM migration strategies are disabled.')}
           </p>
           <div className="mt-[0.7rem] grid grid-cols-1 gap-[0.65rem] sm:grid-cols-3">
             <label className="block text-[0.78rem] text-ink-2">
@@ -124,9 +124,9 @@ export function ComputeMigrationsView() {
                 onChange={(e) => setStrategy(e.target.value as ComputeMigrationStrategy)}
                 className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white"
               >
-                {STRATEGIES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
+                {STRATEGY_OPTIONS.map((s) => (
+                  <option key={s.value} value={s.value} disabled={!s.supported}>
+                    {t(s.labelKey)}
                   </option>
                 ))}
               </select>

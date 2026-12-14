@@ -50,10 +50,17 @@ jobs:
 
       - name: Build packages and host-agent
         run: |
+          mkdir -p "$RUNNER_TEMP/compute-evidence"
           pnpm install --frozen-lockfile
           pnpm --filter @servix/types --filter @servix/validation --filter @servix/events --filter @servix/permissions --filter @servix/database --filter @servix/host-agent --filter @servix/api build
 
-      - name: Verify host-agent OS-level cgroups v2, runtime isolation & hardening tests (must have 0 skips)
+      - name: Verify Compute API unit tests (0 skips enforced)
+        run: |
+          pnpm --filter @servix/api exec vitest run --config vitest.unit.config.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/compute-evidence/api-unit.json"
+          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/compute-evidence/api-unit.json"
+
+      - name: Verify host-agent OS-level cgroups v2, runtime isolation, KVM & hardening tests (must have 0 skips)
         run: |
           pnpm --filter @servix/host-agent exec vitest run \
             test/compute-enforcement.test.ts \
@@ -61,8 +68,9 @@ jobs:
             test/compute-hardening.test.ts \
             test/compute-phase41.test.ts \
             test/compute-cgroup-race.test.ts \
-            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/host-agent-priv.json"
-          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/host-agent-priv.json"
+            test/compute-kvm-driver.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/compute-evidence/host-agent-priv.json"
+          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/compute-evidence/host-agent-priv.json"
 
       - name: Run privileged Phase 3, Phase 4, Phase 4.1, and Phase 5 Compute integration tests (0 skips enforced)
         run: |
@@ -78,22 +86,27 @@ jobs:
             test/compute-phase4.e2e.ts \
             test/compute-phase41.e2e.ts \
             test/compute-phase5.e2e.ts \
-            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/api-priv.json"
-          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/api-priv.json"
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/compute-evidence/api-priv.json"
+          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/compute-evidence/api-priv.json"
         env:
           TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
 
       - name: Run controlled Phase 5 cooperative benchmarks, kernel netem & production protection test
         if: inputs.run_benchmarks
         run: |
-          node scripts/test-compute-netem.mjs
-          node scripts/bench-compute-phase5.mjs
+          node scripts/test-compute-netem.mjs | tee "$RUNNER_TEMP/compute-evidence/netem-validation.json"
+          node scripts/bench-compute-phase5.mjs | tee "$RUNNER_TEMP/compute-evidence/bench-phase5.json"
 
-      - name: Run independent QEMU/KVM driver and 3-VM multi-kernel validation
+      - name: Run independent 3-VM QEMU/KVM multi-kernel distributed validation
         if: inputs.run_multi_vm_validation
         run: |
-          pnpm --filter @servix/host-agent exec vitest run \
-            test/compute-kvm-driver.test.ts \
-            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/host-agent-kvm.json"
-          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/host-agent-kvm.json"
-          node scripts/test-compute-multi-vm.mjs
+          test -e /dev/kvm || { echo "/dev/kvm required for 3-VM validation"; exit 1; }
+          node scripts/test-compute-multi-vm.mjs | tee "$RUNNER_TEMP/compute-evidence/multi-vm-validation.json"
+
+      - name: Upload privileged Compute validation evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: compute-privileged-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/compute-evidence/
+          retention-days: 30

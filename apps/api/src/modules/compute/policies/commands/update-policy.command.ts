@@ -23,6 +23,12 @@ export class UpdateComputePolicyCommand {
     const actor = currentActor();
     const current = await this.policyService.ensureLocalPolicy(orgId);
 
+    if (input.gpuEnabled === true) {
+      throw badRequest(
+        'GPU_EXECUTION_UNSUPPORTED',
+        'Hardware-enforced GPU compute contribution and VRAM isolation are unvalidated in this release; GPU sharing remains disabled',
+      );
+    }
     if (current.emergencyStopActive && input.enabled === true) {
       throw conflict(
         'EMERGENCY_STOP_ACTIVE',
@@ -82,6 +88,7 @@ export class UpdateComputePolicyCommand {
     });
 
     const applied = await this.policyService.syncPolicyToHostAgent(updated);
+    await this.policyService.refreshLocalSnapshot(orgId).catch(() => undefined);
     const reloaded = await this.prisma.computeContributionPolicy.findUniqueOrThrow({ where: { id: updated.id } });
 
     await this.db.computeProtectionEvent.create({

@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type {
-  ComputeMigrationCompatibilityReport,
-  ComputeMigrationDryRunView,
-  ComputeMigrationState,
-  ComputeMigrationStrategy,
-  ComputeMigrationTargetKind,
-  ComputeMigrationView,
+import {
+  SUPPORTED_COMPUTE_MIGRATION_STRATEGIES,
+  SUPPORTED_COMPUTE_MIGRATION_TARGET_KINDS,
+  type ComputeMigrationCompatibilityReport,
+  type ComputeMigrationDryRunView,
+  type ComputeMigrationState,
+  type ComputeMigrationStrategy,
+  type ComputeMigrationTargetKind,
+  type ComputeMigrationView,
 } from '@servix/types';
 import type { PlanComputeMigrationInput } from '@servix/validation';
 import { currentActor } from '../../../core/context/request-context.js';
@@ -79,12 +81,30 @@ export class ComputeWorkloadMigrationService {
     if (!prerequisites.destinationContributing) reasons.push('Destination peer is not contributing eligible capacity');
     if (!prerequisites.destinationProtectedOk) reasons.push('Destination node protection state blocks new migrations');
 
+    const isStrategySupported = (SUPPORTED_COMPUTE_MIGRATION_STRATEGIES as readonly string[]).includes(input.strategy);
+    const isTargetSupported = (SUPPORTED_COMPUTE_MIGRATION_TARGET_KINDS as readonly string[]).includes(input.targetKind);
+    prerequisites.strategyImplemented = isStrategySupported && isTargetSupported;
+    if (!isStrategySupported) {
+      reasons.push(
+        `Strategy "${input.strategy}" is disabled in this release (only verified restart_relocation is supported; CRIU checkpoint and VM live/cold migration paths are incomplete)`,
+      );
+    }
+    if (!isTargetSupported) {
+      reasons.push(
+        `Target kind "${input.targetKind}" cannot be automatically migrated in this release (only registered Servix workloads and stateless services support restart_relocation)`,
+      );
+    }
+    if (input.live) {
+      prerequisites.liveMigrationSupported = false;
+      reasons.push('Live process/container/VM memory migration is unsupported in this release');
+    }
+
     let requiredCpu = 500;
     let requiredMem = 128 * 1024 * 1024;
     let requiredStorage = 32 * 1024 * 1024;
     let estTransferBytes = 4096;
-    let targetCompatible = true;
-    let liveSupported = false;
+    let targetCompatible = isStrategySupported && isTargetSupported && !input.live;
+    const liveSupported = false;
 
     if (input.targetKind === 'workload') {
       const wl = await this.prisma.computeWorkload.findFirst({ where: { id: input.targetId, organizationId: orgId } });
@@ -92,9 +112,24 @@ export class ComputeWorkloadMigrationService {
       requiredCpu = wl.cpuMillicores;
       requiredMem = Number(wl.memoryBytes);
       requiredStorage = Number(wl.storageBytes);
-      estTransferBytes = Number(wl.storageBytes);
+      const artifactList = Array.isArray(wl.inputArtifacts) ? wl.inputArtifacts : [];
+      const declaredArtifactBytes = artifactList.reduce<number>(
+        (sum, item) => sum + Number((item as { sizeBytes?: number })?.sizeBytes ?? 0),
+        0,
+      );
+      estTransferBytes = declaredArtifactBytes;
+      prerequisites.sourceStateRelocatable = !['cancelled', 'failed', 'cancel_requested'].includes(wl.state);
+      prerequisites.runtimeSupported = Boolean(destNode?.inventory?.capabilities.dockerIsolationSupported && wl.runtime === 'docker');
       prerequisites.archCompatible = !wl.requiredArch || destNode?.inventory?.arch === wl.requiredArch;
       prerequisites.allowedDestination = !wl.allowedDestinations.length || wl.allowedDestinations.includes(peer.peerInstallationId);
+      if (!prerequisites.sourceStateRelocatable) {
+        targetCompatible = false;
+        reasons.push(`Source workload state "${wl.state}" cannot be relocated`);
+      }
+      if (!prerequisites.runtimeSupported) {
+        targetCompatible = false;
+        reasons.push(`Destination does not support runtime "${wl.runtime}"`);
+      }
       if (!prerequisites.archCompatible) {
         targetCompatible = false;
         reasons.push(`Architecture mismatch (needs ${wl.requiredArch})`);
@@ -116,12 +151,11 @@ export class ComputeWorkloadMigrationService {
         const ckptOk = wl.checkpointSupport !== 'none';
         prerequisites.criuAvailable = criuBoth;
         prerequisites.checkpointSupportedByWorkload = ckptOk;
+        targetCompatible = false;
         if (!criuBoth) {
-          targetCompatible = false;
           reasons.push('CRIU checkpoint/restore is not installed on source or destination host');
         }
         if (!ckptOk) {
-          targetCompatible = false;
           reasons.push('Workload does not declare checkpointSupport');
         }
       } else {
@@ -133,6 +167,7 @@ export class ComputeWorkloadMigrationService {
       if (!svc) throw notFound('Registered compute service');
       requiredCpu = svc.cpuMillicores;
       requiredMem = Number(svc.memoryBytes);
+      estTransferBytes = 0;
       const stateless = svc.stateOwnership === 'shared_stateless';
       prerequisites.statelessService = stateless;
       prerequisites.allowedDestination = !svc.allowedDestinations.length || svc.allowedDestinations.includes(peer.peerInstallationId);
@@ -149,13 +184,13 @@ export class ComputeWorkloadMigrationService {
         reasons.push('Services relocate via restart_relocation');
       }
     } else if (input.targetKind === 'container') {
+      targetCompatible = false;
       const cInfo = await this.hostAgent
         .get<{ name: string; running: boolean; memoryBytes: number; cpuMillicores: number }>(
           `/v1/compute/migrations/inspect-container?id=${encodeURIComponent(input.targetId)}`,
         )
         .catch(() => null);
       if (!cInfo) {
-        targetCompatible = false;
         reasons.push('Source container unavailable or protected from migration');
       } else {
         requiredCpu = cInfo.cpuMillicores;
@@ -164,25 +199,12 @@ export class ComputeWorkloadMigrationService {
           const criuBoth = Boolean(localNode?.inventory?.capabilities.criuAvailable && destNode?.inventory?.capabilities.criuAvailable);
           prerequisites.criuAvailable = criuBoth;
           if (!criuBoth) {
-            targetCompatible = false;
             reasons.push('CRIU checkpoint-restore unavailable on source or destination');
           }
-        } else if (input.strategy === 'stopped_container_relocation') {
-          prerequisites.containerStoppedOrStoppable = !cInfo.running || input.stopSourceAfterSuccess;
-          if (cInfo.running && !input.stopSourceAfterSuccess) {
-            targetCompatible = false;
-            reasons.push('Stopped container relocation requires container stopped state');
-          }
-        } else {
-          targetCompatible = false;
-          reasons.push(`Unsupported strategy "${input.strategy}" for container target`);
         }
       }
     } else if (input.targetKind === 'kvm_vm') {
-      if (input.strategy !== 'kvm_vm_migration') {
-        targetCompatible = false;
-        reasons.push('VM targets require strategy="kvm_vm_migration"');
-      }
+      targetCompatible = false;
       const vmInfo = await this.hostAgent
         .get<{ name: string; state: string; vcpus: number; maxMemoryKiB: number }>(
           `/v1/compute/migrations/inspect-vm?name=${encodeURIComponent(input.targetId)}`,
@@ -192,21 +214,13 @@ export class ComputeWorkloadMigrationService {
       prerequisites.sourceVmFound = Boolean(vmInfo);
       prerequisites.destinationKvmLibvirt = destKvm;
       if (!vmInfo) {
-        targetCompatible = false;
         reasons.push('Source KVM VM not found on libvirt');
       } else {
         requiredCpu = vmInfo.vcpus * 1000;
         requiredMem = vmInfo.maxMemoryKiB * 1024;
         estTransferBytes = Math.max(64 * 1024 * 1024, requiredMem);
-        if (input.live) {
-          prerequisites.liveSharedStorageVerified = false;
-          liveSupported = false;
-          targetCompatible = false;
-          reasons.push('Live KVM migration requires verified shared cluster storage & libvirt TLS channel (only offline/cold relocation supported)');
-        }
       }
       if (!destKvm) {
-        targetCompatible = false;
         reasons.push('Destination host lacks KVM/libvirt hypervisor support');
       }
     }
@@ -323,15 +337,21 @@ export class ComputeWorkloadMigrationService {
 
     const identity = await this.identityService.ensureIdentity(orgId);
     let destReservationId: string | null = null;
+    let createdDestWorkloadId: string | null = null;
+    let switchedOwnership = false;
     try {
-      if (input.targetKind === 'workload') {
+      if (input.targetKind === 'workload' && input.strategy === 'restart_relocation') {
         const srcWl = await this.prisma.computeWorkload.findFirstOrThrow({ where: { id: input.targetId, organizationId: orgId } });
+        if (['cancelled', 'failed', 'cancel_requested'].includes(srcWl.state)) {
+          throw conflict('SOURCE_NOT_RELOCATABLE', `Source workload in state "${srcWl.state}" cannot be relocated`);
+        }
         const freshCfg = await this.scheduler.ensureConfig(orgId);
         if (!freshCfg.resourceSharingEnabled || !freshCfg.migrationEnabled || freshCfg.configRevision !== cfg.configRevision) {
           throw conflict('SHARING_DISABLED_DURING_MIGRATION', 'Sharing or migration disabled before destination reservation');
         }
         await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'transferring' } });
-        // Submit fenced replacement workload pinned to destination peer, verify acceptance, THEN cancel source cleanly
+
+        // Submit fenced replacement workload pinned strictly to destination peer (zero retries / zero work stealing)
         const migratedWl = await this.orchestrator.submitWorkload(
           orgId,
           userId,
@@ -351,8 +371,8 @@ export class ComputeWorkloadMigrationService {
             memoryBytes: Number(srcWl.memoryBytes),
             storageBytes: Number(srcWl.storageBytes),
             pidsLimit: srcWl.pidsLimit,
-            gpuCount: srcWl.gpuCount,
-            gpuMemoryBytes: Number(srcWl.gpuMemoryBytes),
+            gpuCount: 0,
+            gpuMemoryBytes: 0,
             maxDurationSec: srcWl.maxDurationSec,
             priority: srcWl.priority,
             capabilities: ['remotely_executable', 'restartable', 'stateless'],
@@ -371,24 +391,149 @@ export class ComputeWorkloadMigrationService {
             preemptionBehavior: srcWl.preemptionBehavior as never,
             dataLocality: 'any',
           },
-          { deferDispatch: false },
+          { deferDispatch: true },
         );
+        createdDestWorkloadId = migratedWl.id;
 
         await this.prisma.computeMigration.update({
           where: { id: migration.id },
           data: {
             state: 'verifying_destination',
             newWorkloadId: migratedWl.id,
-            stateBytesTransferred: BigInt(preflight.compatibilityReport.estimatedTransferBytes),
           },
         });
 
-        // Switch & clean source only after destination workload creation & scheduling succeeded
-        await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'cleanup_source' } });
-        if (input.stopSourceAfterSuccess && !['completed', 'failed', 'cancelled'].includes(srcWl.state)) {
-          await this.orchestrator.cancelWorkload(orgId, srcWl.id).catch(() => undefined);
+        await this.orchestrator.rebalance(orgId, {
+          trigger: 'manual',
+          targetWorkloadId: migratedWl.id,
+          targetHint: peer.peerInstallationId,
+          refreshPeers: true,
+          maxDispatch: 1,
+        });
+
+        // Positively verify destination reservation, transfer, runtime startup, and actual execution on target peer
+        const verifyDeadline = Date.now() + Math.min(30_000, Math.max(10_000, srcWl.maxDurationSec * 1000));
+        let verifiedAttempt: { id: string; reservationId: string | null } | null = null;
+        let actualTransferredBytes = 0;
+        let lastObservedReason = 'Destination workload did not verify runtime startup before deadline';
+
+        while (Date.now() < verifyDeadline) {
+          const curMig = await this.prisma.computeMigration.findUnique({ where: { id: migration.id }, select: { state: true } });
+          if (curMig?.state === 'cancelled') {
+            throw conflict('MIGRATION_CANCELLED', 'Migration cancelled during destination verification');
+          }
+
+          const destWl = await this.prisma.computeWorkload.findUnique({
+            where: { id: migratedWl.id },
+            include: {
+              attempts: { orderBy: { attemptNumber: 'desc' } },
+              artifacts: true,
+            },
+          });
+          if (!destWl) {
+            throw conflict('DESTINATION_WORKLOAD_MISSING', 'Replacement workload record disappeared before verification');
+          }
+
+          const destAttempt = destWl.attempts.find((a) => a.executionInstallationId === peer.peerInstallationId);
+          if (destAttempt?.reservationId) {
+            destReservationId = destAttempt.reservationId;
+          }
+
+          if (['failed', 'cancelled', 'outcome_unknown', 'preempted'].includes(destWl.state)) {
+            lastObservedReason = destWl.failureReason ?? destAttempt?.failureReason ?? `Destination execution ended in "${destWl.state}"`;
+            throw problem(502, 'DESTINATION_VERIFICATION_FAILED', `${lastObservedReason}; source preserved`);
+          }
+          if (destAttempt && ['failed', 'rejected', 'preempted', 'cancelled'].includes(destAttempt.state)) {
+            lastObservedReason = destAttempt.failureReason ?? `Destination attempt entered "${destAttempt.state}"`;
+            throw problem(502, 'DESTINATION_VERIFICATION_FAILED', `${lastObservedReason}; source preserved`);
+          }
+          if (
+            destAttempt &&
+            destAttempt.reservationId &&
+            ['running', 'collecting_results', 'completed'].includes(destWl.state) &&
+            ['running', 'completed'].includes(destAttempt.state)
+          ) {
+            verifiedAttempt = { id: destAttempt.id, reservationId: destAttempt.reservationId };
+            const artifactBytes = destWl.artifacts.reduce((sum, art) => sum + Number(art.bytesTransferred), 0);
+            actualTransferredBytes = Math.max(Number(destWl.bytesTransferred ?? 0n), artifactBytes);
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 150));
         }
-      } else if (input.targetKind === 'service') {
+
+        if (!verifiedAttempt) {
+          throw problem(504, 'DESTINATION_VERIFICATION_TIMEOUT', `${lastObservedReason}; source preserved`);
+        }
+
+        // Ownership handoff only after destination execution is positively verified
+        switchedOwnership = true;
+        await this.prisma.computeMigration.update({
+          where: { id: migration.id },
+          data: {
+            state: 'switching',
+            reservationId: verifiedAttempt.reservationId,
+            stateBytesTransferred: BigInt(actualTransferredBytes),
+          },
+        });
+
+        await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'cleanup_source' } });
+        if (input.stopSourceAfterSuccess) {
+          const srcFresh = await this.prisma.computeWorkload.findFirst({ where: { id: srcWl.id, organizationId: orgId } });
+          if (srcFresh && !['completed', 'failed', 'cancelled'].includes(srcFresh.state)) {
+            let sourceCleanupVerified = false;
+            let sourceCleanupErr: string | null = null;
+            try {
+              await this.orchestrator.cancelWorkload(orgId, srcWl.id);
+              const stopDeadline = Date.now() + 12_000;
+              let lastStopState = 'unknown';
+              while (Date.now() < stopDeadline) {
+                const wlAfter = await this.prisma.computeWorkload.findUnique({
+                  where: { id: srcWl.id },
+                  select: { state: true, attempts: { select: { allocationId: true, state: true, cleanupStatus: true } } },
+                });
+                const allocIds = (wlAfter?.attempts ?? [])
+                  .map((a) => a.allocationId)
+                  .filter((id): id is string => Boolean(id));
+                const allocs = allocIds.length
+                  ? await this.prisma.computeAllocation.findMany({
+                      where: { id: { in: allocIds } },
+                      select: { state: true, cleanupStatus: true },
+                    })
+                  : [];
+                lastStopState = `wl=${wlAfter?.state ?? 'missing'}, allocs=${JSON.stringify(allocs)}`;
+                const noRunningAllocs = allocs.every(
+                  (al) => !['preparing', 'running', 'reconciling'].includes(al.state) && !['pending', 'reconciling', 'failed'].includes(al.cleanupStatus),
+                );
+                if (wlAfter && ['cancelled', 'completed'].includes(wlAfter.state) && noRunningAllocs) {
+                  sourceCleanupVerified = true;
+                  break;
+                }
+                await new Promise((r) => setTimeout(r, 150));
+              }
+              if (!sourceCleanupVerified) {
+                sourceCleanupErr = `Destination verified active, but source workload termination/cleanup did not verify within 12s (${lastStopState})`;
+              }
+            } catch (cleanupErr) {
+              sourceCleanupErr = `Destination verified active, but source cancellation failed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`;
+            }
+            if (!sourceCleanupVerified) {
+              const unresolved = await this.prisma.computeMigration.update({
+                where: { id: migration.id },
+                data: { state: 'failed', error: sourceCleanupErr, completedAt: new Date() },
+              });
+              this.bus.emit('compute.migration_completed', {
+                orgId,
+                actor: currentActor(),
+                migrationId: unresolved.id,
+                strategy: unresolved.strategy,
+                state: 'failed',
+                durationMs: null,
+              });
+              return this.getMigration(orgId, unresolved.id);
+            }
+          }
+        }
+      } else if (input.targetKind === 'service' && input.strategy === 'restart_relocation') {
         const svc = await this.prisma.computeRegisteredService.findFirstOrThrow({
           where: { id: input.targetId, organizationId: orgId },
           include: { replicas: true },
@@ -402,18 +547,32 @@ export class ComputeWorkloadMigrationService {
         if (!newRemote) {
           throw problem(502, 'DESTINATION_HEALTH_FAILED', 'Destination service replica failed health verification; source preserved');
         }
+        switchedOwnership = true;
         await this.prisma.computeMigration.update({
           where: { id: migration.id },
-          data: { state: 'switching', reservationId: newRemote.reservationId ?? null },
+          data: { state: 'switching', reservationId: newRemote.reservationId ?? null, stateBytesTransferred: 0n },
         });
         destReservationId = newRemote.reservationId ?? null;
+        await this.prisma.computeMigration.update({ where: { id: migration.id }, data: { state: 'cleanup_source' } });
         if (input.stopSourceAfterSuccess) {
-          for (const localRep of svc.replicas.filter((r) => r.isLocal && ['starting', 'healthy', 'degraded'].includes(r.state))) {
-            await this.serviceReplication.drainAndStopReplica(orgId, localRep.id, 'drain').catch(() => undefined);
+          try {
+            for (const localRep of svc.replicas.filter((r) => r.isLocal && ['starting', 'healthy', 'degraded'].includes(r.state))) {
+              await this.serviceReplication.drainAndStopReplica(orgId, localRep.id, 'drain');
+            }
+          } catch (drainErr) {
+            const unresolved = await this.prisma.computeMigration.update({
+              where: { id: migration.id },
+              data: {
+                state: 'failed',
+                error: `Destination service replica is healthy, but local source replica drain failed: ${drainErr instanceof Error ? drainErr.message : String(drainErr)}`,
+                completedAt: new Date(),
+              },
+            });
+            return this.getMigration(orgId, unresolved.id);
           }
         }
       } else {
-        throw badRequest('UNSUPPORTED_MIGRATION_EXECUTION', `Automated execution for targetKind=${input.targetKind} requires verified shared storage/image store`);
+        throw badRequest('UNSUPPORTED_MIGRATION_EXECUTION', `Strategy "${input.strategy}" for targetKind="${input.targetKind}" is disabled in this release`);
       }
 
       const done = await this.prisma.computeMigration.update({
@@ -431,28 +590,34 @@ export class ComputeWorkloadMigrationService {
       return this.getMigration(orgId, done.id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (destReservationId) {
-        await this.peerClient
-          .callTrustedPeer({
-            identity,
-            peer,
-            method: 'POST',
-            path: `/api/v1/connect/peer/compute/reservations/${destReservationId}/release`,
-            body: {},
-            timeoutMs: 6_000,
-          })
-          .catch(() => undefined);
+      if (!switchedOwnership) {
+        if (createdDestWorkloadId) {
+          await this.orchestrator.cancelWorkload(orgId, createdDestWorkloadId).catch(() => undefined);
+        }
+        if (destReservationId) {
+          await this.peerClient
+            .callTrustedPeer({
+              identity,
+              peer,
+              method: 'POST',
+              path: `/api/v1/connect/peer/compute/reservations/${destReservationId}/release`,
+              body: {},
+              timeoutMs: 6_000,
+            })
+            .catch(() => undefined);
+        }
       }
+      const nextState: ComputeMigrationState = switchedOwnership ? 'failed' : 'rolled_back';
       await this.prisma.computeMigration.update({
         where: { id: migration.id },
-        data: { state: 'rolled_back', error: msg, completedAt: new Date() },
+        data: { state: nextState, error: msg, completedAt: new Date() },
       });
       this.bus.emit('compute.migration_completed', {
         orgId,
         actor: currentActor(),
         migrationId: migration.id,
         strategy: migration.strategy,
-        state: 'rolled_back',
+        state: nextState,
         durationMs: null,
       });
       return this.getMigration(orgId, migration.id);
@@ -462,12 +627,15 @@ export class ComputeWorkloadMigrationService {
   async cancelMigration(orgId: string, migrationId: string): Promise<ComputeMigrationView> {
     const row = await this.prisma.computeMigration.findFirst({ where: { id: migrationId, organizationId: orgId } });
     if (!row) throw notFound('Compute migration');
-    if (['completed', 'rolled_back', 'failed', 'cancelled'].includes(row.state)) {
+    if (['switching', 'cleanup_source', 'completed', 'rolled_back', 'failed', 'cancelled', 'preflight_failed'].includes(row.state)) {
       return this.getMigration(orgId, row.id);
+    }
+    if (row.newWorkloadId) {
+      await this.orchestrator.cancelWorkload(orgId, row.newWorkloadId).catch(() => undefined);
     }
     await this.prisma.computeMigration.update({
       where: { id: row.id },
-      data: { state: 'cancelled', error: 'Cancelled by administrator', completedAt: new Date() },
+      data: { state: 'cancelled', error: 'Cancelled by administrator prior to switch', completedAt: new Date() },
     });
     return this.getMigration(orgId, row.id);
   }

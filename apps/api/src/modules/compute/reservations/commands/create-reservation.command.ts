@@ -240,28 +240,9 @@ export class CreateComputeReservationCommand {
 
             const requestedGpus = opts.input.gpuCount ?? 0;
             const requestedGpuMem = opts.input.gpuMemoryBytes ?? 0;
-            let chosenGpuIndices: number[] = [];
+            const chosenGpuIndices: number[] = [];
             if (requestedGpus > 0 || requestedGpuMem > 0) {
-              if (!isSelfOrigin && !policy.gpuEnabled) {
-                return failReject('GPU_CONTRIBUTION_DISABLED');
-              }
-              if ((cap.eligibleGpuCount ?? 0) < Math.max(1, requestedGpus)) {
-                return failReject(`INSUFFICIENT_GPU (requested=${Math.max(1, requestedGpus)}, eligible=${cap.eligibleGpuCount ?? 0})`);
-              }
-              if ((cap.eligibleGpuMemoryBytes ?? 0) < requestedGpuMem) {
-                return failReject(`INSUFFICIENT_GPU_MEMORY (requested=${requestedGpuMem}, eligible=${cap.eligibleGpuMemoryBytes ?? 0})`);
-              }
-              const freeGpus = (inventory?.gpus ?? []).filter(
-                (g) =>
-                  g.driverAvailable &&
-                  g.runtimeSupported &&
-                  !allocatedGpuSet.has(g.index) &&
-                  (policy.approvedGpuIds.length ? policy.approvedGpuIds.includes(g.deviceId) || policy.approvedGpuIds.includes(String(g.index)) : true),
-              );
-              if (freeGpus.length < Math.max(1, requestedGpus)) {
-                return failReject('INSUFFICIENT_GPU_DEVICES');
-              }
-              chosenGpuIndices = freeGpus.slice(0, Math.max(1, requestedGpus)).map((g) => g.index);
+              return failReject('GPU_EXECUTION_UNSUPPORTED');
             }
 
             const accepted = await tx.computeReservation.create({

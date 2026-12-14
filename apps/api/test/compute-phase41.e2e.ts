@@ -851,6 +851,7 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
       nodeB!.proc = await launchApiProcess(nodeB!.dbUrl, nodeB!.redisDbIndex, haB!, 'B', nodeB!.port);
       const afterRestartB = await nodeB!.client.get('/compute/scheduler');
       expect(afterRestartB.body.resourceSharingEnabled).toBe(true);
+      await nodeB!.client.get('/compute/pool?refresh=1');
 
       await nodeC!.client.put('/compute/sharing', { resourceSharingEnabled: true });
       await nodeA!.client.put('/compute/sharing', { resourceSharingEnabled: true });

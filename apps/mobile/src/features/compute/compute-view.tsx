@@ -619,7 +619,7 @@ export function ComputeView() {
                   onValueChange={(v) => updateSchedMut.mutate({ serviceLoadBalancingEnabled: v })}
                 />
                 <Switch
-                  label={t('Enable Workload Relocation / Migration')}
+                  label={t('Enable Restart-Based Workload Relocation')}
                   value={Boolean(schedQ.data.migrationEnabled)}
                   disabled={!canManageSched}
                   onValueChange={(v) => updateSchedMut.mutate({ migrationEnabled: v })}
@@ -691,7 +691,7 @@ export function ComputeView() {
         {tab === 'migrations' ? (
           <Section title={t('Workload Migrations — {name}', { name: targetName })}>
             {(migrationsQ.data ?? []).length === 0 ? (
-              <EmptyState title={t('No workload migrations recorded')} description={t('Supported workload relocation compatibility runs and fenced transfers appear here.')} />
+              <EmptyState title={t('No workload migrations recorded')} description={t('Verified restart-based relocation compatibility runs and transfers appear here. Checkpoint and VM migration remain disabled.')} />
             ) : (
               (migrationsQ.data ?? []).map((m) => (
                 <Card key={m.id} style={styles.cardGap}>

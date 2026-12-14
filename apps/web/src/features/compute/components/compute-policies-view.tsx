@@ -43,9 +43,6 @@ export function ComputePoliciesView() {
   const [scheduleTz, setScheduleTz] = useState('UTC');
   const [allowDocker, setAllowDocker] = useState(false);
   const [allowKvm, setAllowKvm] = useState(false);
-  const [gpuEnabled, setGpuEnabled] = useState(false);
-  const [maxGpuMemGib, setMaxGpuMemGib] = useState(0);
-  const [approvedGpuIds, setApprovedGpuIds] = useState('');
   const [allowImagePull, setAllowImagePull] = useState(false);
   const [approvedRegistries, setApprovedRegistries] = useState('');
   const [approvedImagePatterns, setApprovedImagePatterns] = useState('');
@@ -69,9 +66,6 @@ export function ComputePoliciesView() {
     setScheduleTz(p.scheduleTimezone);
     setAllowDocker(p.allowedRuntimes.includes('docker'));
     setAllowKvm(p.allowedRuntimes.includes('kvm_libvirt'));
-    setGpuEnabled(Boolean(p.gpuEnabled));
-    setMaxGpuMemGib(Math.round(((p.maxGpuMemoryBytes ?? 0) / GiB) * 100) / 100);
-    setApprovedGpuIds((p.approvedGpuIds ?? []).join(', '));
     setAllowImagePull(Boolean(p.allowImagePull));
     setApprovedRegistries((p.approvedRegistries ?? []).join(', '));
     setApprovedImagePatterns((p.approvedImagePatterns ?? []).join(', '));
@@ -108,9 +102,9 @@ export function ComputePoliciesView() {
         approvedStoragePaths: storagePaths.length ? storagePaths : ['/var/lib/servix/compute'],
         criticalServices: services,
         scheduleTimezone: scheduleTz || 'UTC',
-        gpuEnabled,
-        maxGpuMemoryBytes: Math.max(0, Math.round(maxGpuMemGib * GiB)),
-        approvedGpuIds: approvedGpuIds.split(',').map((s) => s.trim()).filter(Boolean),
+        gpuEnabled: false,
+        maxGpuMemoryBytes: 0,
+        approvedGpuIds: [],
         allowImagePull,
         approvedRegistries: approvedRegistries.split(',').map((s) => s.trim()).filter(Boolean),
         approvedImagePatterns: approvedImagePatterns.split(',').map((s) => s.trim()).filter(Boolean),
@@ -347,39 +341,36 @@ export function ComputePoliciesView() {
                 {t('Allow disposable KVM/libvirt VM workload runtime (isolated QEMU guest overlay)')}
               </label>
 
-              <label className="flex items-center gap-[0.45rem] text-[0.8rem] text-ink sm:col-span-2">
+              <label className="flex items-center gap-[0.45rem] text-[0.8rem] text-ink-3 sm:col-span-2">
                 <input
                   type="checkbox"
-                  checked={gpuEnabled}
-                  disabled={!canManage}
-                  onChange={(e) => setGpuEnabled(e.target.checked)}
-                  className="h-[0.95rem] w-[0.95rem] accent-brand"
+                  checked={false}
+                  disabled
+                  className="h-[0.95rem] w-[0.95rem] accent-brand opacity-50"
                 />
-                {t('Enable Opt-In GPU Contribution Accounting (Disabled by Default)')}
+                {t('GPU Compute Contribution & Remote VRAM Pooling (Unsupported in this release — hardware device passthrough & VRAM isolation unvalidated)')}
               </label>
 
-              <label className="block text-[0.78rem] text-ink-2">
-                {t('Max GPU Memory Cap (GiB)')}
+              <label className="block text-[0.78rem] text-ink-3">
+                {t('Max GPU Memory Cap (GiB) — Disabled')}
                 <input
                   type="number"
                   min={0}
                   step={0.5}
-                  value={maxGpuMemGib}
-                  disabled={!canManage || !gpuEnabled}
-                  onChange={(e) => setMaxGpuMemGib(Number(e.target.value))}
-                  className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.84rem] text-white"
+                  value={0}
+                  disabled
+                  className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.84rem] text-ink-3 opacity-60"
                 />
               </label>
 
-              <label className="block text-[0.78rem] text-ink-2 sm:col-span-2">
-                {t('Approved GPU Device IDs (comma-separated)')}
+              <label className="block text-[0.78rem] text-ink-3 sm:col-span-2">
+                {t('Approved GPU Device IDs — Disabled')}
                 <input
                   type="text"
-                  value={approvedGpuIds}
-                  disabled={!canManage || !gpuEnabled}
-                  placeholder="gpu-0, pci-0000:01:00.0"
-                  onChange={(e) => setApprovedGpuIds(e.target.value)}
-                  className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.84rem] text-white"
+                  value=""
+                  disabled
+                  placeholder={t('Hardware-dependent; disabled in this release')}
+                  className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.84rem] text-ink-3 opacity-60"
                 />
               </label>
 

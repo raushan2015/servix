@@ -131,7 +131,7 @@ export function ComputeNodesView() {
                           <div key={g.deviceId} className="mt-[0.35rem] border-t border-line pt-[0.3rem]">
                             <div className="text-white">{g.vendor} {g.model}</div>
                             <div className="text-[0.7rem] text-muted">
-                              {t('VRAM: {tot} · Contribution disabled by default', { tot: formatBytes(g.memoryTotalBytes) })}
+                              {t('Detected VRAM: {tot} · Remote GPU execution & VRAM pooling unsupported', { tot: formatBytes(g.memoryTotalBytes) })}
                             </div>
                           </div>
                         ))

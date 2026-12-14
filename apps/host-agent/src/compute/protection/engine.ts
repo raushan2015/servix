@@ -301,12 +301,26 @@ export class ComputeProtectionEngine {
         return false;
       }
     }
-    if (spec.selfOrigin === true && !this.policy.enabled) {
-      return this.state !== 'restricted';
+    if (spec.selfOrigin === true) {
+      if (this.state === 'restricted') return false;
+      if (!this.policy.enabled) return true;
+      return (
+        this.lastAppliedEnforcement?.verified === true &&
+        spec.cpuMillicores <= this.policy.maxCpuMillicores &&
+        spec.memoryBytes <= this.policy.maxMemoryBytes &&
+        spec.maxStorageBytes <= (this.policy.maxStorageBytes ?? 0) &&
+        spec.pidsLimit <= this.policy.maxPids
+      );
     }
-    return this.policy.enabled && this.state === 'normal' &&
-      this.lastAppliedEnforcement?.verified === true && spec.cpuMillicores <= this.policy.maxCpuMillicores &&
-      spec.memoryBytes <= this.policy.maxMemoryBytes && spec.maxStorageBytes <= (this.policy.maxStorageBytes ?? 0) && spec.pidsLimit <= this.policy.maxPids;
+    return (
+      this.policy.enabled &&
+      (this.state === 'normal' || this.state === 'throttling' || this.state === 'recovering') &&
+      this.lastAppliedEnforcement?.verified === true &&
+      spec.cpuMillicores <= this.policy.maxCpuMillicores &&
+      spec.memoryBytes <= this.policy.maxMemoryBytes &&
+      spec.maxStorageBytes <= (this.policy.maxStorageBytes ?? 0) &&
+      spec.pidsLimit <= this.policy.maxPids
+    );
   }
 
   reconcileOnStartup() {
@@ -527,7 +541,7 @@ export class ComputeProtectionEngine {
             : 1.0;
 
       const cpuCritThreshold = Math.min(95, 100 - this.policy.minCpuHeadroomPct * 0.5);
-      const cpuWarnThreshold = Math.max(20, 100 - this.policy.minCpuHeadroomPct - 15 * modeMult);
+      const cpuWarnThreshold = Math.max(20, 100 - this.policy.minCpuHeadroomPct - Math.round(15 / modeMult));
       const memCritBytes = this.policy.minAvailableMemoryBytes;
       const memWarnBytes = Math.round(memCritBytes * 1.25);
 

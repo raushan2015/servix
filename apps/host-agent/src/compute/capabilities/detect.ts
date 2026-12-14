@@ -122,6 +122,7 @@ export async function detectComputeCapabilities(): Promise<ComputeEnforcementCap
   if (!restrictedHostSupported) unsupportedReasons.push('host_cgroup_enforcement_unavailable');
 
   unsupportedReasons.push('network_bandwidth_enforcement_not_enabled');
+  unsupportedReasons.push('gpu_runtime_attachment_unvalidated');
 
   return {
     cgroupsVersion,
