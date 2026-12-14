@@ -5,8 +5,8 @@
 <h1 align="center">SERVIX by TECHSHAN</h1>
 
 <p align="center">
-  Self-hosted Linux server management panel &amp; mobile app with a built-in AI server assistant.<br />
-  Manage containers, virtual machines, storage, files, networking, security, and system services from your browser, phone, or Telegram — your data stays on your own machine.
+  Self-hosted Linux server management panel &amp; mobile app with multi-server Connect, opt-in cooperative Compute, and a built-in AI server assistant.<br />
+  Manage containers, virtual machines, storage, files, networking, security, peer servers, and distributed workloads from your browser, phone, or Telegram — your data stays on your own machine.
 </p>
 
 <p align="center">
@@ -65,6 +65,23 @@ Almost everything you would otherwise do over SSH, backed by live host telemetry
 | **Automation** | Reusable scripts, cron schedules, and live execution history. |
 | **Server Settings (23 sections)** | System, Network (interfaces, routes, DNS, Tailscale, WireGuard, Wi-Fi), Security (UFW firewall, Fail2ban, AppArmor/SELinux), Remote Access (SSH/SFTP keys & sessions), Services (`systemd`), Processes, Packages & Updates, Scheduled Jobs, Logs, Monitoring & Alerts (rules & channels), Diagnostics, Backup & Recovery, Boot & Kernel (GRUB), Certificates (TLS), Configuration Files, DNS & Host Resolution, Time Synchronization (NTP), UPS, Users & Groups, Server Tools, and Advanced (`sysctl`, THP, page cache). |
 
+### Multi-Server Management (**Servix Connect**)
+
+Pair multiple independent Servix Linux servers into a single federated view without a mandatory central controller or shared database:
+
+- **Encrypted Peer Transport:** Persistent installation identities with Ed25519 + HMAC-SHA256 request signing and AES-256-GCM transport sealing over direct LAN/VPN/HTTPS links.
+- **Granular Delegated Permissions & Step-Up:** Per-peer allowlisted scopes, delegated operator mappings, and global server selector across web and mobile.
+- **Remote Operations:** Monitor remote telemetry and manage Docker containers, KVM VMs, interactive terminals, encrypted file transfers, system settings, cron automations, AI Chat, and AI Agents across trusted peers with operation tracking.
+
+### Cooperative Resource Sharing (**Servix Compute**)
+
+Optional, administrator-controlled distributed execution so connected Linux servers can safely assist one another when demand spikes:
+
+- **Disabled by Default & Local Ownership:** Every installation starts with `resourceSharingEnabled` and all sub-controls `OFF`. Production protection runs autonomously inside `apps/host-agent` to throttle shared budgets, reclaim capacity, or trigger an immediate emergency stop even if the control plane is unreachable.
+- **OS-Level Enforcement & Sandboxing:** Enforces Linux `cgroups v2` (`cpu.max`, `memory.max`, `memory.swap.max`, `io.max`, `pids.max`) and `systemd` slices (`servix-compute.slice`) across isolated `docker` (pinned digests) and disposable `kvm_libvirt` QEMU/KVM micro-VMs.
+- **Network-Aware Scheduling & Workload Splitting:** Evaluates live peer RTT, throughput, and cached dependencies via SHA-256 chunked artifact streaming before push offloading, work stealing, or partitioning compatible jobs across 5 built-in adapters (`dataset_processing`, `image_processing`, `media_processing` FFmpeg, `scientific_processing`, `file_processing`).
+- **Stateless Service Replication & Supported Migration:** Replicates explicitly stateless HTTP services with authenticated L7 ingress routing (`/api/v1/compute/services/:id/ingress`) and supports destination-verified `restart_relocation` migration. Unimplemented live CRIU / VM migrations and GPU compute / VRAM pooling remain disabled fail-closed.
+
 ### AI on Your Server
 
 Runs directly on your machine using the AI agent subscriptions you already pay for.
@@ -79,7 +96,7 @@ Runs directly on your machine using the AI agent subscriptions you already pay f
 `apps/mobile` is a full Expo (SDK 58 / React Native) companion app built for managing one or more Servix servers from anywhere:
 
 - Connects directly to any Servix panel URL (LAN, Tailscale, WireGuard, or HTTPS domain) with isolated per-server credentials stored in SecureStore/Keychain.
-- Full feature parity across Dashboard, Terminal, File Manager, Storage, Docker, Virtual Machines, SMB Shares, Automation, AI Chat, AI Agents, Skills, Notifications, Panel Settings, and all Server Settings pages.
+- Full feature parity across Dashboard, Terminal, File Manager, Storage, Docker, Virtual Machines, SMB Shares, Automation, **Systems (Servix Connect)**, **Compute**, AI Chat, AI Agents, Skills, Notifications, Panel Settings, and all Server Settings pages.
 - Biometric / device passcode App Lock, offline query caching, and push/in-app notifications.
 
 ### Security, Accounts & Localization
@@ -218,6 +235,14 @@ pnpm typecheck         # TypeScript checks across all workspaces (incl. API Open
 pnpm lint              # oxlint across the monorepo
 pnpm test              # run test suites
 ```
+
+---
+
+## Documentation
+
+- [Servix Connect Specification](docs/SERVIX-CONNECT.md) & [Phase 2](docs/SERVIX-CONNECT-PHASE2.md)
+- [Servix Compute Architecture](docs/SERVIX-COMPUTE.md) · [Final Acceptance & Operations Runbook](docs/SERVIX-COMPUTE-FINAL.md) · [Security Threat Model](docs/SERVIX-COMPUTE-SECURITY.md)
+- [Backend Architecture](docs/BACKEND-ARCHITECTURE.md)
 
 ---
 
