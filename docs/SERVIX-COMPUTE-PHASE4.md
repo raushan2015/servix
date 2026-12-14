@@ -1,7 +1,7 @@
 # Servix Compute — Phase 4 Implementation Specification & Progress Checklist
 
 Author: Raushan  
-License: Apache 2.0  
+License: AGPL-3.0-only  
 Base Commit: `5601404a2efb4308e1773073c54043a955d5532b` (Phase 3)  
 
 ---

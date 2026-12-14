@@ -176,4 +176,4 @@ TEST_DATABASE_URL="postgresql://..." TEST_REDIS_URL="redis://..." pnpm --filter 
 
 ## License
 
-By contributing to SERVIX, you agree that your contributions will be licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
+By contributing to SERVIX, you agree that your contributions will be licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0-only)** — see [LICENSE](LICENSE).

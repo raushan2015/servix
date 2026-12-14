@@ -208,7 +208,7 @@ export function AppSettingsView() {
           />
           <ListRow
             title={t('License')}
-            subtitle={t('Apache-2.0 · Free & Open Source')}
+            subtitle={t('AGPL-3.0-only · Free & Open Source')}
             leading={<Scale size={18} color={colors.brand2} />}
           />
         </Card>

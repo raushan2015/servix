@@ -1,7 +1,7 @@
 # Servix Compute — Phase 5: Intelligent Workload Splitting, Adaptive Resource Sharing & Phase 4.1 Completion
 
 Author: Raushan  
-License: Apache 2.0  
+License: AGPL-3.0-only  
 Branch: `dev`  
 Baseline Commit: `251aa66f7488a409883d2d30ee69b3b1924a6779`  
 Prisma Migration: `packages/database/prisma/migrations/20261215000000_servix_compute_phase5/migration.sql`

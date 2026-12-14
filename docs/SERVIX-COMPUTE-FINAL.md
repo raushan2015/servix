@@ -1,7 +1,7 @@
 # Servix Compute — Final Phase: Acceptance Report, Release Hardening & Operations
 
 Author: Raushan  
-License: Apache 2.0  
+License: AGPL-3.0-only  
 Branch: `dev`  
 Latest Compute Migration: `20261216000000_servix_compute_final`  
 

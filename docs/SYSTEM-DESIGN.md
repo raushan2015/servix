@@ -126,7 +126,7 @@ the person connected.
   `servix backup` and `servix restore` do the copy and the way back by hand; the host agent makes a copy once a
   day by itself, and Settings › Database lists the copies and starts one. The newest seven are kept.
 - Every push to `main` is tagged and published as the newest release; work happens on `dev`.
-- Servix is free, open-source software (Apache-2.0) with no trial limits or license keys.
+- Servix is free, open-source software (AGPL-3.0-only) with no trial limits or license keys.
 
 ## 8. Data
 

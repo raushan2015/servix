@@ -1,7 +1,7 @@
 # Servix Compute — Security Architecture & Threat Model
 
 Author: Raushan  
-License: Apache 2.0
+License: AGPL-3.0-only
 
 ---
 

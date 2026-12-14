@@ -1,7 +1,7 @@
 # Servix Compute — Phase 3 Implementation Plan & Checklist
 
 Author: Raushan  
-License: Apache 2.0  
+License: AGPL-3.0-only  
 Branch: `dev`
 
 ---

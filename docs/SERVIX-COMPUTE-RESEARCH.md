@@ -1,14 +1,14 @@
 # Servix Compute — Open-Source Architecture & Mechanism Research
 
 Author: Raushan  
-License: Apache 2.0  
+License: AGPL-3.0-only  
 Module: Servix Compute (Phase 3 — Resource Pool, Resource Enforcement & Production Protection)
 
 ---
 
 ## 1. Executive Summary
 
-Before implementing Servix Compute Phase 3, eight reference open-source systems and kernel subsystems were researched at the source-code, configuration, test, and licensing levels. Servix is a lightweight, self-hosted, peer-to-peer server management platform (Apache 2.0) written in TypeScript/Node.js (`apps/api`, `apps/host-agent`, `apps/worker`, `apps/web`, `apps/mobile`) backed by PostgreSQL, Prisma, and Redis.
+Before implementing Servix Compute Phase 3, eight reference open-source systems and kernel subsystems were researched at the source-code, configuration, test, and licensing levels. Servix is a lightweight, self-hosted, peer-to-peer server management platform (AGPL-3.0-only) written in TypeScript/Node.js (`apps/api`, `apps/host-agent`, `apps/worker`, `apps/web`, `apps/mobile`) backed by PostgreSQL, Prisma, and Redis.
 
 **Primary Architectural Synthesis:**
 1. **Owner-first policy model (from HTCondor):** Every node owns its hardware, starts with contribution disabled, and evaluates local admission, throttling, preemption/reclamation, and recovery hysteresis autonomously without trusting external schedulers.
@@ -47,7 +47,7 @@ Before implementing Servix Compute Phase 3, eight reference open-source systems 
 
 ### 2.2 HashiCorp Nomad (`hashicorp/nomad`)
 
-- **License:** **Business Source License (BSL) v1.1** (since Nomad v1.6.1+; older versions MPL 2.0). **Strict policy:** Do NOT copy or vendor Nomad source code into Servix (Apache 2.0). Use purely as an architectural reference.
+- **License:** **Business Source License (BSL) v1.1** (since Nomad v1.6.1+; older versions MPL 2.0). **Strict policy:** Do NOT copy or vendor Nomad source code into Servix (AGPL-3.0-only). Use purely as an architectural reference.
 - **Documentation & Source Areas Inspected:**
   - Client Configuration & Resource Specification (`job-specification/resources`)
   - `client/fingerprint/` (host hardware, OS, and driver capability discovery)
@@ -61,7 +61,7 @@ Before implementing Servix Compute Phase 3, eight reference open-source systems 
   - Host capability fingerprinting (`apps/host-agent/src/compute/capabilities/`) that fails closed on missing controllers.
   - Clear distinction in UI and API between `physicalCapacity`, `effectiveCapacity`, `reservedHeadroom`, `maxContribution`, `committed`, `pendingReservations`, and `eligibleCapacity`.
 - **Rejected:**
-  - Importing or translating Nomad Go code (license incompatibility with Apache 2.0 and unnecessary Go daemon dependency).
+  - Importing or translating Nomad Go code (license incompatibility with AGPL-3.0-only and unnecessary Go daemon dependency).
   - Raft/Serf cluster consensus (explicitly out of scope).
 
 ---

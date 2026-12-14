@@ -11,7 +11,7 @@ import { t, tk } from '@/lib/i18n';
 export const metadata: Metadata = { title: 'Create your account' };
 
 const FEATURES: [LucideIcon, string, string][] = [
-  [Rocket, tk('Free & Open Source'), tk('Apache-2.0 licensed with full access to every feature')],
+  [Rocket, tk('Free & Open Source'), tk('AGPL-3.0-only licensed with full access to every feature')],
   [Server, tk('Server Management'), tk('Docker, VMs, files, storage and more')],
   [Users, tk('AI Assistant'), tk('Ask in your own words, it manages the server')],
   [ShieldCheck, tk('Runs on Your Server'), tk('Your data stays on it')],

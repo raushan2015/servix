@@ -1,7 +1,7 @@
 # Servix Compute — Architecture & Specification
 
 Author: Raushan  
-License: Apache 2.0  
+License: AGPL-3.0-only  
 Compute Protocol Version: `1.0` (over Servix Connect `2.0`)
 
 ---

@@ -2,7 +2,7 @@
   "name": "servix",
   "private": true,
   "description": "Servix \u2014 server management panel with an AI assistant built in",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.6.0",
   "engines": {
     "node": ">=24"

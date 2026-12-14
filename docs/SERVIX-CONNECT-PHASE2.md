@@ -1,7 +1,7 @@
 # Servix Connect — Phase 2: Remote Administration & Server Management Architecture
 
 Author: Raushan  
-License: Apache 2.0  
+License: AGPL-3.0-only  
 Protocol version: `2.0` (backward-compatible with `1.0`)
 
 ---

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/raushan2015/servix">github.com/raushan2015/servix</a></strong> · Free &amp; Open Source (Apache-2.0) · Self-Hosted
+  <strong><a href="https://github.com/raushan2015/servix">github.com/raushan2015/servix</a></strong> · Free &amp; Open Source (AGPL-3.0-only) · Self-Hosted
 </p>
 
 ```bash
@@ -254,7 +254,7 @@ Community contributions are welcome! Whether you want to report a bug, suggest a
 
 ## License & Privacy
 
-Servix is free and open-source software licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
+Servix is free and open-source software licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0-only)** — see [LICENSE](LICENSE).
 
 - Every feature is unlocked with no trial limits, license keys, or subscriptions.
 - **Privacy:** Your server data, files, credentials, account names, and AI conversations stay on your own server. The panel only checks GitHub Releases metadata when checking for Servix updates.
@@ -273,4 +273,4 @@ If you find Servix useful, consider supporting development:
 
 [support@techshan.app](mailto:support@techshan.app) · [Terms](https://techshan.app/terms) · [Privacy](https://techshan.app/privacy)
 
-© 2026 Raushan Kumar Chaudhary (TECHSHAN). Licensed under the Apache License 2.0.
+© 2026 Raushan Kumar Chaudhary (TECHSHAN). Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).

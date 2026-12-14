@@ -55,7 +55,7 @@ export function RegisterForm() {
         <Gift className="h-[3.4rem] w-[3.4rem] shrink-0 text-white" strokeWidth={1.3} />
         <div className="ml-[1.5rem] flex-1">
           <p className="text-[1.45rem] font-semibold text-white">{tr('Free & Open Source Server Panel')}</p>
-          <p className="mt-[0.3rem] text-[0.9rem] text-white/90">{tr('All features included under the Apache 2.0 license. No license key required.')}</p>
+          <p className="mt-[0.3rem] text-[0.9rem] text-white/90">{tr('All features included under the AGPL-3.0-only license. No license key required.')}</p>
         </div>
         <span className="mx-[2.2rem] h-[5.6rem] w-px bg-white/25" />
         <ul className="space-y-[0.28rem] text-[0.8rem] text-white">
@@ -138,7 +138,7 @@ export function RegisterForm() {
             {pending ? tr('Creating account…') : tr('Create Account')} <ArrowRight className="h-[1.1rem] w-[1.1rem]" />
           </button>
           <p className="mt-[1.3rem] text-center text-[0.85rem] leading-[1.2rem] text-[#3d4859]">
-            {tr('Free and open-source software (Apache-2.0).')}
+            {tr('Free and open-source software (AGPL-3.0-only).')}
             <br />
             {tr('All features are unlocked from day one.')}
           </p>
