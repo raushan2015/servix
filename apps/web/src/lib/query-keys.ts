@@ -246,6 +246,7 @@ export const qk = {
     comparison: ['compute', 'comparison'] as const,
     stragglers: ['compute', 'stragglers'] as const,
     services: ['compute', 'services'] as const,
+    migrations: ['compute', 'migrations'] as const,
   },
   scoped: (serverId: string, baseKey: readonly unknown[]) =>
     serverId === 'local' ? baseKey : (['remote', serverId, ...baseKey] as const),

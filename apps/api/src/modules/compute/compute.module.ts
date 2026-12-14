@@ -46,6 +46,7 @@ import { ComputePerformanceProfilerService } from './profiler/performance-profil
 import { ComputeServiceLoadBalancerService } from './services/service-load-balancer.service.js';
 import { ComputeServiceReplicationService } from './services/service-replication.service.js';
 import { ComputeBenchmarkService } from './benchmarks/benchmark.service.js';
+import { ComputeWorkloadMigrationService } from './migration/workload-migration.service.js';
 
 @Module({
   imports: [ConnectModule],
@@ -95,6 +96,7 @@ import { ComputeBenchmarkService } from './benchmarks/benchmark.service.js';
     ComputeServiceLoadBalancerService,
     ComputeServiceReplicationService,
     ComputeBenchmarkService,
+    ComputeWorkloadMigrationService,
   ],
 })
 export class ComputeModule {}

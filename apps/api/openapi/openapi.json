@@ -81911,7 +81911,9 @@
                         "compute:plans:manage",
                         "compute:services:read",
                         "compute:services:manage",
-                        "compute:services:route"
+                        "compute:services:route",
+                        "compute:migrations:read",
+                        "compute:migrations:manage"
                       ]
                     }
                   }
@@ -82229,7 +82231,9 @@
                         "compute:plans:manage",
                         "compute:services:read",
                         "compute:services:manage",
-                        "compute:services:route"
+                        "compute:services:route",
+                        "compute:migrations:read",
+                        "compute:migrations:manage"
                       ]
                     }
                   },
@@ -82756,7 +82760,9 @@
                         "compute:plans:manage",
                         "compute:services:read",
                         "compute:services:manage",
-                        "compute:services:route"
+                        "compute:services:route",
+                        "compute:migrations:read",
+                        "compute:migrations:manage"
                       ]
                     }
                   },
@@ -83680,7 +83686,9 @@
                         "compute:plans:manage",
                         "compute:services:read",
                         "compute:services:manage",
-                        "compute:services:route"
+                        "compute:services:route",
+                        "compute:migrations:read",
+                        "compute:migrations:manage"
                       ]
                     }
                   },
@@ -84002,7 +84010,9 @@
                         "compute:plans:manage",
                         "compute:services:read",
                         "compute:services:manage",
-                        "compute:services:route"
+                        "compute:services:route",
+                        "compute:migrations:read",
+                        "compute:migrations:manage"
                       ]
                     }
                   },
@@ -87867,6 +87877,14 @@
                       "maxLength": 128
                     }
                   },
+                  "gpuEnabled": {
+                    "type": "boolean"
+                  },
+                  "maxGpuMemoryBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1099511627776
+                  },
                   "scheduleTimezone": {
                     "type": "string",
                     "minLength": 1,
@@ -88536,6 +88554,18 @@
                     "type": "integer",
                     "minimum": 2,
                     "maximum": 4096
+                  },
+                  "gpuCount": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 16
+                  },
+                  "gpuMemoryBytes": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1099511627776
                   },
                   "leaseSeconds": {
                     "default": 120,
@@ -90079,6 +90109,24 @@
                     "minimum": 2,
                     "maximum": 4096
                   },
+                  "gpuCount": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 16
+                  },
+                  "gpuMemoryBytes": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1099511627776
+                  },
+                  "gpuVendor": {
+                    "nullable": true,
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
                   "requiredArch": {
                     "nullable": true,
                     "type": "string",
@@ -90934,6 +90982,24 @@
                           "minimum": 2,
                           "maximum": 4096
                         },
+                        "gpuCount": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 16
+                        },
+                        "gpuMemoryBytes": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1099511627776
+                        },
+                        "gpuVendor": {
+                          "nullable": true,
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32
+                        },
                         "requiredArch": {
                           "nullable": true,
                           "type": "string",
@@ -91349,6 +91415,19 @@
                   },
                   "serviceLoadBalancingEnabled": {
                     "type": "boolean"
+                  },
+                  "migrationEnabled": {
+                    "type": "boolean"
+                  },
+                  "automaticSchedulingEnabled": {
+                    "type": "boolean"
+                  },
+                  "routingBackend": {
+                    "type": "string",
+                    "enum": [
+                      "servix_l7_builtin",
+                      "haproxy"
+                    ]
                   },
                   "speculativeExecutionEnabled": {
                     "type": "boolean"
@@ -92150,6 +92229,24 @@
                     "type": "integer",
                     "minimum": 2,
                     "maximum": 4096
+                  },
+                  "gpuCount": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 16
+                  },
+                  "gpuMemoryBytes": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1099511627776
+                  },
+                  "gpuVendor": {
+                    "nullable": true,
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
                   },
                   "requiredArch": {
                     "nullable": true,
@@ -93076,6 +93173,18 @@
                   "executeSynchronously": {
                     "default": false,
                     "type": "boolean"
+                  },
+                  "waitForCompletion": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "verificationMode": {
+                    "default": "distributed_isolated",
+                    "type": "string",
+                    "enum": [
+                      "distributed_isolated",
+                      "local_reference_verification"
+                    ]
                   }
                 },
                 "required": [
@@ -93526,6 +93635,18 @@
                   "executeSynchronously": {
                     "default": false,
                     "type": "boolean"
+                  },
+                  "waitForCompletion": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "verificationMode": {
+                    "default": "distributed_isolated",
+                    "type": "string",
+                    "enum": [
+                      "distributed_isolated",
+                      "local_reference_verification"
+                    ]
                   }
                 },
                 "required": [
@@ -93877,6 +93998,121 @@
         "description": "Needs the permission `compute:plans:manage`. An API key needs full access."
       }
     },
+    "/api/v1/compute/plans/{id}/cancel": {
+      "post": {
+        "operationId": "ComputeController_cancelPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeWorkloadPlanView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cancel an active logical workload plan and its pending or running partitions",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:plans:manage`. An API key needs full access."
+      }
+    },
     "/api/v1/compute/comparison": {
       "get": {
         "operationId": "ComputeController_comparison",
@@ -93977,7 +94213,9 @@
                     "enum": [
                       "image_processing",
                       "dataset_processing",
-                      "media_processing"
+                      "media_processing",
+                      "scientific_processing",
+                      "file_processing"
                     ]
                   },
                   "operation": {
@@ -95135,6 +95373,2470 @@
           "Servix Compute"
         ],
         "description": "Needs the permission `compute:services:route`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/services/{id}/ingress": {
+      "get": {
+        "operationId": "ComputeController_ingressService_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account."
+      },
+      "post": {
+        "operationId": "ComputeController_ingressService_post",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "put": {
+        "operationId": "ComputeController_ingressService_put",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "delete": {
+        "operationId": "ComputeController_ingressService_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "patch": {
+        "operationId": "ComputeController_ingressService_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "options": {
+        "operationId": "ComputeController_ingressService_options",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "head": {
+        "operationId": "ComputeController_ingressService_head",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "search": {
+        "operationId": "ComputeController_ingressService_search",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/services/{id}/ingress/{path}": {
+      "get": {
+        "operationId": "ComputeController_ingressServiceSubpath_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account."
+      },
+      "post": {
+        "operationId": "ComputeController_ingressServiceSubpath_post",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "put": {
+        "operationId": "ComputeController_ingressServiceSubpath_put",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "delete": {
+        "operationId": "ComputeController_ingressServiceSubpath_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "patch": {
+        "operationId": "ComputeController_ingressServiceSubpath_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "options": {
+        "operationId": "ComputeController_ingressServiceSubpath_options",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "head": {
+        "operationId": "ComputeController_ingressServiceSubpath_head",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      },
+      "search": {
+        "operationId": "ComputeController_ingressServiceSubpath_search",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxied HTTP response from selected service replica",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/api-key-read-only",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "This API key only reads. Make a key with full access for this.",
+                  "code": "API_KEY_READ_ONLY",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Any signed-in account. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/migrations/dry-run": {
+      "post": {
+        "operationId": "ComputeController_dryRunMigration",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetKind": {
+                    "type": "string",
+                    "enum": [
+                      "workload",
+                      "service",
+                      "container",
+                      "kvm_vm"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "destinationPeerId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+                  },
+                  "strategy": {
+                    "default": "restart_relocation",
+                    "type": "string",
+                    "enum": [
+                      "restart_relocation",
+                      "checkpoint_relocation",
+                      "stopped_container_relocation",
+                      "kvm_vm_migration"
+                    ]
+                  },
+                  "live": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "stopSourceAfterSuccess": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "expectedConfigRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "targetKind",
+                  "targetId",
+                  "destinationPeerId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeMigrationDryRunView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Evaluate destination compatibility, checkpoint/KVM prerequisites, and transfer cost for migration",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:migrations:read`. An API key needs full access."
+      }
+    },
+    "/api/v1/compute/migrations": {
+      "get": {
+        "operationId": "ComputeController_listMigrations",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComputeMigrationView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List workload, service, container, and KVM VM relocation records",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:migrations:read`."
+      },
+      "post": {
+        "operationId": "ComputeController_executeMigration",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetKind": {
+                    "type": "string",
+                    "enum": [
+                      "workload",
+                      "service",
+                      "container",
+                      "kvm_vm"
+                    ]
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "destinationPeerId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+                  },
+                  "strategy": {
+                    "default": "restart_relocation",
+                    "type": "string",
+                    "enum": [
+                      "restart_relocation",
+                      "checkpoint_relocation",
+                      "stopped_container_relocation",
+                      "kvm_vm_migration"
+                    ]
+                  },
+                  "live": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "stopSourceAfterSuccess": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "expectedConfigRevision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "targetKind",
+                  "targetId",
+                  "destinationPeerId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeMigrationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Relocate a compatible restartable workload or stateless service to an authorized cooperative peer",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:migrations:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`)."
+      }
+    },
+    "/api/v1/compute/migrations/{id}": {
+      "get": {
+        "operationId": "ComputeController_getMigration",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeMigrationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect detailed state and compatibility report for a Compute migration",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:migrations:read`."
+      }
+    },
+    "/api/v1/compute/migrations/{id}/cancel": {
+      "post": {
+        "operationId": "ComputeController_cancelMigration",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "example": "0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeMigrationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cancel an active workload migration before switching source",
+        "tags": [
+          "Servix Compute"
+        ],
+        "description": "Needs the permission `compute:migrations:manage`. An API key needs full access."
       }
     },
     "/api/v1/connect/peer/compute/capacity": {
@@ -96493,6 +99195,102 @@
           }
         },
         "summary": "Forward an authenticated L7 HTTP request to a hosted healthy replica",
+        "tags": [
+          "Servix Compute"
+        ],
+        "security": [],
+        "description": "No sign-in needed."
+      }
+    },
+    "/api/v1/connect/peer/compute/migrations/receive": {
+      "post": {
+        "operationId": "ComputePeerController_receiveMigration",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sealed": {
+                    "type": "string",
+                    "minLength": 16,
+                    "maxLength": 33554432
+                  }
+                },
+                "required": [
+                  "sealed"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sealed": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sealed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Validate peer migration admission against destination resource sharing and migration policies",
         "tags": [
           "Servix Compute"
         ],
@@ -100535,9 +103333,9 @@
           "runtime": {
             "type": "string",
             "enum": [
+              "kvm_libvirt",
               "docker",
-              "restricted_host",
-              "kvm_libvirt"
+              "restricted_host"
             ]
           },
           "workloadCategory": {
@@ -101062,9 +103860,9 @@
             "items": {
               "type": "string",
               "enum": [
+                "kvm_libvirt",
                 "docker",
-                "restricted_host",
-                "kvm_libvirt"
+                "restricted_host"
               ]
             }
           },
@@ -101243,6 +104041,12 @@
           "maxConcurrentWorkloads": {
             "type": "number"
           },
+          "eligibleGpuCount": {
+            "type": "number"
+          },
+          "eligibleGpuMemoryBytes": {
+            "type": "number"
+          },
           "eligible": {
             "type": "boolean"
           },
@@ -101370,9 +104174,9 @@
             "items": {
               "type": "string",
               "enum": [
+                "kvm_libvirt",
                 "docker",
-                "restricted_host",
-                "kvm_libvirt"
+                "restricted_host"
               ]
             }
           },
@@ -101387,6 +104191,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "gpuEnabled": {
+            "type": "boolean"
+          },
+          "maxGpuMemoryBytes": {
+            "type": "number"
           },
           "scheduleTimezone": {
             "type": "string"
@@ -101770,9 +104580,9 @@
           "runtime": {
             "type": "string",
             "enum": [
+              "kvm_libvirt",
               "docker",
-              "restricted_host",
-              "kvm_libvirt"
+              "restricted_host"
             ]
           },
           "requestedCpuMillicores": {
@@ -101973,6 +104783,12 @@
             "type": "boolean"
           },
           "incusAvailable": {
+            "type": "boolean"
+          },
+          "criuAvailable": {
+            "type": "boolean"
+          },
+          "haproxyAvailable": {
             "type": "boolean"
           },
           "unsupportedReasons": {
@@ -102211,6 +105027,241 @@
           "psiSomeAvg10",
           "psiFullAvg10",
           "reclaimEventsCount"
+        ]
+      },
+      "ComputeMigrationCompatibilityReport": {
+        "type": "object",
+        "properties": {
+          "compatible": {
+            "type": "boolean"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "restart_relocation",
+              "checkpoint_relocation",
+              "stopped_container_relocation",
+              "kvm_vm_migration"
+            ]
+          },
+          "liveSupported": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prerequisites": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "estimatedTransferBytes": {
+            "type": "number"
+          },
+          "estimatedDowntimeMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "requiresSourceStopBeforeStart": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "compatible",
+          "strategy",
+          "liveSupported",
+          "reasons",
+          "prerequisites",
+          "estimatedTransferBytes",
+          "estimatedDowntimeMs",
+          "requiresSourceStopBeforeStart"
+        ]
+      },
+      "ComputeMigrationDryRunView": {
+        "type": "object",
+        "properties": {
+          "evaluatedAt": {
+            "type": "string"
+          },
+          "resourceSharingEnabled": {
+            "type": "boolean"
+          },
+          "migrationEnabled": {
+            "type": "boolean"
+          },
+          "compatible": {
+            "type": "boolean"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "restart_relocation",
+              "checkpoint_relocation",
+              "stopped_container_relocation",
+              "kvm_vm_migration"
+            ]
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "sourceInstallationId": {
+            "type": "string"
+          },
+          "destinationInstallationId": {
+            "type": "string"
+          },
+          "compatibilityReport": {
+            "$ref": "#/components/schemas/ComputeMigrationCompatibilityReport"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evaluatedAt",
+          "resourceSharingEnabled",
+          "migrationEnabled",
+          "compatible",
+          "strategy",
+          "live",
+          "sourceInstallationId",
+          "destinationInstallationId",
+          "compatibilityReport",
+          "reason"
+        ]
+      },
+      "ComputeMigrationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sourceInstallationId": {
+            "type": "string"
+          },
+          "sourceServerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "destinationInstallationId": {
+            "type": "string"
+          },
+          "destinationServerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetKind": {
+            "type": "string",
+            "enum": [
+              "service",
+              "workload",
+              "container",
+              "kvm_vm"
+            ]
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "restart_relocation",
+              "checkpoint_relocation",
+              "stopped_container_relocation",
+              "kvm_vm_migration"
+            ]
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "cancelled",
+              "completed",
+              "reserving",
+              "transferring",
+              "planned",
+              "preflight_passed",
+              "preflight_failed",
+              "verifying_destination",
+              "switching",
+              "cleanup_source",
+              "rolled_back"
+            ]
+          },
+          "reservationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "newWorkloadId": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkpointDigest": {
+            "type": "string",
+            "nullable": true
+          },
+          "stateBytesTransferred": {
+            "type": "number"
+          },
+          "compatibilityReport": {
+            "$ref": "#/components/schemas/ComputeMigrationCompatibilityReport"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "initiatedByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sourceInstallationId",
+          "sourceServerName",
+          "destinationInstallationId",
+          "destinationServerName",
+          "targetKind",
+          "targetId",
+          "strategy",
+          "live",
+          "state",
+          "reservationId",
+          "newWorkloadId",
+          "checkpointDigest",
+          "stateBytesTransferred",
+          "compatibilityReport",
+          "reason",
+          "error",
+          "initiatedByUserId",
+          "startedAt",
+          "completedAt",
+          "createdAt",
+          "updatedAt"
         ]
       },
       "ComputeNetworkConfidence": {
@@ -102679,9 +105730,9 @@
             "items": {
               "type": "string",
               "enum": [
+                "kvm_libvirt",
                 "docker",
-                "restricted_host",
-                "kvm_libvirt"
+                "restricted_host"
               ]
             }
           },
@@ -103276,9 +106327,9 @@
           "runtime": {
             "type": "string",
             "enum": [
+              "kvm_libvirt",
               "docker",
-              "restricted_host",
-              "kvm_libvirt"
+              "restricted_host"
             ]
           },
           "cpuMillicores": {
@@ -103300,6 +106351,18 @@
           },
           "pidsLimit": {
             "type": "number"
+          },
+          "gpuCount": {
+            "type": "number"
+          },
+          "gpuMemoryBytes": {
+            "type": "number"
+          },
+          "allocatedGpuIndices": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           },
           "policyRevision": {
             "type": "number"
@@ -103516,6 +106579,19 @@
           },
           "serviceLoadBalancingEnabled": {
             "type": "boolean"
+          },
+          "migrationEnabled": {
+            "type": "boolean"
+          },
+          "automaticSchedulingEnabled": {
+            "type": "boolean"
+          },
+          "routingBackend": {
+            "type": "string",
+            "enum": [
+              "servix_l7_builtin",
+              "haproxy"
+            ]
           },
           "speculativeExecutionEnabled": {
             "type": "boolean"
@@ -104558,6 +107634,13 @@
           "assignedInstallationId": {
             "type": "string"
           },
+          "plannedInstallationId": {
+            "type": "string"
+          },
+          "actualInstallationId": {
+            "type": "string",
+            "nullable": true
+          },
           "assignedServerName": {
             "type": "string",
             "nullable": true
@@ -104593,6 +107676,20 @@
           },
           "inputBytes": {
             "type": "number"
+          },
+          "estimatedTransferBytes": {
+            "type": "number"
+          },
+          "actualTransferredBytes": {
+            "type": "number"
+          },
+          "executionOrigin": {
+            "type": "string",
+            "enum": [
+              "actual_isolated",
+              "local_reference"
+            ],
+            "nullable": true
           },
           "outputBytes": {
             "type": "number",
@@ -104706,12 +107803,30 @@
           "estimatedTransferMs": {
             "type": "number"
           },
+          "estimatedTransferBytes": {
+            "type": "number"
+          },
           "estimatedImprovementPct": {
             "type": "number",
             "nullable": true
           },
           "predictionConfidence": {
             "$ref": "#/components/schemas/ComputeNetworkConfidence"
+          },
+          "executionMode": {
+            "type": "string",
+            "enum": [
+              "distributed_isolated",
+              "local_reference_verification"
+            ]
+          },
+          "measuredLocalBaselineMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "measuredDistributedMs": {
+            "type": "number",
+            "nullable": true
           },
           "actualDurationMs": {
             "type": "number",
@@ -104958,9 +108073,9 @@
           "runtime": {
             "type": "string",
             "enum": [
+              "kvm_libvirt",
               "docker",
-              "restricted_host",
-              "kvm_libvirt"
+              "restricted_host"
             ]
           },
           "image": {
@@ -105012,6 +108127,16 @@
           },
           "pidsLimit": {
             "type": "number"
+          },
+          "gpuCount": {
+            "type": "number"
+          },
+          "gpuMemoryBytes": {
+            "type": "number"
+          },
+          "gpuVendor": {
+            "type": "string",
+            "nullable": true
           },
           "requiredArch": {
             "type": "string",
@@ -107952,9 +111077,9 @@
         "type": "string",
         "enum": [
           "warning",
+          "unknown",
           "good",
-          "failing",
-          "unknown"
+          "failing"
         ]
       },
       "DriveKind": {

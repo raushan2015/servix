@@ -13,7 +13,7 @@ import { WorkloadLaunchFence, unverified, type CleanupVerificationResult, type W
 
 const exec = promisify(execFile);
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
-const allowedKeys = new Set(['allocationId', 'reservationId', 'leaseExpiresAt', 'leaseSeq', 'expectedConfigRevision', 'servicePort', 'bindHostPort', 'image', 'imageDigest', 'networkAccess', 'selfOrigin', 'command', 'arguments', 'env', 'inputs',
+const allowedKeys = new Set(['allocationId', 'reservationId', 'leaseExpiresAt', 'leaseSeq', 'expectedConfigRevision', 'servicePort', 'bindHostPort', 'runtime', 'image', 'imageDigest', 'networkAccess', 'selfOrigin', 'command', 'arguments', 'env', 'inputs',
   'cpuMillicores', 'memoryBytes', 'maxStorageBytes', 'diskReadBps', 'diskWriteBps', 'pidsLimit', 'maxDurationSec', 'maxLogBytes']);
 
 async function pickEphemeralLoopbackPort(): Promise<number> {
@@ -264,7 +264,11 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
             if (spec.diskWriteBps) args.push('--device-write-bps', `${blk.devPath}:${spec.diskWriteBps}`);
           }
         }
-        const localImage = (await dockerCommandOk(['image', 'inspect', '--format', '{{.Id}}', spec.image])).trim();
+        const [repoPart, expectedDigestPart = ''] = spec.image.split('@');
+        const inspectedLocal =
+          (await this.imagePreparer.inspectLocalImage(spec.image, expectedDigestPart)) ??
+          (repoPart ? await this.imagePreparer.inspectLocalImage(repoPart, expectedDigestPart) : null);
+        const localImage = inspectedLocal?.matched ? inspectedLocal.localId : '';
         if (!digestPattern.test(localImage)) throw new Error('Pinned image unavailable in local Docker store');
         this.admit(job);
         let envFile: string | undefined;

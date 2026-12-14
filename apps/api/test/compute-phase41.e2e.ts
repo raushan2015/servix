@@ -153,9 +153,10 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
     policyRev: 1,
   };
 
+  const cleanSuffix = `${tag}${cgroupSuffix}`.replace(/[^a-zA-Z0-9]/g, '');
   const cgroups = new ComputeCgroupManager({
     cgroupfsBaseDir: `/sys/fs/cgroup/servix-p41-${tag}-${cgroupSuffix}`,
-    systemdSliceName: 'servix-compute.slice',
+    systemdSliceName: `servix-p41${cleanSuffix}.slice`,
   });
   const imagePreparer = new DockerImagePreparer(join(dir, 'img-state'));
   await imagePreparer.init();

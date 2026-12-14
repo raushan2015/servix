@@ -1,10 +1,13 @@
 import type {
   ComputeBenchmarkRunView,
+  ComputeMigrationDryRunView,
+  ComputeMigrationView,
   ComputeRegisteredServiceView,
   ComputeWorkloadPlanView,
 } from '@servix/types';
 import type {
   LogicalWorkloadSpecInput,
+  PlanComputeMigrationInput,
   RegisterComputeServiceInput,
   RunComputeBenchmarkInput,
   ScaleComputeServiceInput,
@@ -47,6 +50,20 @@ export function useReplanLogicalPlan() {
   return useMutation({
     mutationFn: (planId: string) =>
       sApi<{ reassignedCount: number; reason: string }>(`/compute/plans/${planId}/replan`, {
+        method: 'POST',
+        body: '{}',
+      }),
+    onSuccess: () => invalidateCompute(qc, activeId),
+  });
+}
+
+export function useCancelLogicalPlan() {
+  const qc = useQueryClient();
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useMutation({
+    mutationFn: (planId: string) =>
+      sApi<ComputeWorkloadPlanView>(`/compute/plans/${planId}/cancel`, {
         method: 'POST',
         body: '{}',
       }),
@@ -123,6 +140,45 @@ export function useRouteServiceTest() {
           body: JSON.stringify({ path, method: 'GET' }),
         },
       ),
+    onSuccess: () => invalidateCompute(qc, activeId),
+  });
+}
+
+export function useDryRunMigration() {
+  const { api: sApi } = useServerApi();
+  return useMutation({
+    mutationFn: (input: PlanComputeMigrationInput) =>
+      sApi<ComputeMigrationDryRunView>('/compute/migrations/dry-run', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+  });
+}
+
+export function useExecuteMigration() {
+  const qc = useQueryClient();
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useMutation({
+    mutationFn: (input: PlanComputeMigrationInput) =>
+      sApi<ComputeMigrationView>('/compute/migrations', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => invalidateCompute(qc, activeId),
+  });
+}
+
+export function useCancelMigration() {
+  const qc = useQueryClient();
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useMutation({
+    mutationFn: (id: string) =>
+      sApi<ComputeMigrationView>(`/compute/migrations/${id}/cancel`, {
+        method: 'POST',
+        body: '{}',
+      }),
     onSuccess: () => invalidateCompute(qc, activeId),
   });
 }

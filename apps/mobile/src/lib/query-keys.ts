@@ -104,6 +104,7 @@ export function qk(serverId: string) {
       plans: (limit = 20) => [serverId, 'compute', 'plans', limit] as const,
       comparison: [serverId, 'compute', 'comparison'] as const,
       services: [serverId, 'compute', 'services'] as const,
+      migrations: (limit = 20) => [serverId, 'compute', 'migrations', limit] as const,
     },
   };
 }

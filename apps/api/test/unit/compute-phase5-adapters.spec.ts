@@ -87,7 +87,7 @@ describe('capabilities and registry', () => {
   });
   it('resolves versions, inspects compatible inputs and permits extensions', () => {
     const registry = new ComputeAdapterRegistryService();
-    expect(registry.listAdapters()).toHaveLength(3);
+    expect(registry.listAdapters()).toHaveLength(5);
     expect(registry.resolveForWorkload(image)?.version).toBe('1.0.0');
     expect(registry.resolveForWorkload({ ...image, adapterVersion: '9' })).toBeUndefined();
     expect(registry.inspectWorkload(image).capabilities).toContain('partitionable');

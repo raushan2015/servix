@@ -101,6 +101,8 @@ export function ComputeWorkloadsView() {
       memoryBytes: memoryMib * 1024 * 1024,
       storageBytes: storageMib * 1024 * 1024,
       pidsLimit: 32,
+      gpuCount: 0,
+      gpuMemoryBytes: 0,
       maxDurationSec,
       priority: 50,
       capabilities: caps,

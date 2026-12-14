@@ -195,6 +195,7 @@ model Organization {
   computeServiceReplicas      ComputeServiceReplica[]
   computeRoutingStates        ComputeRoutingState[]
   computeBenchmarkRuns        ComputeBenchmarkRun[]
+  computeMigrations           ComputeMigration[]
   members                     Member[]
   notifications               Notification[]
   services                    Service[]
@@ -793,6 +794,8 @@ model ComputeContributionPolicy {
   allowedRuntimes            String[]     @default(["restricted_host"])
   approvedStoragePaths       String[]     @default(["/var/lib/servix/compute"])
   approvedGpuIds             String[]     @default([])
+  gpuEnabled                 Boolean      @default(false)
+  maxGpuMemoryBytes          BigInt       @default(0)
   scheduleTimezone           String       @default("UTC")
   scheduleWindows            Json         @default("[]")
   /// drain | reclaim
@@ -914,6 +917,9 @@ model ComputeReservation {
   diskReadBps              BigInt?
   diskWriteBps             BigInt?
   pidsLimit                Int                 @default(32)
+  gpuCount                 Int                 @default(0)
+  gpuMemoryBytes           BigInt              @default(0)
+  allocatedGpuIndices      Int[]               @default([])
   policyRevision           Int                 @default(1)
   /// requested | accepted | rejected | active | released | expired | revoked | reconciling
   state                    String              @default("requested")
@@ -1036,6 +1042,9 @@ model ComputeSchedulerConfig {
   partitioningEnabled       Boolean      @default(false)
   serviceReplicationEnabled Boolean      @default(false)
   serviceLoadBalancingEnabled Boolean    @default(false)
+  migrationEnabled          Boolean      @default(false)
+  automaticSchedulingEnabled Boolean     @default(false)
+  routingBackend            String       @default("servix_l7_builtin")
   speculativeExecutionEnabled Boolean    @default(false)
   maxPartitionsPerWorkload  Int          @default(32)
   minPartitionDurationMs    Int          @default(500)
@@ -1122,6 +1131,11 @@ model ComputeWorkload {
   diskReadBps                    BigInt?
   diskWriteBps                   BigInt?
   pidsLimit                      Int                         @default(32)
+  gpuCount                       Int                         @default(0)
+  gpuMemoryBytes                 BigInt                      @default(0)
+  gpuVendor                      String?
+  bytesTransferred               BigInt                      @default(0)
+  prepDurationMs                 Int                         @default(0)
   requiredArch                   String?
   maxDurationSec                 Int                         @default(120)
   priority                       Int                         @default(50)
@@ -1336,9 +1350,13 @@ model ComputeWorkloadPlan {
   capabilities            String[]                   @default([])
   totalItems              Int                        @default(0)
   partitionCount          Int                        @default(0)
+  executionMode           String                     @default("distributed_isolated")
   estimatedLocalMs        Int?
   estimatedDistributedMs  Int?
   estimatedTransferMs     Int                        @default(0)
+  estimatedTransferBytes  BigInt                     @default(0)
+  measuredLocalBaselineMs Int?
+  measuredDistributedMs   Int?
   estimatedImprovementPct Float?
   predictionConfidence    String                     @default("unknown")
   actualDurationMs        Int?
@@ -1376,15 +1394,21 @@ model ComputeWorkloadPartition {
   partitionIndex         Int
   strategy               String
   assignedInstallationId String
+  plannedInstallationId  String?
+  actualInstallationId   String?
   rangeStart             Int
   rangeEnd               Int
   dependsOn              String[]            @default([])
   childWorkloadId        String?
   state                  String              @default("planned")
   claimVersion           Int                 @default(0)
+  failureCount           Int                 @default(0)
   estimatedDurationMs    Int                 @default(0)
   actualDurationMs       Int?
   inputBytes             BigInt              @default(0)
+  estimatedTransferBytes BigInt              @default(0)
+  actualTransferredBytes BigInt              @default(0)
+  executionOrigin        String?
   outputBytes            BigInt?
   partialChecksumSha256  String?
   partialOutput          Json?
@@ -1485,6 +1509,10 @@ model ComputePerformanceSample {
   executionMs      Int
   transferMs       Int          @default(0)
   aggregationMs    Int          @default(0)
+  actualTransferredBytes BigInt @default(0)
+  sampleOrigin     String       @default("actual_isolated")
+  invalidated      Boolean      @default(false)
+  invalidationReason String?
   failed           Boolean      @default(false)
   preempted        Boolean      @default(false)
   createdAt        DateTime     @default(now())
@@ -1575,6 +1603,9 @@ model ComputeRoutingState {
   healthyEndpoints     Json                     @default("[]")
   drainingEndpoints    String[]                 @default([])
   haproxyConfigPreview String                   @default("")
+  haproxyConfigPath    String?
+  lastAppliedAt        DateTime?
+  lastApplyError       String?
   updatedAt            DateTime                 @updatedAt
   organization         Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   service              ComputeRegisteredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
@@ -1611,4 +1642,38 @@ model ComputeBenchmarkRun {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@map("compute_benchmark_run")
+}
+
+/// Servix Compute Final Phase: supported workload relocation, checkpointing & VM migration records.
+model ComputeMigration {
+  id                        String       @id @default(uuid(7))
+  organizationId            String
+  sourceInstallationId      String
+  destinationInstallationId String
+  peerId                    String?
+  targetKind                String
+  targetId                  String
+  strategy                  String
+  live                      Boolean      @default(false)
+  /// planned | preflight_passed | preflight_failed | reserving | transferring | verifying_destination | switching | cleanup_source | completed | rolled_back | failed | cancelled
+  state                     String       @default("planned")
+  reservationId             String?
+  sourceReservationId       String?
+  newWorkloadId             String?
+  checkpointDigest          String?
+  stateBytesTransferred     BigInt       @default(0)
+  compatibilityReport       Json         @default("{}")
+  reason                    String       @default("")
+  error                     String?
+  configRevision            Int          @default(1)
+  initiatedByUserId         String?
+  startedAt                 DateTime?
+  completedAt               DateTime?
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
+  organization              Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, state])
+  @@map("compute_migration")
 }

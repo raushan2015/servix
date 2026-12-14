@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { All, Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type {
@@ -25,11 +25,14 @@ import type {
   ComputeWorkloadBatchView,
   ComputeWorkloadPlanView,
   ComputeWorkloadView,
+  ComputeMigrationDryRunView,
+  ComputeMigrationView,
 } from '@servix/types';
 import {
   createComputeReservationSchema,
   emergencyStopComputeSchema,
   logicalWorkloadSpecSchema,
+  planComputeMigrationSchema,
   registerComputeServiceSchema,
   renewComputeReservationSchema,
   runComputeBenchmarkSchema,
@@ -45,6 +48,7 @@ import {
   type CreateComputeReservationInput,
   type EmergencyStopComputeInput,
   type LogicalWorkloadSpecInput,
+  type PlanComputeMigrationInput,
   type RegisterComputeServiceInput,
   type RenewComputeReservationInput,
   type RunComputeBenchmarkInput,
@@ -100,6 +104,7 @@ import { ComputePerformanceProfilerService } from './profiler/performance-profil
 import { ComputeServiceReplicationService } from './services/service-replication.service.js';
 import { ComputeServiceLoadBalancerService } from './services/service-load-balancer.service.js';
 import { ComputeBenchmarkService } from './benchmarks/benchmark.service.js';
+import { ComputeWorkloadMigrationService } from './migration/workload-migration.service.js';
 
 const routeServiceRequestSchema = z.object({
   path: z.string().trim().min(1).max(512).default('/health'),
@@ -163,6 +168,7 @@ export class ComputeController {
     private readonly serviceReplication: ComputeServiceReplicationService,
     private readonly serviceLb: ComputeServiceLoadBalancerService,
     private readonly benchmarkService: ComputeBenchmarkService,
+    private readonly migrationService: ComputeWorkloadMigrationService,
   ) {}
 
   @Get('pool')
@@ -485,6 +491,14 @@ export class ComputeController {
     return this.logicalPlanner.replanPendingPartitions(currentOrgId(), id);
   }
 
+  @Post('plans/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('compute:plans:manage')
+  @ApiOperation({ summary: 'Cancel an active logical workload plan and its pending or running partitions' })
+  cancelPlan(@Param('id', zod(uuidParam)) id: string): Promise<ComputeWorkloadPlanView> {
+    return this.logicalPlanner.cancelPlan(currentOrgId(), id);
+  }
+
   @Get('comparison')
   @RequirePermission('compute:assistance:monitor')
   @ApiOperation({ summary: 'Get measured local vs distributed performance comparisons, historical profiles, stragglers, and overhead breakdowns' })
@@ -562,5 +576,93 @@ export class ComputeController {
     @Body(zod(routeServiceRequestSchema)) body: RouteServiceRequestInput,
   ): Promise<{ routedReplicaId: string; installationId: string; isLocal: boolean; statusCode: number; latencyMs: number; body: Record<string, unknown> | string | null }> {
     return this.serviceLb.routeHttpRequest(currentOrgId(), id, body);
+  }
+
+  @All('services/:id/ingress')
+  @RequirePermission('compute:services:route')
+  @ApiOperation({ summary: 'Real authenticated L7 HTTP ingress proxy (root path) to healthy local and remote service replicas' })
+  @ApiOkResponse({ description: 'Proxied HTTP response from selected service replica', schema: { type: 'object', additionalProperties: true } })
+  ingressService(
+    @Param('id', zod(uuidParam)) id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.handleIngressRequest(id, req, res);
+  }
+
+  @All('services/:id/ingress/*path')
+  @RequirePermission('compute:services:route')
+  @ApiOperation({ summary: 'Real authenticated L7 HTTP ingress proxy (subpath) to healthy local and remote service replicas' })
+  @ApiOkResponse({ description: 'Proxied HTTP response from selected service replica', schema: { type: 'object', additionalProperties: true } })
+  ingressServiceSubpath(
+    @Param('id', zod(uuidParam)) id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.handleIngressRequest(id, req, res);
+  }
+
+  private async handleIngressRequest(id: string, req: Request, res: Response): Promise<void> {
+    const marker = `/services/${id}/ingress`;
+    const rawUrl = req.originalUrl ?? req.url ?? '/';
+    const idx = rawUrl.indexOf(marker);
+    const subPath = idx >= 0 ? rawUrl.slice(idx + marker.length) || '/' : '/';
+    const cleanSub = subPath.startsWith('/') ? subPath : `/${subPath}`;
+    const result = await this.serviceLb.routeHttpRequest(currentOrgId(), id, {
+      path: cleanSub,
+      method: req.method,
+      body: req.method === 'GET' || req.method === 'HEAD' ? undefined : req.body,
+      headers: req.headers,
+    });
+    res.setHeader('x-servix-replica-id', result.routedReplicaId);
+    res.setHeader('x-servix-installation-id', result.installationId);
+    res.setHeader('x-servix-latency-ms', String(result.latencyMs));
+    res.status(result.statusCode);
+    if (result.body == null) {
+      res.end();
+    } else if (typeof result.body === 'string') {
+      res.send(result.body);
+    } else {
+      res.json(result.body);
+    }
+  }
+
+  @Post('migrations/dry-run')
+  @HttpCode(200)
+  @RequirePermission('compute:migrations:read')
+  @ApiOperation({ summary: 'Evaluate destination compatibility, checkpoint/KVM prerequisites, and transfer cost for migration' })
+  dryRunMigration(@Body(zod(planComputeMigrationSchema)) body: PlanComputeMigrationInput): Promise<ComputeMigrationDryRunView> {
+    return this.migrationService.dryRunMigration(currentOrgId(), body);
+  }
+
+  @Get('migrations')
+  @RequirePermission('compute:migrations:read')
+  @ApiOperation({ summary: 'List workload, service, container, and KVM VM relocation records' })
+  listMigrations(@Query(zod(limitQuery)) q: { limit: number }): Promise<ComputeMigrationView[]> {
+    return this.migrationService.listMigrations(currentOrgId(), q.limit);
+  }
+
+  @Post('migrations')
+  @HttpCode(200)
+  @RequirePermission('compute:migrations:manage')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Relocate a compatible restartable workload or stateless service to an authorized cooperative peer' })
+  executeMigration(@Body(zod(planComputeMigrationSchema)) body: PlanComputeMigrationInput): Promise<ComputeMigrationView> {
+    return this.migrationService.executeMigration(currentOrgId(), currentActor().id ?? 'system', body);
+  }
+
+  @Get('migrations/:id')
+  @RequirePermission('compute:migrations:read')
+  @ApiOperation({ summary: 'Inspect detailed state and compatibility report for a Compute migration' })
+  getMigration(@Param('id', zod(uuidParam)) id: string): Promise<ComputeMigrationView> {
+    return this.migrationService.getMigration(currentOrgId(), id);
+  }
+
+  @Post('migrations/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('compute:migrations:manage')
+  @ApiOperation({ summary: 'Cancel an active workload migration before switching source' })
+  cancelMigration(@Param('id', zod(uuidParam)) id: string): Promise<ComputeMigrationView> {
+    return this.migrationService.cancelMigration(currentOrgId(), id);
   }
 }

@@ -20,6 +20,7 @@ import { RenewComputeReservationCommand } from './reservations/commands/renew-re
 import { ComputeArtifactTransferService } from './workloads/artifact-transfer.service.js';
 import { ComputeWorkloadOrchestratorService } from './workloads/workload-orchestrator.service.js';
 import { ComputeServiceReplicationService } from './services/service-replication.service.js';
+import { ComputeWorkloadMigrationService } from './migration/workload-migration.service.js';
 
 const uuidParam = z.uuid().meta({ example: '0199a0e4-6f1b-7c3e-9d2a-3b5f8e1c4a77' });
 const sealedBodySchema = z.object({ sealed: z.string().min(16).max(32 * 1024 * 1024) });
@@ -76,6 +77,7 @@ export class ComputePeerController {
     private readonly orchestrator: ComputeWorkloadOrchestratorService,
     private readonly artifactTransfer: ComputeArtifactTransferService,
     private readonly serviceReplication: ComputeServiceReplicationService,
+    private readonly migrationService: ComputeWorkloadMigrationService,
   ) {}
 
   @Post('capacity')
@@ -263,11 +265,25 @@ export class ComputePeerController {
       body,
       z.object({
         path: z.string().min(1).max(512).default('/health'),
-        method: z.enum(['GET', 'POST']).default('GET'),
+        method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']).default('GET'),
         body: z.unknown().optional(),
+        headers: z.record(z.string(), z.string()).optional(),
       }),
     );
     const result = await this.serviceReplication.handlePeerForwardRequest(req.connectPeer!, id, frame);
+    return wrapFrame(req, result);
+  }
+
+  @Post('migrations/receive')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Validate peer migration admission against destination resource sharing and migration policies' })
+  async receiveMigration(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
+    const frame = unwrapFrame(
+      req,
+      body,
+      z.object({ migrationId: z.string().uuid(), strategy: z.string().min(1).max(64) }),
+    );
+    const result = await this.migrationService.handlePeerMigrationReceive(req.connectPeer!, frame);
     return wrapFrame(req, result);
   }
 }

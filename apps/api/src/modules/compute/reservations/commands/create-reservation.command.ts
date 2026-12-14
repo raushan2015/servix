@@ -168,9 +168,11 @@ export class CreateComputeReservationCommand {
             let committedStorage = 0;
             let pendingStorage = 0;
             let activeCount = 0;
+            const allocatedGpuSet = new Set<number>();
 
             for (const r of activeRows) {
               if (r.state === 'accepted' && r.expiresAt <= now) continue;
+              for (const gIdx of r.allocatedGpuIndices ?? []) allocatedGpuSet.add(gIdx);
               if (r.state === 'active' || r.state === 'reconciling') {
                 activeCount++;
                 committedCpu += r.cpuMillicores;
@@ -198,6 +200,9 @@ export class CreateComputeReservationCommand {
                 minAvailableMemoryBytes: isSelfOrigin ? 128 * 1024 * 1024 : Number(policy.minAvailableMemoryBytes),
                 minFreeStorageBytes: isSelfOrigin ? 128 * 1024 * 1024 : Number(policy.minFreeStorageBytes),
                 maxConcurrentWorkloads: isSelfOrigin ? Math.max(8, policy.maxConcurrentWorkloads) : policy.maxConcurrentWorkloads,
+                approvedGpuIds: policy.approvedGpuIds,
+                gpuEnabled: isSelfOrigin ? true : policy.gpuEnabled,
+                maxGpuMemoryBytes: isSelfOrigin ? Math.max(opts.input.gpuMemoryBytes ?? 0, Number(policy.maxGpuMemoryBytes)) : Number(policy.maxGpuMemoryBytes),
                 scheduleTimezone: policy.scheduleTimezone,
                 scheduleWindows: (Array.isArray(policy.scheduleWindows) ? policy.scheduleWindows : []) as unknown as ComputeScheduleWindow[],
                 emergencyStopActive: policy.emergencyStopActive,
@@ -214,6 +219,7 @@ export class CreateComputeReservationCommand {
                 committedStorageBytes: committedStorage,
                 pendingStorageBytes: pendingStorage,
                 activeWorkloadsCount: activeCount,
+                allocatedGpuIndices: [...allocatedGpuSet],
               },
               protectionState,
               now,
@@ -232,6 +238,32 @@ export class CreateComputeReservationCommand {
               return failReject(`INSUFFICIENT_STORAGE (requested=${opts.input.storageBytes}, eligible=${cap.eligibleStorageBytes})`);
             }
 
+            const requestedGpus = opts.input.gpuCount ?? 0;
+            const requestedGpuMem = opts.input.gpuMemoryBytes ?? 0;
+            let chosenGpuIndices: number[] = [];
+            if (requestedGpus > 0 || requestedGpuMem > 0) {
+              if (!isSelfOrigin && !policy.gpuEnabled) {
+                return failReject('GPU_CONTRIBUTION_DISABLED');
+              }
+              if ((cap.eligibleGpuCount ?? 0) < Math.max(1, requestedGpus)) {
+                return failReject(`INSUFFICIENT_GPU (requested=${Math.max(1, requestedGpus)}, eligible=${cap.eligibleGpuCount ?? 0})`);
+              }
+              if ((cap.eligibleGpuMemoryBytes ?? 0) < requestedGpuMem) {
+                return failReject(`INSUFFICIENT_GPU_MEMORY (requested=${requestedGpuMem}, eligible=${cap.eligibleGpuMemoryBytes ?? 0})`);
+              }
+              const freeGpus = (inventory?.gpus ?? []).filter(
+                (g) =>
+                  g.driverAvailable &&
+                  g.runtimeSupported &&
+                  !allocatedGpuSet.has(g.index) &&
+                  (policy.approvedGpuIds.length ? policy.approvedGpuIds.includes(g.deviceId) || policy.approvedGpuIds.includes(String(g.index)) : true),
+              );
+              if (freeGpus.length < Math.max(1, requestedGpus)) {
+                return failReject('INSUFFICIENT_GPU_DEVICES');
+              }
+              chosenGpuIndices = freeGpus.slice(0, Math.max(1, requestedGpus)).map((g) => g.index);
+            }
+
             const accepted = await tx.computeReservation.create({
               data: {
                 organizationId: orgId,
@@ -246,6 +278,9 @@ export class CreateComputeReservationCommand {
                 diskReadBps: opts.input.diskReadBps == null ? null : BigInt(opts.input.diskReadBps),
                 diskWriteBps: opts.input.diskWriteBps == null ? null : BigInt(opts.input.diskWriteBps),
                 pidsLimit: opts.input.pidsLimit,
+                gpuCount: chosenGpuIndices.length,
+                gpuMemoryBytes: BigInt(requestedGpuMem),
+                allocatedGpuIndices: chosenGpuIndices,
                 policyRevision: policy.policyRevision,
                 state: 'accepted',
                 expiresAt,

@@ -91,6 +91,7 @@ export function buildFfmpegSegmentCommands(
   spec: LogicalWorkloadInput,
   workspaceDir: string,
   firstIndex = 0,
+  inputDir = workspaceDir,
 ) {
   const { segments, reencodeToUniform, uniformTarget } = parse(spec);
   const first = uniformTarget ?? segments[0];
@@ -103,7 +104,7 @@ export function buildFfmpegSegmentCommands(
       '-protocol_whitelist',
       'file',
       '-i',
-      resolve(workspaceDir, s.path),
+      resolve(inputDir, s.path),
     ];
     if (spec.operation === 'audio_extract_segments') {
       args.push(
@@ -261,15 +262,16 @@ export async function executeMediaPartition(
   spec: LogicalWorkloadInput,
   partition: PlannedPartitionSpec,
   workspaceDir: string,
+  inputDir = workspaceDir,
 ): Promise<MediaPartial> {
   const { start, end } = partition;
   const input = parse(spec);
-  const commands = buildFfmpegSegmentCommands(spec, workspaceDir, start);
+  const commands = buildFfmpegSegmentCommands(spec, workspaceDir, start, inputDir);
   if (commands.length !== end - start) throw new Error('Missing media segments');
   const segments: MediaPartial['segments'] = [];
   for (const [i, args] of commands.entries()) {
     const source = input.segments[i];
-    if (source.sha256 && (await hashFile(resolve(workspaceDir, source.path))) !== source.sha256)
+    if (source.sha256 && (await hashFile(resolve(inputDir, source.path))) !== source.sha256)
       throw new Error('Media input checksum mismatch');
     await run('ffmpeg', args, limits);
     const file = args[args.length - 1];

@@ -18,7 +18,7 @@ import {
   verifyPartitionCoverage,
   type PartitionDomain,
 } from '../planner/partition-engine.js';
-import { analyzeWorkloadCapabilities } from './capability-analyzer.service.js';
+import { analyzeWorkloadCapabilities } from './capability-analyzer.js';
 import { sha256, digestJson } from './integrity.js';
 
 export abstract class ApplicationAdapter<

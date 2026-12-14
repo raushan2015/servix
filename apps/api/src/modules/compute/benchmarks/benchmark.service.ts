@@ -5,6 +5,7 @@ import type { RunComputeBenchmarkInput } from '@servix/validation';
 import { currentActor } from '../../../core/context/request-context.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { DomainEventBus } from '../../../core/events/domain-event-bus.js';
+import { HostAgentClient } from '../../../core/host-agent/host-agent.client.js';
 import { executePreparedPartition } from '../adapters/partition-runner.js';
 import { ComputeLogicalWorkloadService } from '../planner/logical-workload.service.js';
 import { ComputeSchedulerService } from '../scheduler/scheduler.service.js';
@@ -15,11 +16,28 @@ export class ComputeBenchmarkService {
     private readonly prisma: PrismaService,
     private readonly scheduler: ComputeSchedulerService,
     private readonly planner: ComputeLogicalWorkloadService,
+    private readonly hostAgent: HostAgentClient,
     private readonly bus: DomainEventBus,
   ) {}
 
+  private async resolveRunnerImage(): Promise<{ image: string; imageDigest: string }> {
+    for (const candidate of ['servix/compute-runner:v1', 'node:24-alpine']) {
+      try {
+        const res = await this.hostAgent.get<{ image: string; digest: string }>(
+          `/v1/compute/images/inspect?image=${encodeURIComponent(candidate)}`,
+        );
+        if (res?.digest?.startsWith('sha256:')) {
+          return { image: res.image, imageDigest: res.digest };
+        }
+      } catch {
+        // Try next preloaded runtime image
+      }
+    }
+    return { image: 'node:24-alpine', imageDigest: 'sha256:' + '0'.repeat(64) };
+  }
+
   async runControlledBenchmark(orgId: string, ownerUserId: string, input: RunComputeBenchmarkInput): Promise<ComputeBenchmarkRunView> {
-    const cfg = await this.scheduler.ensureConfig(orgId);
+    const [cfg, img] = await Promise.all([this.scheduler.ensureConfig(orgId), this.resolveRunnerImage()]);
     const items = Array.from({ length: input.itemCount }, (_, i) => ({
       id: i,
       value: (i % 97) + 1,
@@ -93,11 +111,13 @@ export class ComputeBenchmarkService {
         networkSensitivity: 'low',
         cpuMillicores: 500,
         memoryBytes: 64 * 1024 * 1024,
-        storageBytes: 16 * 1024 * 1024,
+        storageBytes: 32 * 1024 * 1024,
         maxDurationSec: 60,
         executeSynchronously: true,
-        image: 'node:24-alpine',
-        imageDigest: 'sha256:' + '0'.repeat(64),
+        waitForCompletion: true,
+        verificationMode: img.imageDigest.endsWith('0'.repeat(64)) ? 'local_reference_verification' : 'distributed_isolated',
+        image: img.image,
+        imageDigest: img.imageDigest,
         checkpointSupport: 'none',
         preemptionBehavior: 'none',
       });

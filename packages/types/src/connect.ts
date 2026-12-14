@@ -78,6 +78,8 @@ export const CONNECT_SCOPES = [
   'compute:services:read',
   'compute:services:manage',
   'compute:services:route',
+  'compute:migrations:read',
+  'compute:migrations:manage',
 ] as const;
 export type ConnectScope = (typeof CONNECT_SCOPES)[number];
 
@@ -103,6 +105,8 @@ export const CONNECT_COMPUTE_SCOPES: readonly ConnectScope[] = [
   'compute:services:read',
   'compute:services:manage',
   'compute:services:route',
+  'compute:migrations:read',
+  'compute:migrations:manage',
 ];
 
 export const CONNECT_READ_ONLY_SCOPES: readonly ConnectScope[] = [
@@ -206,6 +210,8 @@ export const CONNECT_SCOPE_CATALOG: readonly ConnectScopeCatalogItem[] = [
   { scope: 'compute:services:read', group: 'Compute', label: 'Compute Replicated Services Read', description: 'View registered replicable services, replica health and load balancing state', risk: 'read' },
   { scope: 'compute:services:manage', group: 'Compute', label: 'Compute Service Replication', description: 'Register, scale and manage stateless replicated service instances across nodes', risk: 'privileged' },
   { scope: 'compute:services:route', group: 'Compute', label: 'Compute Service Traffic Routing', description: 'Forward authenticated load-balanced HTTP requests to approved remote replicas', risk: 'write' },
+  { scope: 'compute:migrations:read', group: 'Compute', label: 'Compute Migrations Read', description: 'View workload relocation compatibility reports and migration history', risk: 'read' },
+  { scope: 'compute:migrations:manage', group: 'Compute', label: 'Compute Migrations Management', description: 'Execute or cancel supported workload relocations between authorized peers', risk: 'privileged' },
 ];
 
 export function deriveAccessLevel(scopes: readonly string[]): ConnectAccessLevel {

@@ -85,9 +85,6 @@ export function validateWorkloadDefinition(input: SubmitComputeWorkloadInput): v
   if (input.runtime === 'restricted_host') {
     throw badRequest('UNSUPPORTED_WORKLOAD_RUNTIME', 'General-purpose workloads cannot invoke the restricted diagnostic host runtime directly');
   }
-  if (input.runtime === 'kvm_libvirt') {
-    throw badRequest('UNSUPPORTED_WORKLOAD_RUNTIME', 'KVM/libvirt workload execution driver is not registered in this release; select docker');
-  }
   const caps = new Set<ComputeWorkloadCapability>(input.capabilities);
   if (caps.has('preemptible') && caps.has('non_preemptible')) {
     throw badRequest('INVALID_WORKLOAD_CAPABILITIES', 'Workload cannot be both preemptible and non_preemptible');

@@ -149,7 +149,9 @@ export class DockerImagePreparer {
       throw new Error('Immutable pinned sha256 image reference required');
     }
 
-    const existing = await this.inspectLocalImage(imageRef, expectedDigest);
+    const existing =
+      (await this.inspectLocalImage(imageRef, expectedDigest)) ??
+      (await this.inspectLocalImage(repository, expectedDigest));
     if (existing?.matched) {
       this.touchCacheRecord(imageRef, existing.localId, existing.sizeBytes);
       return { localId: existing.localId, source: 'preloaded' };

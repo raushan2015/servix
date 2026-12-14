@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useMe } from '@/features/profile/api/queries';
 import { t } from '@/lib/i18n';
 import {
+  useCancelLogicalPlan,
   useDryRunLogicalPlan,
   useReplanLogicalPlan,
   useRunComputeBenchmark,
@@ -30,10 +31,11 @@ export function ComputePlannerView() {
   const dryRunMut = useDryRunLogicalPlan();
   const submitMut = useSubmitLogicalPlan();
   const replanMut = useReplanLogicalPlan();
+  const cancelMut = useCancelLogicalPlan();
   const benchMut = useRunComputeBenchmark();
 
   const [name, setName] = useState('Dataset Associative Sum');
-  const [adapterId, setAdapterId] = useState<'dataset_processing' | 'image_processing' | 'media_processing'>('dataset_processing');
+  const [adapterId, setAdapterId] = useState<'dataset_processing' | 'image_processing' | 'media_processing' | 'scientific_processing' | 'file_processing'>('dataset_processing');
   const [itemCount, setItemCount] = useState(24);
   const [preview, setPreview] = useState<ComputeWorkloadPlanView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -62,6 +64,62 @@ export function ComputePlannerView() {
         storageBytes: 16 * 1024 * 1024,
         maxDurationSec: 60,
         image: 'node:24-alpine',
+        imageDigest: 'sha256:' + '0'.repeat(64),
+        executeSynchronously,
+      };
+    }
+    if (adapterId === 'scientific_processing') {
+      return {
+        name,
+        adapterId,
+        category: 'scientific_computing' as const,
+        operation: 'monte_carlo_pi',
+        input: { samples: Math.max(1000, itemCount * 10000), seed: 42 },
+        capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'] as const,
+        distributionStrategy: 'parallel_batch' as const,
+        sideEffects: 'none' as const,
+        idempotent: true,
+        duplicateExecutionTolerant: true,
+        stateOwnership: 'shared_stateless' as const,
+        checkpointSupport: 'none' as const,
+        preemptionBehavior: 'none' as const,
+        dataLocality: 'any' as const,
+        networkSensitivity: 'low' as const,
+        cpuMillicores: 500,
+        memoryBytes: 64 * 1024 * 1024,
+        storageBytes: 16 * 1024 * 1024,
+        maxDurationSec: 60,
+        image: 'servix/compute-runner:v1',
+        imageDigest: 'sha256:' + '0'.repeat(64),
+        executeSynchronously,
+      };
+    }
+    if (adapterId === 'file_processing') {
+      const files = Array.from({ length: itemCount }, (_, i) => ({
+        name: `chunk-${i}.txt`,
+        content: `servix-compute-file-processing-record-${i}\n`.repeat(12),
+      }));
+      return {
+        name,
+        adapterId,
+        category: 'data_processing' as const,
+        operation: 'compress_gzip',
+        input: { files },
+        capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'] as const,
+        distributionStrategy: 'parallel_batch' as const,
+        sideEffects: 'none' as const,
+        idempotent: true,
+        duplicateExecutionTolerant: true,
+        stateOwnership: 'shared_stateless' as const,
+        checkpointSupport: 'none' as const,
+        preemptionBehavior: 'none' as const,
+        dataLocality: 'any' as const,
+        networkSensitivity: 'low' as const,
+        cpuMillicores: 500,
+        memoryBytes: 64 * 1024 * 1024,
+        storageBytes: 16 * 1024 * 1024,
+        maxDurationSec: 60,
+        image: 'servix/compute-runner:v1',
         imageDigest: 'sha256:' + '0'.repeat(64),
         executeSynchronously,
       };
@@ -158,6 +216,8 @@ export function ComputePlannerView() {
             {t('Adapter')}
             <select value={adapterId} onChange={(e) => setAdapterId(e.target.value as never)} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white">
               <option value="dataset_processing">{t('Dataset Processing')}</option>
+              <option value="scientific_processing">{t('Scientific Computation')}</option>
+              <option value="file_processing">{t('File Processing & Compression')}</option>
               <option value="image_processing">{t('Image Processing')}</option>
               <option value="media_processing">{t('Media Processing')}</option>
             </select>
@@ -273,15 +333,22 @@ export function ComputePlannerView() {
                   <strong className="text-white">{p.name} ({p.adapterId ?? 'custom'})</strong>
                   <div className="flex items-center gap-[0.45rem]">
                     <span className="font-mono text-[0.72rem] text-brand-2">{p.chosenPlan} · {p.state}</span>
-                    {canPlan && p.state === 'running' && (
-                      <button type="button" onClick={() => replanMut.mutate(p.id)} className="rounded border border-line px-[0.45rem] py-[0.12rem] text-[0.72rem] text-ink hover:text-white">
-                        {t('Re-evaluate Pending')}
-                      </button>
+                    {canPlan && (p.state === 'running' || p.state === 'planned' || p.state === 'aggregating') && (
+                      <>
+                        {p.state === 'running' && (
+                          <button type="button" onClick={() => replanMut.mutate(p.id)} className="rounded border border-line px-[0.45rem] py-[0.12rem] text-[0.72rem] text-ink hover:text-white">
+                            {t('Re-evaluate Pending')}
+                          </button>
+                        )}
+                        <button type="button" onClick={() => cancelMut.mutate(p.id)} disabled={cancelMut.isPending} className="rounded border border-red/40 bg-red/10 px-[0.45rem] py-[0.12rem] text-[0.72rem] text-red hover:bg-red/20">
+                          {t('Cancel')}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
                 <p className="mt-[0.2rem] text-ink-3">
-                  {t('Partitions')}: {p.partitionCount} · {t('Duration')}: {p.actualDurationMs ?? '—'} ms · {t('Checksum')}: {p.outputChecksumSha256?.slice(0, 12) ?? '—'}
+                  {p.executionMode ?? 'distributed_isolated'} · {t('Partitions')}: {p.partitionCount} · {t('Duration')}: {p.actualDurationMs ?? '—'} ms · {t('Transferred')}: {formatBytes(p.totalTransferredBytes)} · {t('Checksum')}: {p.outputChecksumSha256?.slice(0, 12) ?? '—'}
                 </p>
               </div>
             ))}

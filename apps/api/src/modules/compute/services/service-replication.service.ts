@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { ComputeRegisteredServiceView, ComputeServiceReplicaView } from '@servix/types';
 import type {
   RegisterComputeServiceInput,
@@ -20,13 +20,17 @@ import { PeerClientService } from '../../connect/shared/peer-client.service.js';
 import { GetComputePoolQuery } from '../capacity/queries/get-pool.query.js';
 import { CreateComputeReservationCommand } from '../reservations/commands/create-reservation.command.js';
 import { ReleaseComputeReservationCommand } from '../reservations/commands/release-reservation.command.js';
+import { RenewComputeReservationCommand } from '../reservations/commands/renew-reservation.command.js';
 import { lockReservation } from '../reservations/reservation-access.js';
 import { ComputeSchedulerService } from '../scheduler/scheduler.service.js';
+import { ComputeWorkloadOrchestratorService } from '../workloads/workload-orchestrator.service.js';
 import { ComputeServiceLoadBalancerService } from './service-load-balancer.service.js';
 
 @Injectable()
-export class ComputeServiceReplicationService {
+export class ComputeServiceReplicationService implements OnModuleInit {
   private readonly secrets: SecretBox;
+  private readonly log = new Logger('ServixComputeServices');
+  private readonly lastSeenRequests = new Map<string, { count: number; at: number }>();
 
   constructor(
     @Inject(ENV) env: Env,
@@ -35,13 +39,19 @@ export class ComputeServiceReplicationService {
     private readonly scheduler: ComputeSchedulerService,
     private readonly poolQuery: GetComputePoolQuery,
     private readonly createReservation: CreateComputeReservationCommand,
+    private readonly renewReservation: RenewComputeReservationCommand,
     private readonly releaseReservation: ReleaseComputeReservationCommand,
     private readonly loadBalancer: ComputeServiceLoadBalancerService,
+    private readonly orchestrator: ComputeWorkloadOrchestratorService,
     private readonly peerClient: PeerClientService,
     private readonly hostAgent: HostAgentClient,
     private readonly bus: DomainEventBus,
   ) {
     this.secrets = new SecretBox(env);
+  }
+
+  onModuleInit() {
+    this.orchestrator.registerPeriodicTickHook((orgId) => this.reconcileServicesTick(orgId));
   }
 
   async registerService(
@@ -230,6 +240,8 @@ export class ComputeServiceReplicationService {
         memoryBytes: Number(svc.memoryBytes),
         storageBytes: 32 * 1024 * 1024,
         pidsLimit: 64,
+        gpuCount: 0,
+        gpuMemoryBytes: 0,
         leaseSeconds: 600,
       },
     });
@@ -356,6 +368,8 @@ export class ComputeServiceReplicationService {
         memoryBytes: Number(svc.memoryBytes),
         storageBytes: 32 * 1024 * 1024,
         pidsLimit: 64,
+        gpuCount: 0,
+        gpuMemoryBytes: 0,
         leaseSeconds: 600,
       },
       timeoutMs: 8_000,
@@ -470,6 +484,7 @@ export class ComputeServiceReplicationService {
       return r;
     });
 
+    const replicaId = randomUUID();
     const alloc = await this.prisma.computeAllocation.create({
       data: {
         organizationId: orgId,
@@ -477,11 +492,11 @@ export class ComputeServiceReplicationService {
         installationId: ctx.identity.installationId,
         runtime: 'docker',
         workloadCategory: 'service_replica',
+        executionIdentity: replicaId,
         state: 'preparing',
         cleanupStatus: 'pending',
       },
     });
-    const replicaId = randomUUID();
     await this.hostAgent.post('/v1/compute/workloads/prepare', {
       allocationId: alloc.id,
       reservationId: resv.id,
@@ -527,11 +542,11 @@ export class ComputeServiceReplicationService {
     };
   }
 
-  /** Peer endpoint handler: forward L7 HTTP traffic into a local healthy replica on behalf of origin. */
+  /** Peer endpoint handler: forward L7 HTTP traffic into a specific healthy replica owned by requesting peer. */
   async handlePeerForwardRequest(
     ctx: AuthenticatedPeerContext,
     replicaId: string,
-    payload: { path: string; method: string; body?: unknown },
+    payload: { path: string; method: string; body?: unknown; headers?: Record<string, string> },
   ) {
     if (!ctx.peer.inboundPermissions.includes('compute:services:route')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:services:route permission');
@@ -542,15 +557,222 @@ export class ComputeServiceReplicationService {
       throw problem(403, 'RESOURCE_SHARING_DISABLED', 'Service load balancing or resource sharing is disabled');
     }
     const alloc = await this.prisma.computeAllocation.findFirst({
-      where: { organizationId: orgId, state: 'running', workloadCategory: 'service_replica' },
-      orderBy: { startedAt: 'desc' },
+      where: {
+        organizationId: orgId,
+        state: 'running',
+        workloadCategory: 'service_replica',
+        executionIdentity: replicaId,
+        reservation: { requestingInstallationId: ctx.peer.peerInstallationId },
+      },
     });
     if (!alloc) throw notFound('Hosted service replica');
     const st = await this.hostAgent.get<{ state: string; hostPort?: number }>(
       `/v1/compute/workloads/status?allocationId=${encodeURIComponent(alloc.id)}`,
     );
     if (!st.hostPort) throw problem(503, 'REPLICA_PORT_UNAVAILABLE', `Replica ${replicaId} has no listening port`);
-    return this.loadBalancer.localLoopbackRequest('127.0.0.1', st.hostPort, payload.method, payload.path, payload.body);
+    return this.loadBalancer.localLoopbackRequest('127.0.0.1', st.hostPort, payload.method, payload.path, payload.body, payload.headers);
+  }
+
+  /**
+   * Autonomous reconciliation loop: checks active replica health, renews leases before expiry,
+   * cleans up crashed/stopped replicas, evaluates sliding demand (RPS/latency/connections),
+   * and performs cooldown-bounded automatic scale-out & scale-in.
+   */
+  async reconcileServicesTick(orgId: string): Promise<void> {
+    const [services, cfg, identity] = await Promise.all([
+      this.prisma.computeRegisteredService.findMany({
+        where: { organizationId: orgId },
+        include: { replicas: true },
+      }),
+      this.scheduler.ensureConfig(orgId),
+      this.identityService.ensureIdentity(orgId),
+    ]);
+    if (!services.length) return;
+
+    const nowMs = Date.now();
+    for (const svc of services) {
+      let tableDirty = false;
+      const activeReplicas = svc.replicas.filter((r) => ['starting', 'healthy', 'degraded'].includes(r.state));
+
+      for (const rep of activeReplicas) {
+        // Renew lease proactively when expiry is < 180s away
+        if (rep.reservationId) {
+          const resv = await this.prisma.computeReservation.findUnique({ where: { id: rep.reservationId } });
+          if (resv && resv.state === 'active' && resv.expiresAt.getTime() - nowMs < 180_000) {
+            if (rep.isLocal) {
+              const renewed = await this.renewReservation.execute(rep.reservationId, { leaseSeconds: 600 }).catch(() => null);
+              if (renewed && rep.allocationId) {
+                await this.hostAgent
+                  .post('/v1/compute/workloads/renew-lease', {
+                    allocationId: rep.allocationId,
+                    leaseExpiresAt: Date.parse(renewed.expiresAt),
+                  })
+                  .catch(() => undefined);
+              }
+            } else if (rep.peerId) {
+              const peer = await this.prisma.connectPeer.findUnique({ where: { id: rep.peerId } });
+              if (peer && peer.trustStatus === 'trusted') {
+                await this.peerClient
+                  .callTrustedPeer({
+                    identity,
+                    peer,
+                    method: 'POST',
+                    path: `/api/v1/connect/peer/compute/reservations/${rep.reservationId}/renew`,
+                    body: { leaseSeconds: 600 },
+                    timeoutMs: 5_000,
+                  })
+                  .catch(() => undefined);
+              }
+            }
+          }
+        }
+
+        // Probe replica health & detect crashed containers
+        let probeHealthy = false;
+        let probeLatencyMs: number | null = null;
+        const pStart = performance.now();
+        if (rep.isLocal && rep.endpointPort) {
+          const st = rep.allocationId
+            ? await this.hostAgent
+                .get<{ state: string }>(`/v1/compute/workloads/status?allocationId=${encodeURIComponent(rep.allocationId)}`)
+                .catch(() => null)
+            : null;
+          if (!st || st.state === 'exited' || st.state === 'reconciling') {
+            await this.drainAndStopReplica(orgId, rep.id, 'reclaim').catch(() => undefined);
+            tableDirty = true;
+            continue;
+          }
+          const h = await this.loadBalancer
+            .localLoopbackRequest('127.0.0.1', rep.endpointPort, 'GET', svc.healthCheckPath)
+            .catch(() => null);
+          if (h && h.statusCode >= 200 && h.statusCode < 400) {
+            probeHealthy = true;
+            probeLatencyMs = Math.max(1, Math.round(performance.now() - pStart));
+          }
+        } else if (!rep.isLocal && rep.peerId) {
+          const peer = await this.prisma.connectPeer.findUnique({ where: { id: rep.peerId } });
+          if (peer && peer.trustStatus === 'trusted' && peer.availabilityStatus === 'online') {
+            const h = await this.peerClient
+              .callTrustedPeer<{ statusCode: number }>({
+                identity,
+                peer,
+                method: 'POST',
+                path: `/api/v1/connect/peer/compute/services/${rep.id}/forward`,
+                body: { path: svc.healthCheckPath, method: 'GET' },
+                timeoutMs: 5_000,
+              })
+              .catch(() => null);
+            if (h?.data && h.data.statusCode >= 200 && h.data.statusCode < 400) {
+              probeHealthy = true;
+              probeLatencyMs = Math.max(1, Math.round(performance.now() - pStart));
+            }
+          }
+        }
+
+        const nextState = probeHealthy ? 'healthy' : 'degraded';
+        const nextHealth = probeHealthy ? 'healthy' : 'unhealthy';
+        if (nextState !== rep.state || nextHealth !== rep.healthStatus || probeLatencyMs != null) {
+          await this.prisma.computeServiceReplica.update({
+            where: { id: rep.id },
+            data: {
+              state: nextState,
+              healthStatus: nextHealth,
+              ...(probeLatencyMs != null
+                ? {
+                    avgLatencyMs:
+                      rep.avgLatencyMs == null
+                        ? probeLatencyMs
+                        : Math.round((rep.avgLatencyMs * 0.7 + probeLatencyMs * 0.3) * 10) / 10,
+                  }
+                : {}),
+              lastHealthCheckAt: new Date(),
+            },
+          });
+          if (nextState !== rep.state) tableDirty = true;
+        }
+      }
+
+      // Evaluate autonomous scaling demand & cooldowns
+      const totalReqs = svc.replicas.reduce((s, r) => s + r.requestsServed, 0);
+      const prevSample = this.lastSeenRequests.get(svc.id);
+      const rps =
+        prevSample && nowMs > prevSample.at
+          ? ((totalReqs - prevSample.count) * 1000) / (nowMs - prevSample.at)
+          : 0;
+      this.lastSeenRequests.set(svc.id, { count: totalReqs, at: nowMs });
+
+      const activeLocal = activeReplicas.filter((r) => r.isLocal);
+      const activeRemote = activeReplicas.filter((r) => !r.isLocal);
+      const activeConns = activeReplicas.reduce((s, r) => s + r.activeConnections, 0);
+      const lats = activeReplicas.map((r) => r.avgLatencyMs).filter((x): x is number => x != null);
+      const meanLat = lats.length ? lats.reduce((a, b) => a + b, 0) / lats.length : 0;
+
+      const needsRemoteDrain = (!svc.enabled || !cfg.resourceSharingEnabled || !cfg.serviceReplicationEnabled) && activeRemote.length > 0;
+      const needsLocalRestore = svc.enabled && activeLocal.length < svc.minReplicas;
+      const highDemand = svc.enabled && (meanLat > svc.targetLatencyMs || activeConns >= Math.max(2, activeReplicas.length * 2) || rps >= 5);
+      const lastScaledAtMs = svc.lastScaledAt?.getTime() ?? 0;
+
+      if (needsRemoteDrain) {
+        await this.evaluateAndScale(orgId, svc.id, { desiredRemoteReplicas: 0, drainAction: 'drain' }).catch(() => undefined);
+        tableDirty = true;
+      } else if (needsLocalRestore) {
+        await this.evaluateAndScale(orgId, svc.id, { drainAction: 'drain' }).catch(() => undefined);
+        this.bus.emit('compute.service_auto_scaled', {
+          orgId,
+          actor: currentActor(),
+          serviceId: svc.id,
+          action: 'recover',
+          reason: 'Restored missing minReplicas locally',
+          activeReplicas: activeReplicas.length,
+        });
+        tableDirty = true;
+      } else if (
+        highDemand &&
+        cfg.resourceSharingEnabled &&
+        cfg.serviceReplicationEnabled &&
+        activeLocal.length + activeRemote.length < svc.maxReplicas &&
+        nowMs - lastScaledAtMs >= svc.scaleOutCooldownSec * 1000
+      ) {
+        await this.evaluateAndScale(orgId, svc.id, {
+          demandLatencyMs: meanLat || svc.targetLatencyMs + 10,
+          requestBacklog: activeConns + 1,
+          drainAction: 'drain',
+        }).catch(() => undefined);
+        this.bus.emit('compute.service_auto_scaled', {
+          orgId,
+          actor: currentActor(),
+          serviceId: svc.id,
+          action: 'scale_out',
+          reason: `Autonomous scale-out (latency=${Math.round(meanLat)}ms, conns=${activeConns}, rps=${rps.toFixed(1)})`,
+          activeReplicas: activeLocal.length + activeRemote.length,
+        });
+        tableDirty = true;
+      } else if (
+        !highDemand &&
+        activeRemote.length > 0 &&
+        meanLat <= svc.targetLatencyMs * 0.6 &&
+        activeConns === 0 &&
+        nowMs - lastScaledAtMs >= svc.scaleInCooldownSec * 1000
+      ) {
+        await this.evaluateAndScale(orgId, svc.id, {
+          desiredRemoteReplicas: Math.max(0, activeRemote.length - 1),
+          drainAction: 'drain',
+        }).catch(() => undefined);
+        this.bus.emit('compute.service_auto_scaled', {
+          orgId,
+          actor: currentActor(),
+          serviceId: svc.id,
+          action: 'scale_in',
+          reason: 'Autonomous scale-in after demand normalized',
+          activeReplicas: activeLocal.length + activeRemote.length - 1,
+        });
+        tableDirty = true;
+      }
+
+      if (tableDirty) {
+        await this.loadBalancer.syncRoutingTable(orgId, svc.id).catch(() => undefined);
+      }
+    }
   }
 
   async drainAndStopReplica(orgId: string, replicaId: string, mode: 'drain' | 'reclaim' = 'drain'): Promise<void> {

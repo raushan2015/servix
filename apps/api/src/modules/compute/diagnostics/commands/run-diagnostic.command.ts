@@ -120,6 +120,8 @@ export class RunComputeDiagnosticCommand {
           diskReadBps: input.diskReadBps ?? null,
           diskWriteBps: input.diskWriteBps ?? null,
           pidsLimit: input.pidsLimit,
+          gpuCount: 0,
+          gpuMemoryBytes: 0,
           leaseSeconds: Math.max(30, input.durationSec + 30),
         },
       });
@@ -270,6 +272,8 @@ export class RunComputeDiagnosticCommand {
           memoryBytes: reqMem,
           storageBytes: 0,
           pidsLimit: input.pidsLimit,
+          gpuCount: 0,
+          gpuMemoryBytes: 0,
           leaseSeconds: 60,
         },
       });

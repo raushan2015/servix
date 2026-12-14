@@ -58,6 +58,8 @@ export class UpdateComputePolicyCommand {
         ...(input.allowedRuntimes !== undefined ? { allowedRuntimes: input.allowedRuntimes } : {}),
         ...(input.approvedStoragePaths !== undefined ? { approvedStoragePaths: input.approvedStoragePaths } : {}),
         ...(input.approvedGpuIds !== undefined ? { approvedGpuIds: input.approvedGpuIds } : {}),
+        ...(input.gpuEnabled !== undefined ? { gpuEnabled: input.gpuEnabled } : {}),
+        ...(input.maxGpuMemoryBytes !== undefined ? { maxGpuMemoryBytes: BigInt(input.maxGpuMemoryBytes) } : {}),
         ...(input.scheduleTimezone !== undefined ? { scheduleTimezone: input.scheduleTimezone } : {}),
         ...(input.scheduleWindows !== undefined ? { scheduleWindows: JSON.parse(JSON.stringify(input.scheduleWindows)) } : {}),
         ...(input.windowClosePolicy !== undefined ? { windowClosePolicy: input.windowClosePolicy } : {}),

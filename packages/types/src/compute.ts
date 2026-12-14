@@ -194,6 +194,8 @@ export interface ComputeEnforcementCapabilities {
   kvmAvailable: boolean;
   libvirtAvailable: boolean;
   incusAvailable: boolean;
+  criuAvailable?: boolean;
+  haproxyAvailable?: boolean;
   unsupportedReasons: string[];
 }
 
@@ -261,6 +263,8 @@ export interface ComputeContributionPolicyView {
   allowedRuntimes: ComputeExecutionRuntime[];
   approvedStoragePaths: string[];
   approvedGpuIds: string[];
+  gpuEnabled?: boolean;
+  maxGpuMemoryBytes?: number;
   scheduleTimezone: string;
   scheduleWindows: ComputeScheduleWindow[];
   windowClosePolicy: ComputeWindowClosePolicy;
@@ -339,6 +343,8 @@ export interface ComputeCapacityBreakdown {
 
   activeWorkloadsCount: number;
   maxConcurrentWorkloads: number;
+  eligibleGpuCount?: number;
+  eligibleGpuMemoryBytes?: number;
   eligible: boolean;
   reasonCodes: ComputeEligibilityReasonCode[];
 }
@@ -434,6 +440,9 @@ export interface ComputeReservationView {
   diskReadBps: number | null;
   diskWriteBps: number | null;
   pidsLimit: number;
+  gpuCount?: number;
+  gpuMemoryBytes?: number;
+  allocatedGpuIndices?: number[];
   policyRevision: number;
   state: ComputeReservationState;
   rejectionReason: string | null;
@@ -753,6 +762,9 @@ export interface ComputeWorkloadView {
   diskReadBps: number | null;
   diskWriteBps: number | null;
   pidsLimit: number;
+  gpuCount?: number;
+  gpuMemoryBytes?: number;
+  gpuVendor?: string | null;
   requiredArch: string | null;
   maxDurationSec: number;
   priority: number;
@@ -842,6 +854,9 @@ export interface ComputeSchedulerConfigView {
   partitioningEnabled: boolean;
   serviceReplicationEnabled: boolean;
   serviceLoadBalancingEnabled: boolean;
+  migrationEnabled?: boolean;
+  automaticSchedulingEnabled?: boolean;
+  routingBackend?: 'servix_l7_builtin' | 'haproxy';
   speculativeExecutionEnabled: boolean;
   maxPartitionsPerWorkload: number;
   minPartitionDurationMs: number;
@@ -1070,6 +1085,8 @@ export interface ComputeWorkloadPartitionView {
   partitionIndex: number;
   strategy: ComputePartitionStrategyKind;
   assignedInstallationId: string;
+  plannedInstallationId?: string;
+  actualInstallationId?: string | null;
   assignedServerName: string | null;
   rangeStart: number;
   rangeEnd: number;
@@ -1080,6 +1097,9 @@ export interface ComputeWorkloadPartitionView {
   estimatedDurationMs: number;
   actualDurationMs: number | null;
   inputBytes: number;
+  estimatedTransferBytes?: number;
+  actualTransferredBytes?: number;
+  executionOrigin?: 'actual_isolated' | 'local_reference' | null;
   outputBytes: number | null;
   partialChecksumSha256: string | null;
   failureReason: string | null;
@@ -1113,8 +1133,12 @@ export interface ComputeWorkloadPlanView {
   estimatedLocalMs: number | null;
   estimatedDistributedMs: number | null;
   estimatedTransferMs: number;
+  estimatedTransferBytes?: number;
   estimatedImprovementPct: number | null;
   predictionConfidence: ComputeNetworkConfidence;
+  executionMode?: 'distributed_isolated' | 'local_reference_verification';
+  measuredLocalBaselineMs?: number | null;
+  measuredDistributedMs?: number | null;
   actualDurationMs: number | null;
   totalTransferredBytes: number;
   partitioningOverheadMs: number;
@@ -1278,4 +1302,89 @@ export interface ComputePerformanceComparisonView {
   profiles: ComputeWorkloadProfileView[];
   stragglers: ComputeStragglerAlertView[];
   benchmarks: ComputeBenchmarkRunView[];
+}
+
+// ---------------------------------------------------------------------------
+// Servix Compute Final Phase: Supported Workload Relocation & Migration
+// ---------------------------------------------------------------------------
+
+export const COMPUTE_MIGRATION_STRATEGIES = [
+  'restart_relocation',
+  'checkpoint_relocation',
+  'stopped_container_relocation',
+  'kvm_vm_migration',
+] as const;
+export type ComputeMigrationStrategy = (typeof COMPUTE_MIGRATION_STRATEGIES)[number];
+
+export const COMPUTE_MIGRATION_TARGET_KINDS = [
+  'workload',
+  'service',
+  'container',
+  'kvm_vm',
+] as const;
+export type ComputeMigrationTargetKind = (typeof COMPUTE_MIGRATION_TARGET_KINDS)[number];
+
+export const COMPUTE_MIGRATION_STATES = [
+  'planned',
+  'preflight_passed',
+  'preflight_failed',
+  'reserving',
+  'transferring',
+  'verifying_destination',
+  'switching',
+  'cleanup_source',
+  'completed',
+  'rolled_back',
+  'failed',
+  'cancelled',
+] as const;
+export type ComputeMigrationState = (typeof COMPUTE_MIGRATION_STATES)[number];
+
+export interface ComputeMigrationCompatibilityReport {
+  compatible: boolean;
+  strategy: ComputeMigrationStrategy;
+  liveSupported: boolean;
+  reasons: string[];
+  prerequisites: Record<string, boolean>;
+  estimatedTransferBytes: number;
+  estimatedDowntimeMs: number | null;
+  requiresSourceStopBeforeStart: boolean;
+}
+
+export interface ComputeMigrationView {
+  id: string;
+  sourceInstallationId: string;
+  sourceServerName: string | null;
+  destinationInstallationId: string;
+  destinationServerName: string | null;
+  targetKind: ComputeMigrationTargetKind;
+  targetId: string;
+  strategy: ComputeMigrationStrategy;
+  live: boolean;
+  state: ComputeMigrationState;
+  reservationId: string | null;
+  newWorkloadId: string | null;
+  checkpointDigest: string | null;
+  stateBytesTransferred: number;
+  compatibilityReport: ComputeMigrationCompatibilityReport;
+  reason: string;
+  error: string | null;
+  initiatedByUserId: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ComputeMigrationDryRunView {
+  evaluatedAt: string;
+  resourceSharingEnabled: boolean;
+  migrationEnabled: boolean;
+  compatible: boolean;
+  strategy: ComputeMigrationStrategy;
+  live: boolean;
+  sourceInstallationId: string;
+  destinationInstallationId: string;
+  compatibilityReport: ComputeMigrationCompatibilityReport;
+  reason: string;
 }

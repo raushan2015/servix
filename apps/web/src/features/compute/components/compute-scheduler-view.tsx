@@ -38,12 +38,15 @@ export function ComputeSchedulerView() {
     updateMut.mutate(
       {
         mode: cfg.mode,
+        automaticSchedulingEnabled: cfg.automaticSchedulingEnabled,
         consumptionEnabled: cfg.consumptionEnabled,
         assistanceEnabled: cfg.assistanceEnabled,
         workStealingEnabled: cfg.workStealingEnabled,
         partitioningEnabled: cfg.partitioningEnabled,
         serviceReplicationEnabled: cfg.serviceReplicationEnabled,
         serviceLoadBalancingEnabled: cfg.serviceLoadBalancingEnabled,
+        migrationEnabled: cfg.migrationEnabled,
+        routingBackend: cfg.routingBackend,
         speculativeExecutionEnabled: cfg.speculativeExecutionEnabled,
         maxPartitionsPerWorkload: cfg.maxPartitionsPerWorkload,
         minPartitionDurationMs: cfg.minPartitionDurationMs,
@@ -163,6 +166,10 @@ export function ComputeSchedulerView() {
               </select>
             </label>
             <label className="flex items-center gap-[0.5rem] pt-[1.2rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.automaticSchedulingEnabled} onChange={(e) => setDraft({ ...draft, automaticSchedulingEnabled: e.target.checked })} />
+              {t('Enable Automatic Cooperative Scheduling')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] pt-[1.2rem] text-[0.82rem] text-white">
               <input type="checkbox" disabled={!canManage} checked={cfg.consumptionEnabled} onChange={(e) => setDraft({ ...draft, consumptionEnabled: e.target.checked })} />
               {t('Enable Peer Resource Consumption')}
             </label>
@@ -185,6 +192,22 @@ export function ComputeSchedulerView() {
             <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
               <input type="checkbox" disabled={!canManage} checked={cfg.serviceLoadBalancingEnabled} onChange={(e) => setDraft({ ...draft, serviceLoadBalancingEnabled: e.target.checked })} />
               {t('Enable Cooperative Load Balancing')}
+            </label>
+            <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
+              <input type="checkbox" disabled={!canManage} checked={cfg.migrationEnabled} onChange={(e) => setDraft({ ...draft, migrationEnabled: e.target.checked })} />
+              {t('Enable Supported Workload Relocation / Migration')}
+            </label>
+            <label className="block text-[0.78rem] text-ink-2">
+              {t('L7 Routing Backend')}
+              <select
+                value={cfg.routingBackend}
+                disabled={!canManage}
+                onChange={(e) => setDraft({ ...draft, routingBackend: e.target.value as 'servix_l7_builtin' | 'haproxy' })}
+                className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white"
+              >
+                <option value="servix_l7_builtin">servix_l7_builtin</option>
+                <option value="haproxy">haproxy</option>
+              </select>
             </label>
             <label className="flex items-center gap-[0.5rem] text-[0.82rem] text-white">
               <input type="checkbox" disabled={!canManage} checked={cfg.speculativeExecutionEnabled} onChange={(e) => setDraft({ ...draft, speculativeExecutionEnabled: e.target.checked })} />

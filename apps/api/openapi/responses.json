@@ -416,6 +416,20 @@
     "$ref": "#/components/schemas/ComputeDiagnosticRunView"
    }
   },
+  "ComputeController_cancelMigration": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeMigrationView"
+   }
+  },
+  "ComputeController_cancelPlan": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeWorkloadPlanView"
+   }
+  },
   "ComputeController_cancelWorkload": {
    "body": true,
    "contentType": "application/json",
@@ -451,6 +465,13 @@
     "$ref": "#/components/schemas/ComputeReservationView"
    }
   },
+  "ComputeController_dryRunMigration": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeMigrationDryRunView"
+   }
+  },
   "ComputeController_dryRunPlan": {
    "body": true,
    "contentType": "application/json",
@@ -484,6 +505,13 @@
     ]
    }
   },
+  "ComputeController_executeMigration": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeMigrationView"
+   }
+  },
   "ComputeController_getCooperation": {
    "body": true,
    "contentType": "application/json",
@@ -507,6 +535,13 @@
     "required": [
      "pulls"
     ]
+   }
+  },
+  "ComputeController_getMigration": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ComputeMigrationView"
    }
   },
   "ComputeController_getOverload": {
@@ -578,6 +613,16 @@
     "type": "array",
     "items": {
      "$ref": "#/components/schemas/ComputeDiagnosticRunView"
+    }
+   }
+  },
+  "ComputeController_listMigrations": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/ComputeMigrationView"
     }
    }
   },
@@ -998,6 +1043,21 @@
    }
   },
   "ComputePeerController_probe": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "sealed": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "sealed"
+    ]
+   }
+  },
+  "ComputePeerController_receiveMigration": {
    "body": true,
    "contentType": "application/json",
    "schema": {
@@ -13864,9 +13924,9 @@
     "runtime": {
      "type": "string",
      "enum": [
+      "kvm_libvirt",
       "docker",
-      "restricted_host",
-      "kvm_libvirt"
+      "restricted_host"
      ]
     },
     "workloadCategory": {
@@ -14391,9 +14451,9 @@
      "items": {
       "type": "string",
       "enum": [
+       "kvm_libvirt",
        "docker",
-       "restricted_host",
-       "kvm_libvirt"
+       "restricted_host"
       ]
      }
     },
@@ -14572,6 +14632,12 @@
     "maxConcurrentWorkloads": {
      "type": "number"
     },
+    "eligibleGpuCount": {
+     "type": "number"
+    },
+    "eligibleGpuMemoryBytes": {
+     "type": "number"
+    },
     "eligible": {
      "type": "boolean"
     },
@@ -14699,9 +14765,9 @@
      "items": {
       "type": "string",
       "enum": [
+       "kvm_libvirt",
        "docker",
-       "restricted_host",
-       "kvm_libvirt"
+       "restricted_host"
       ]
      }
     },
@@ -14716,6 +14782,12 @@
      "items": {
       "type": "string"
      }
+    },
+    "gpuEnabled": {
+     "type": "boolean"
+    },
+    "maxGpuMemoryBytes": {
+     "type": "number"
     },
     "scheduleTimezone": {
      "type": "string"
@@ -15099,9 +15171,9 @@
     "runtime": {
      "type": "string",
      "enum": [
+      "kvm_libvirt",
       "docker",
-      "restricted_host",
-      "kvm_libvirt"
+      "restricted_host"
      ]
     },
     "requestedCpuMillicores": {
@@ -15302,6 +15374,12 @@
      "type": "boolean"
     },
     "incusAvailable": {
+     "type": "boolean"
+    },
+    "criuAvailable": {
+     "type": "boolean"
+    },
+    "haproxyAvailable": {
      "type": "boolean"
     },
     "unsupportedReasons": {
@@ -15540,6 +15618,241 @@
     "psiSomeAvg10",
     "psiFullAvg10",
     "reclaimEventsCount"
+   ]
+  },
+  "ComputeMigrationCompatibilityReport": {
+   "type": "object",
+   "properties": {
+    "compatible": {
+     "type": "boolean"
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "restart_relocation",
+      "checkpoint_relocation",
+      "stopped_container_relocation",
+      "kvm_vm_migration"
+     ]
+    },
+    "liveSupported": {
+     "type": "boolean"
+    },
+    "reasons": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "prerequisites": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "boolean"
+     }
+    },
+    "estimatedTransferBytes": {
+     "type": "number"
+    },
+    "estimatedDowntimeMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "requiresSourceStopBeforeStart": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "compatible",
+    "strategy",
+    "liveSupported",
+    "reasons",
+    "prerequisites",
+    "estimatedTransferBytes",
+    "estimatedDowntimeMs",
+    "requiresSourceStopBeforeStart"
+   ]
+  },
+  "ComputeMigrationDryRunView": {
+   "type": "object",
+   "properties": {
+    "evaluatedAt": {
+     "type": "string"
+    },
+    "resourceSharingEnabled": {
+     "type": "boolean"
+    },
+    "migrationEnabled": {
+     "type": "boolean"
+    },
+    "compatible": {
+     "type": "boolean"
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "restart_relocation",
+      "checkpoint_relocation",
+      "stopped_container_relocation",
+      "kvm_vm_migration"
+     ]
+    },
+    "live": {
+     "type": "boolean"
+    },
+    "sourceInstallationId": {
+     "type": "string"
+    },
+    "destinationInstallationId": {
+     "type": "string"
+    },
+    "compatibilityReport": {
+     "$ref": "#/components/schemas/ComputeMigrationCompatibilityReport"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "evaluatedAt",
+    "resourceSharingEnabled",
+    "migrationEnabled",
+    "compatible",
+    "strategy",
+    "live",
+    "sourceInstallationId",
+    "destinationInstallationId",
+    "compatibilityReport",
+    "reason"
+   ]
+  },
+  "ComputeMigrationView": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "sourceInstallationId": {
+     "type": "string"
+    },
+    "sourceServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "destinationInstallationId": {
+     "type": "string"
+    },
+    "destinationServerName": {
+     "type": "string",
+     "nullable": true
+    },
+    "targetKind": {
+     "type": "string",
+     "enum": [
+      "service",
+      "workload",
+      "container",
+      "kvm_vm"
+     ]
+    },
+    "targetId": {
+     "type": "string"
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "restart_relocation",
+      "checkpoint_relocation",
+      "stopped_container_relocation",
+      "kvm_vm_migration"
+     ]
+    },
+    "live": {
+     "type": "boolean"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "failed",
+      "cancelled",
+      "completed",
+      "reserving",
+      "transferring",
+      "planned",
+      "preflight_passed",
+      "preflight_failed",
+      "verifying_destination",
+      "switching",
+      "cleanup_source",
+      "rolled_back"
+     ]
+    },
+    "reservationId": {
+     "type": "string",
+     "nullable": true
+    },
+    "newWorkloadId": {
+     "type": "string",
+     "nullable": true
+    },
+    "checkpointDigest": {
+     "type": "string",
+     "nullable": true
+    },
+    "stateBytesTransferred": {
+     "type": "number"
+    },
+    "compatibilityReport": {
+     "$ref": "#/components/schemas/ComputeMigrationCompatibilityReport"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "error": {
+     "type": "string",
+     "nullable": true
+    },
+    "initiatedByUserId": {
+     "type": "string",
+     "nullable": true
+    },
+    "startedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "completedAt": {
+     "type": "string",
+     "nullable": true
+    },
+    "createdAt": {
+     "type": "string"
+    },
+    "updatedAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "sourceInstallationId",
+    "sourceServerName",
+    "destinationInstallationId",
+    "destinationServerName",
+    "targetKind",
+    "targetId",
+    "strategy",
+    "live",
+    "state",
+    "reservationId",
+    "newWorkloadId",
+    "checkpointDigest",
+    "stateBytesTransferred",
+    "compatibilityReport",
+    "reason",
+    "error",
+    "initiatedByUserId",
+    "startedAt",
+    "completedAt",
+    "createdAt",
+    "updatedAt"
    ]
   },
   "ComputeNetworkConfidence": {
@@ -16008,9 +16321,9 @@
      "items": {
       "type": "string",
       "enum": [
+       "kvm_libvirt",
        "docker",
-       "restricted_host",
-       "kvm_libvirt"
+       "restricted_host"
       ]
      }
     },
@@ -16605,9 +16918,9 @@
     "runtime": {
      "type": "string",
      "enum": [
+      "kvm_libvirt",
       "docker",
-      "restricted_host",
-      "kvm_libvirt"
+      "restricted_host"
      ]
     },
     "cpuMillicores": {
@@ -16629,6 +16942,18 @@
     },
     "pidsLimit": {
      "type": "number"
+    },
+    "gpuCount": {
+     "type": "number"
+    },
+    "gpuMemoryBytes": {
+     "type": "number"
+    },
+    "allocatedGpuIndices": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
     },
     "policyRevision": {
      "type": "number"
@@ -16845,6 +17170,19 @@
     },
     "serviceLoadBalancingEnabled": {
      "type": "boolean"
+    },
+    "migrationEnabled": {
+     "type": "boolean"
+    },
+    "automaticSchedulingEnabled": {
+     "type": "boolean"
+    },
+    "routingBackend": {
+     "type": "string",
+     "enum": [
+      "servix_l7_builtin",
+      "haproxy"
+     ]
     },
     "speculativeExecutionEnabled": {
      "type": "boolean"
@@ -17887,6 +18225,13 @@
     "assignedInstallationId": {
      "type": "string"
     },
+    "plannedInstallationId": {
+     "type": "string"
+    },
+    "actualInstallationId": {
+     "type": "string",
+     "nullable": true
+    },
     "assignedServerName": {
      "type": "string",
      "nullable": true
@@ -17922,6 +18267,20 @@
     },
     "inputBytes": {
      "type": "number"
+    },
+    "estimatedTransferBytes": {
+     "type": "number"
+    },
+    "actualTransferredBytes": {
+     "type": "number"
+    },
+    "executionOrigin": {
+     "type": "string",
+     "enum": [
+      "actual_isolated",
+      "local_reference"
+     ],
+     "nullable": true
     },
     "outputBytes": {
      "type": "number",
@@ -18035,12 +18394,30 @@
     "estimatedTransferMs": {
      "type": "number"
     },
+    "estimatedTransferBytes": {
+     "type": "number"
+    },
     "estimatedImprovementPct": {
      "type": "number",
      "nullable": true
     },
     "predictionConfidence": {
      "$ref": "#/components/schemas/ComputeNetworkConfidence"
+    },
+    "executionMode": {
+     "type": "string",
+     "enum": [
+      "distributed_isolated",
+      "local_reference_verification"
+     ]
+    },
+    "measuredLocalBaselineMs": {
+     "type": "number",
+     "nullable": true
+    },
+    "measuredDistributedMs": {
+     "type": "number",
+     "nullable": true
     },
     "actualDurationMs": {
      "type": "number",
@@ -18287,9 +18664,9 @@
     "runtime": {
      "type": "string",
      "enum": [
+      "kvm_libvirt",
       "docker",
-      "restricted_host",
-      "kvm_libvirt"
+      "restricted_host"
      ]
     },
     "image": {
@@ -18341,6 +18718,16 @@
     },
     "pidsLimit": {
      "type": "number"
+    },
+    "gpuCount": {
+     "type": "number"
+    },
+    "gpuMemoryBytes": {
+     "type": "number"
+    },
+    "gpuVendor": {
+     "type": "string",
+     "nullable": true
     },
     "requiredArch": {
      "type": "string",
@@ -21281,9 +21668,9 @@
    "type": "string",
    "enum": [
     "warning",
+    "unknown",
     "good",
-    "failing",
-    "unknown"
+    "failing"
    ]
   },
   "DriveKind": {

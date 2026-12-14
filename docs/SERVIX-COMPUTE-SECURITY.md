@@ -83,3 +83,14 @@ License: Apache 2.0
 | 42 | **Stateful database auto-replication / split-brain data loss** | `ComputeServiceReplicationService.registerService()` rejects any service where `stateOwnership !== 'shared_stateless'` with `400 STATEFUL_SERVICE_REJECTED`. |
 | 43 | **Public exposure of replicated container ports** | `DockerWorkloadDriver` validates `servicePort` (`80..65535`) & `bindHostPort` (`1024..65535`) and publishes ports **strictly on loopback (`127.0.0.1:<hostPort>:<servicePort>`)**; external peer requests traverse `PeerAuthGuard` (`/api/v1/connect/peer/compute/services/forward`) with `compute:services:route` scope instead of opening host firewall ports. |
 | 44 | **Stealing without network-aware profitability check** | `handlePeerStealRequest()` runs `scheduler.selectDestination({ trigger: 'work_steal', targetInstallationId: authenticatedPeerInstallId })` before atomic claim; unverified/stale network links (`unknown` / `estimated`) or slow transfers are declined when local execution is feasible. |
+
+---
+
+## 6. Final Phase Security Controls (Ingress, KVM/libvirt, GPU & Migration)
+
+| # | Threat Vector | Mitigation & Enforcement Point |
+|---|---|---|
+| 45 | **HTTP L7 Ingress SSRF / Header Smuggling / Cross-Tenant Proxy** | `ComputeServiceLoadBalancerService` routes strictly to registered healthy loopback (`127.0.0.1`) local replicas or authenticated PeerAuth destinations (`compute:services:route`), strips arbitrary request headers outside `ALLOWED_FORWARD_HEADERS` (`content-type`, `accept`, `x-request-id`, `x-correlation-id`, `user-agent`), and caps ingress payloads (`MAX_INGRESS_BODY_BYTES = 2 MiB`). |
+| 46 | **Unsafe Workload Relocation / Unverified CRIU Migration** | `ComputeWorkloadMigrationService` requires explicit `resourceSharingEnabled && migrationEnabled` (both OFF by default), `compute:migrations:manage` RBAC, verified destination headroom, and fails closed on `checkpoint_relocation` whenever `criuAvailable === false`. |
+| 47 | **KVM/libvirt Guest Escape & Disk Leakage** | `KvmWorkloadDriver` allows only whitelisted guest spec fields (`allowedKvmKeys`), copies COW backing overlays and raw workspace transfer images under root-owned `/var/lib/libvirt/servix-kvm-work` with bounded budgets, enforces hard runtime + lease watchdogs, and requires `virsh destroy` + disk removal before verification passes. |
+| 48 | **Unauthorized GPU Exposure & Over-Allocation** | `gpuEnabled` and `approvedGpuIds` default disabled; `CreateComputeReservationCommand` + `compute-calculator.ts` subtract `committedGpuMemoryBytes` atomically so peers cannot claim unapproved or over-committed GPUs. |

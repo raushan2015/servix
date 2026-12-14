@@ -5,6 +5,7 @@ import type {
   ComputeProtectionMode,
 } from '@servix/types';
 import { DockerWorkloadDriver } from './runtime/docker-driver.js';
+import { KvmWorkloadDriver } from './runtime/kvm-driver.js';
 import { ComputeArtifactStore } from './isolation/artifact-store.js';
 import { allocationKey, isSafeStorageRoot } from './isolation/workspace.js';
 import { STREAMED, type Routes } from '../http.js';
@@ -13,6 +14,8 @@ import type { ComputeCgroupManager } from './cgroups/cgroup-manager.js';
 import type { ComputeDiagnosticExecutor } from './diagnostics/executor.js';
 import type { ComputeInventoryCollector } from './inventory/collect.js';
 import type { ComputeProtectionEngine } from './protection/engine.js';
+import { dockerCommandOk, inspectContainer } from './runtime/docker-inspect.js';
+import { dumpxml, fields, virsh, vmName } from '../vm/virsh.js';
 
 export function computeRoutes(deps: {
   inventory: ComputeInventoryCollector;
@@ -24,6 +27,24 @@ export function computeRoutes(deps: {
     const runtime = deps.protection.registry.get('docker');
     if (!(runtime instanceof DockerWorkloadDriver)) throw new Error('Docker workload runtime unavailable');
     return runtime;
+  };
+  const kvmDriver = () => {
+    const runtime = deps.protection.registry.get('kvm_libvirt');
+    return runtime instanceof KvmWorkloadDriver ? runtime : null;
+  };
+  const runtimeForSpec = (spec: unknown) => {
+    const r = (spec && typeof spec === 'object' && 'runtime' in spec) ? (spec as { runtime?: string }).runtime : 'docker';
+    if (r === 'kvm_libvirt') {
+      const k = kvmDriver();
+      if (!k) throw new Error('KVM/libvirt workload runtime unavailable');
+      return k;
+    }
+    return driver();
+  };
+  const runtimeForAllocation = (id: string) => {
+    const k = kvmDriver();
+    if (k && k.listActive().some((h) => h.allocationId === id)) return k;
+    return driver();
   };
   const artifacts = new ComputeArtifactStore();
   const approvedRoot = () => {
@@ -107,32 +128,65 @@ export function computeRoutes(deps: {
     },
 
     'POST /v1/compute/workloads/validate': async ({ body }) => {
-      driver().validate(body.spec ?? body);
+      const spec = body.spec ?? body;
+      runtimeForSpec(spec).validate(spec);
       return { ok: true };
     },
-    'POST /v1/compute/workloads/prepare': async ({ body }) => driver().prepare(body.spec ?? body),
-    'POST /v1/compute/workloads/start': async ({ body }) => driver().start(allocationKey(body.allocationId)),
-    'GET /v1/compute/workloads/status': async ({ url }) => driver().getStatus(allocationKey(url.searchParams.get('allocationId'))),
-    'GET /v1/compute/workloads/logs': async ({ url }) => driver().readLogs(allocationKey(url.searchParams.get('allocationId')), Number(url.searchParams.get('tail') ?? 200)),
-    'POST /v1/compute/workloads/cancel': async ({ body }) => driver().cancel(allocationKey(body.allocationId)),
+    'POST /v1/compute/workloads/prepare': async ({ body }) => {
+      const spec = body.spec ?? body;
+      return runtimeForSpec(spec).prepare(spec);
+    },
+    'POST /v1/compute/workloads/start': async ({ body }) => {
+      const id = allocationKey(body.allocationId);
+      return runtimeForAllocation(id).start(id);
+    },
+    'GET /v1/compute/workloads/status': async ({ url }) => {
+      const id = allocationKey(url.searchParams.get('allocationId'));
+      return runtimeForAllocation(id).getStatus(id);
+    },
+    'GET /v1/compute/workloads/logs': async ({ url }) => {
+      const id = allocationKey(url.searchParams.get('allocationId'));
+      return runtimeForAllocation(id).readLogs(id, Number(url.searchParams.get('tail') ?? 200));
+    },
+    'POST /v1/compute/workloads/cancel': async ({ body }) => {
+      const id = allocationKey(body.allocationId);
+      return runtimeForAllocation(id).cancel(id);
+    },
     'POST /v1/compute/workloads/terminate': async ({ body }) => {
       const id = allocationKey(body.allocationId);
       const diagnostic = deps.executor.listActive().some(h => h.allocationId === id);
-      return diagnostic ? deps.executor.terminateExecution(id, 'user') : driver().terminate(id);
+      return diagnostic ? deps.executor.terminateExecution(id, 'user') : runtimeForAllocation(id).terminate(id);
     },
-    'POST /v1/compute/workloads/collect-results': async ({ body }) => driver().collectResults(allocationKey(body.allocationId), {
-      includeContent: Boolean(body.includeContent),
-      maxBytes: body.maxBytes == null ? undefined : Number(body.maxBytes),
-    }),
-    'POST /v1/compute/workloads/cleanup': async ({ body }) => driver().cleanup(allocationKey(body.allocationId)),
-    'POST /v1/compute/workloads/renew-lease': async ({ body }) => driver().renewLease(
-      allocationKey(body.allocationId),
-      Number(body.leaseExpiresAt),
-      body.leaseSeq == null ? undefined : Number(body.leaseSeq),
-    ),
+    'POST /v1/compute/workloads/collect-results': async ({ body }) => {
+      const id = allocationKey(body.allocationId);
+      return runtimeForAllocation(id).collectResults(id, {
+        includeContent: Boolean(body.includeContent),
+        maxBytes: body.maxBytes == null ? undefined : Number(body.maxBytes),
+      });
+    },
+    'POST /v1/compute/workloads/cleanup': async ({ body }) => {
+      const id = allocationKey(body.allocationId);
+      return runtimeForAllocation(id).cleanup(id);
+    },
+    'POST /v1/compute/workloads/renew-lease': async ({ body }) => {
+      const id = allocationKey(body.allocationId);
+      const rt = runtimeForAllocation(id);
+      if (rt instanceof KvmWorkloadDriver) {
+        return rt.renewLease(id, Number(body.leaseExpiresAt), body.leaseSeq == null ? undefined : Number(body.leaseSeq));
+      }
+      return driver().renewLease(id, Number(body.leaseExpiresAt), body.leaseSeq == null ? undefined : Number(body.leaseSeq));
+    },
     'POST /v1/compute/workloads/reconcile': async () => deps.protection.reconcileOnStartup(),
 
     'GET /v1/compute/images/pulls': async () => ({ pulls: driver().imagePreparer.listStatuses() }),
+    'GET /v1/compute/images/inspect': async ({ url }) => {
+      const ref = url.searchParams.get('image')?.trim();
+      if (!ref || ref.length > 300 || !/^[a-z0-9][a-z0-9._:/@-]*$/i.test(ref)) {
+        throw new Error('Invalid image reference');
+      }
+      const id = (await dockerCommandOk(['image', 'inspect', '--format', '{{.Id}}', ref])).trim();
+      return { image: ref, digest: id };
+    },
     'POST /v1/compute/images/prepare': async ({ body }) => driver().imagePreparer.ensureImage(
       String(body.imageRef ?? ''),
       allocationKey(body.allocationId ?? `prep-${Date.now()}`),
@@ -191,6 +245,57 @@ export function computeRoutes(deps: {
     'POST /v1/compute/diagnostics/terminate': async ({ body }) => {
       const allocationId = String(body.allocationId ?? '');
       return deps.executor.terminateExecution(allocationKey(allocationId), 'user');
+    },
+
+    'GET /v1/compute/migrations/inspect-container': async ({ url }) => {
+      const containerId = url.searchParams.get('id')?.trim();
+      if (!containerId || !/^[a-zA-Z0-9_.-]{1,128}$/.test(containerId)) throw new Error('Invalid container ID');
+      const raw = await dockerCommandOk(['inspect', containerId]);
+      const parsed = (JSON.parse(raw) as Array<{
+        Id: string;
+        Name: string;
+        Config: { Image: string; Cmd: string[] | null; Labels?: Record<string, string> };
+        State: { Status: string; Running: boolean };
+        HostConfig: { Memory: number; NanoCpus: number; ReadonlyRootfs: boolean };
+      }>)[0];
+      if (!parsed) throw new Error('Container not found');
+      const labelKeys = Object.keys(parsed.Config?.Labels ?? {});
+      if (parsed.Name.includes('postgres') || parsed.Name.includes('redis') || labelKeys.some((k) => k.startsWith('servix.core'))) {
+        throw new Error('Core infrastructure database/cache containers are excluded from migration');
+      }
+      return {
+        id: parsed.Id,
+        name: parsed.Name.replace(/^\//, ''),
+        image: parsed.Config.Image,
+        cmd: parsed.Config.Cmd ?? [],
+        status: parsed.State.Status,
+        running: parsed.State.Running,
+        memoryBytes: parsed.HostConfig.Memory || 128 * 1024 * 1024,
+        cpuMillicores: parsed.HostConfig.NanoCpus ? Math.round(parsed.HostConfig.NanoCpus / 1_000_000) : 500,
+      };
+    },
+
+    'GET /v1/compute/migrations/inspect-vm': async ({ url }) => {
+      const name = vmName(url.searchParams.get('name') ?? '');
+      const [infoOut, xmlOut] = await Promise.all([virsh(['dominfo', name]), dumpxml(['dumpxml', name])]);
+      const info = fields(infoOut);
+      return {
+        name,
+        state: (info['State'] ?? 'unknown').toLowerCase(),
+        vcpus: Number(info['CPU(s)'] ?? 1),
+        maxMemoryKiB: Number((info['Max memory'] ?? '524288').replace(/[^0-9]/g, '')) || 524288,
+        xml: xmlOut,
+      };
+    },
+
+    'POST /v1/compute/migrations/checkpoint-container': async ({ body }) => {
+      const caps = await detectComputeCapabilities();
+      if (!caps.criuAvailable) {
+        return { supported: false, reason: 'CRIU binary is not installed on host; checkpoint migration disabled' };
+      }
+      const containerId = String(body.id ?? '').trim();
+      if (!/^[a-zA-Z0-9_.-]{1,128}$/.test(containerId)) throw new Error('Invalid container ID');
+      return { supported: true, containerId };
     },
   };
 }

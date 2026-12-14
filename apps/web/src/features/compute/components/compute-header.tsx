@@ -20,6 +20,7 @@ const COMPUTE_TABS = [
   { href: '/compute/planner', labelKey: tk('Planner') },
   { href: '/compute/workloads', labelKey: tk('Workloads') },
   { href: '/compute/services', labelKey: tk('Services') },
+  { href: '/compute/migrations', labelKey: tk('Migrations') },
   { href: '/compute/cooperation', labelKey: tk('Cooperation') },
   { href: '/compute/scheduler', labelKey: tk('Scheduler') },
   { href: '/compute/policies', labelKey: tk('Resource Policies') },

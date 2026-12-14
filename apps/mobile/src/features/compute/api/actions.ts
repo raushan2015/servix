@@ -1,6 +1,7 @@
 import type {
   ComputeContributionPolicyView,
   ComputeDiagnosticRunView,
+  ComputeMigrationView,
   ComputeRegisteredServiceView,
   ComputeReservationView,
   ComputeSchedulerConfigView,
@@ -9,6 +10,7 @@ import type {
 } from '@servix/types';
 import type {
   LogicalWorkloadSpecInput,
+  PlanComputeMigrationInput,
   RunComputeDiagnosticInput,
   ScaleComputeServiceInput,
   SubmitComputeWorkloadInput,
@@ -203,6 +205,48 @@ export function useMobileScaleComputeService(serverId: string) {
         method: 'POST',
         body: JSON.stringify(input),
         remoteActionLabel: 'Scale Replicated Service',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileCancelLogicalPlan(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<ComputeWorkloadPlanView>(`/compute/plans/${encodeURIComponent(id)}/cancel`, {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Cancel Logical Workload Plan',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileExecuteMigration(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (input: PlanComputeMigrationInput) =>
+      api<ComputeMigrationView>('/compute/migrations', {
+        method: 'POST',
+        body: JSON.stringify(input),
+        remoteActionLabel: 'Migrate Supported Workload',
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+  });
+}
+
+export function useMobileCancelMigration(serverId: string) {
+  const qc = useQueryClient();
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<ComputeMigrationView>(`/compute/migrations/${encodeURIComponent(id)}/cancel`, {
+        method: 'POST',
+        body: '{}',
+        remoteActionLabel: 'Cancel Workload Migration',
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
   });

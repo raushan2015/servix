@@ -108,11 +108,15 @@ export async function detectComputeCapabilities(): Promise<ComputeEnforcementCap
   const incusAvailable =
     (await exists('/var/lib/incus/unix.socket')) ||
     (await exists(`${env.hostRoot}/var/lib/incus/unix.socket`));
+  const criuAvailable = (await hostCmd(['which', 'criu'], 2_000)).code === 0;
+  const haproxyAvailable = (await hostCmd(['which', 'haproxy'], 2_000)).code === 0;
 
   // Check if project/filesystem quotas are supported via repquota/xfs_quota or mount options
   const mountsRaw = (await read('/proc/1/mountinfo')) ?? '';
   const storageQuotaSupported = /\b(prjquota|usrquota|grpquota|quota)\b/.test(mountsRaw);
   if (!storageQuotaSupported) unsupportedReasons.push('filesystem_hard_quota_not_enabled');
+  if (!criuAvailable) unsupportedReasons.push('criu_checkpoint_unavailable');
+  if (!haproxyAvailable) unsupportedReasons.push('haproxy_binary_unavailable');
 
   const restrictedHostSupported = cgroupsVersion === 'v2' && (cpuQuotaSupported || memoryMaxSupported || pidsMaxSupported);
   if (!restrictedHostSupported) unsupportedReasons.push('host_cgroup_enforcement_unavailable');
@@ -144,6 +148,8 @@ export async function detectComputeCapabilities(): Promise<ComputeEnforcementCap
     kvmAvailable,
     libvirtAvailable,
     incusAvailable,
+    criuAvailable,
+    haproxyAvailable,
     unsupportedReasons: [...new Set(unsupportedReasons)],
   };
 }

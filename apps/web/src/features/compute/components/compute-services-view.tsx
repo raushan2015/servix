@@ -110,7 +110,10 @@ export function ComputeServicesView() {
                   {svc.name} <span className="font-mono text-[0.76rem] text-brand-2">:{svc.servicePort}{svc.healthCheckPath}</span>
                 </h3>
                 <p className="text-[0.76rem] text-ink-2">
-                  {svc.routingStrategy} · {t('Healthy')}: {svc.healthyReplicaCount}/{svc.activeReplicaCount} · {t('Draining')}: {svc.drainingReplicaCount} · {t('Avg Latency')}: {svc.avgResponseLatencyMs ?? '—'} ms · {t('Requests')}: {svc.totalRoutedRequests}
+                  {svc.routingStrategy} ({svc.routingState?.backendKind ?? 'servix_l7_builtin'}) · {t('Healthy')}: {svc.healthyReplicaCount}/{svc.activeReplicaCount} · {t('Draining')}: {svc.drainingReplicaCount} · {t('Avg Latency')}: {svc.avgResponseLatencyMs ?? '—'} ms · {t('Requests')}: {svc.totalRoutedRequests}
+                </p>
+                <p className="mt-[0.15rem] font-mono text-[0.72rem] text-ink-3">
+                  {t('L7 Ingress')}: /api/v1/compute/services/{svc.id}/ingress{svc.routingState?.updatedAt ? ` · rev ${svc.routingState.revision}` : ''}
                 </p>
               </div>
               <div className="flex flex-wrap gap-[0.45rem]">

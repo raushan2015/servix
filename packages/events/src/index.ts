@@ -129,6 +129,10 @@ export interface DomainEvents {
   'compute.replica_scaled': Base & { serviceId: string; replicaId: string; installationId: string; action: 'scale_out' | 'drain' | 'reclaim' | 'stopped'; reason: string };
   'compute.straggler_detected': Base & { planId: string; partitionId: string; installationId: string; ratio: number };
   'compute.benchmark_completed': Base & { benchmarkId: string; suiteName: string; speedRatio: number | null };
+  /** Servix Compute Final Phase: autonomous service scaling and supported workload relocation/migration. */
+  'compute.service_auto_scaled': Base & { serviceId: string; action: 'scale_out' | 'scale_in' | 'recover'; reason: string; activeReplicas: number };
+  'compute.migration_started': Base & { migrationId: string; strategy: string; sourceInstallationId: string; destinationInstallationId: string; targetKind: string; targetId: string };
+  'compute.migration_completed': Base & { migrationId: string; strategy: string; state: string; durationMs: number | null };
 }
 
 export type EventName = keyof DomainEvents;

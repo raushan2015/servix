@@ -193,17 +193,27 @@ export class ComputeSchedulerService {
 
   async updateConfig(orgId: string, input: UpdateComputeSchedulerConfigInput): Promise<ComputeSchedulerConfigView> {
     const cfg = await this.ensureConfig(orgId);
+    const nextMode = input.mode ?? cfg.mode;
+    const nextAutomatic =
+      input.automaticSchedulingEnabled !== undefined
+        ? input.automaticSchedulingEnabled
+        : input.mode !== undefined
+          ? !['disabled', 'manual'].includes(nextMode)
+          : cfg.automaticSchedulingEnabled;
     const updated = await this.prisma.computeSchedulerConfig.update({
       where: { id: cfg.id },
       data: {
         ...(input.resourceSharingEnabled !== undefined ? { resourceSharingEnabled: input.resourceSharingEnabled } : {}),
-        mode: input.mode ?? cfg.mode,
+        mode: nextMode,
+        automaticSchedulingEnabled: nextAutomatic,
         consumptionEnabled: input.consumptionEnabled ?? cfg.consumptionEnabled,
         assistanceEnabled: input.assistanceEnabled ?? cfg.assistanceEnabled,
         workStealingEnabled: input.workStealingEnabled ?? cfg.workStealingEnabled,
         partitioningEnabled: input.partitioningEnabled ?? cfg.partitioningEnabled,
         serviceReplicationEnabled: input.serviceReplicationEnabled ?? cfg.serviceReplicationEnabled,
         serviceLoadBalancingEnabled: input.serviceLoadBalancingEnabled ?? cfg.serviceLoadBalancingEnabled,
+        migrationEnabled: input.migrationEnabled ?? cfg.migrationEnabled,
+        routingBackend: input.routingBackend ?? cfg.routingBackend,
         speculativeExecutionEnabled: input.speculativeExecutionEnabled ?? cfg.speculativeExecutionEnabled,
         maxPartitionsPerWorkload: input.maxPartitionsPerWorkload ?? cfg.maxPartitionsPerWorkload,
         minPartitionDurationMs: input.minPartitionDurationMs ?? cfg.minPartitionDurationMs,
@@ -442,6 +452,9 @@ export class ComputeSchedulerService {
       | 'cpuMillicores'
       | 'memoryBytes'
       | 'storageBytes'
+      | 'gpuCount'
+      | 'gpuMemoryBytes'
+      | 'gpuVendor'
       | 'runtime'
       | 'requiredArch'
       | 'maxDurationSec'
@@ -455,7 +468,7 @@ export class ComputeSchedulerService {
       | 'hopCount'
     >;
     targetInstallationId?: string | null;
-    trigger: 'submission' | 'overload' | 'work_steal' | 'retry' | 'manual';
+    trigger: 'submission' | 'overload' | 'work_steal' | 'retry' | 'manual' | 'plan';
     refreshPeers?: boolean;
     persistDecision?: boolean;
     inFlightByInstall?: Map<string, { count: number; cpu: number; mem: number }>;
@@ -546,6 +559,9 @@ export class ComputeSchedulerService {
         cpuMillicores: opts.workload.cpuMillicores,
         memoryBytes: opts.workload.memoryBytes,
         storageBytes: opts.workload.storageBytes,
+        gpuCount: opts.workload.gpuCount ?? 0,
+        gpuMemoryBytes: opts.workload.gpuMemoryBytes ?? 0,
+        gpuVendor: opts.workload.gpuVendor ?? null,
         runtime: opts.workload.runtime,
         requiredArch: opts.workload.requiredArch,
         maxDurationSec: opts.workload.maxDurationSec,
@@ -566,6 +582,7 @@ export class ComputeSchedulerService {
       adjustedNodes.map((node) => ({
         node,
         resourceSharingEnabled: cfg.resourceSharingEnabled,
+        automaticSchedulingEnabled: cfg.automaticSchedulingEnabled,
         mode: cfg.mode as ComputeSchedulingMode,
         consumptionEnabled: cfg.consumptionEnabled,
         allowedProviders: cfg.allowedProviders,
@@ -595,7 +612,7 @@ export class ComputeSchedulerService {
         data: {
           organizationId: opts.orgId,
           workloadId: opts.workload.id,
-          trigger: opts.trigger,
+          trigger: opts.trigger === 'plan' ? 'submission' : opts.trigger,
           mode: cfg.mode,
           selectedInstallationId: selectedNode?.installationId ?? null,
           selectedPeerId: selectedNode?.peerId ?? null,

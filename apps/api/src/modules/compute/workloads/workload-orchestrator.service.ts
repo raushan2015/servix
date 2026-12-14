@@ -58,6 +58,22 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
   private readonly inFlightExecutions = new Set<string>();
   private readonly peerBackoffUntil = new Map<string, number>();
   private readonly stealCooldownUntil = new Map<string, number>();
+  private readonly planLifecycleHooks: Array<(orgId: string, workloadId: string) => Promise<void>> = [];
+  private readonly periodicTickHooks: Array<(orgId: string) => Promise<void>> = [];
+
+  registerPlanLifecycleHook(fn: (orgId: string, workloadId: string) => Promise<void>): void {
+    this.planLifecycleHooks.push(fn);
+  }
+
+  registerPeriodicTickHook(fn: (orgId: string) => Promise<void>): void {
+    this.periodicTickHooks.push(fn);
+  }
+
+  private notifyPlanHooks(orgId: string, workloadId: string): void {
+    for (const fn of this.planLifecycleHooks) {
+      void fn(orgId, workloadId).catch((e) => this.log.warn(`Plan lifecycle hook error for ${workloadId}: ${String(e)}`));
+    }
+  }
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -99,6 +115,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     const orgId = identity.organizationId;
     await this.rebalance(orgId, { trigger: 'overload', refreshPeers: true });
     await this.attemptWorkStealing(orgId);
+    for (const fn of this.periodicTickHooks) {
+      await fn(orgId).catch((e) => this.log.warn(`Autonomous tick hook error: ${String(e)}`));
+    }
   }
 
   async reconcileWorkloadsOnStartup(): Promise<void> {
@@ -241,6 +260,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           diskReadBps: input.diskReadBps == null ? null : BigInt(input.diskReadBps),
           diskWriteBps: input.diskWriteBps == null ? null : BigInt(input.diskWriteBps),
           pidsLimit: input.pidsLimit,
+          gpuCount: input.gpuCount ?? 0,
+          gpuMemoryBytes: BigInt(input.gpuMemoryBytes ?? 0),
+          gpuVendor: input.gpuVendor ?? null,
           requiredArch: input.requiredArch ?? null,
           maxDurationSec: input.maxDurationSec,
           priority: input.priority,
@@ -469,11 +491,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         }
 
         const view = mapWorkload(wl);
+        const targetId = opts?.targetHint ?? wl.executionInstallationId;
+        const effectiveTrigger =
+          wl.isPartition && targetId ? 'plan' : (opts?.trigger ?? (overload.state === 'overloaded' ? 'overload' : 'submission'));
         const placement = await this.scheduler.selectDestination({
           orgId,
           workload: view,
-          targetInstallationId: opts?.targetHint ?? wl.executionInstallationId,
-          trigger: opts?.trigger ?? (overload.state === 'overloaded' ? 'overload' : 'submission'),
+          targetInstallationId: targetId,
+          trigger: effectiveTrigger,
           refreshPeers: i === 0 ? shouldRefreshPeers : false,
           inFlightByInstall,
         });
@@ -600,6 +625,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             diskReadBps: wl.diskReadBps == null ? null : Number(wl.diskReadBps),
             diskWriteBps: wl.diskWriteBps == null ? null : Number(wl.diskWriteBps),
             pidsLimit: wl.pidsLimit,
+            gpuCount: wl.gpuCount,
+            gpuMemoryBytes: Number(wl.gpuMemoryBytes),
             leaseSeconds: Math.min(600, Math.max(45, wl.maxDurationSec + 30)),
           },
         });
@@ -687,12 +714,14 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         }
         expectedConfigRevision = curSched.configRevision;
       }
+      const prepStartedMs = Date.now();
       await this.hostAgent.post('/v1/compute/workloads/prepare', {
         allocationId,
         reservationId,
         leaseExpiresAt: Date.now() + leaseSecs * 1000,
         leaseSeq,
         ...(expectedConfigRevision != null ? { expectedConfigRevision } : {}),
+        runtime: wl.runtime,
         image: wl.image,
         imageDigest: wl.imageDigest,
         command: wl.command,
@@ -716,6 +745,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           transferMode: a.transferMode ?? 'inline',
         })),
       });
+      const prepMs = Math.max(1, Date.now() - prepStartedMs);
 
       // Final pre-start check: abort cleanly if cancelled or sharing disabled while staging inputs
       const preStart = await this.prisma.computeWorkload.findUnique({ where: { id: wl.id } });
@@ -741,7 +771,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'running' } });
       await this.prisma.computeWorkload.update({
         where: { id: wl.id },
-        data: { state: 'running', executionInstallationId: identity.installationId, startedAt: wl.startedAt ?? new Date() },
+        data: { state: 'running', executionInstallationId: identity.installationId, startedAt: wl.startedAt ?? new Date(), prepDurationMs: prepMs },
       });
 
       // Monitor container execution until exit or preemption/cancel
@@ -802,7 +832,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           .post<HostCollectResultsResponse>('/v1/compute/workloads/collect-results', {
             allocationId,
             includeContent: true,
-            maxBytes: 64 * 1024,
+            maxBytes: wl.isPartition ? 512 * 1024 : 64 * 1024,
           })
           .catch(() => ({ files: [] }));
         outputFiles = collected.files;
@@ -901,6 +931,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           diskReadBps: wl.diskReadBps == null ? null : Number(wl.diskReadBps),
           diskWriteBps: wl.diskWriteBps == null ? null : Number(wl.diskWriteBps),
           pidsLimit: wl.pidsLimit,
+          gpuCount: wl.gpuCount,
+          gpuMemoryBytes: Number(wl.gpuMemoryBytes),
           leaseSeconds: Math.min(600, Math.max(45, wl.maxDurationSec + 30)),
         },
         timeoutMs: 8_000,
@@ -1029,6 +1061,8 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             diskReadBps: wl.diskReadBps == null ? null : Number(wl.diskReadBps),
             diskWriteBps: wl.diskWriteBps == null ? null : Number(wl.diskWriteBps),
             pidsLimit: wl.pidsLimit,
+            gpuCount: wl.gpuCount,
+            gpuMemoryBytes: Number(wl.gpuMemoryBytes),
             requiredArch: wl.requiredArch,
             maxDurationSec: wl.maxDurationSec,
             priority: wl.priority,
@@ -1053,10 +1087,20 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
       submittedToRemote = true;
       const transferOverheadMs = Date.now() - transferStart + (Date.now() - reserveStarted);
+      const inputTransferredBytes = staged.inputs.reduce((sum, a) => {
+        if (a.transferMode === 'cached') return sum;
+        return sum + (a.sizeBytes ?? (a.dataBase64 ? Math.floor((a.dataBase64.length * 3) / 4) : 0));
+      }, 0);
 
       await this.prisma.computeWorkload.update({
         where: { id: wl.id },
-        data: { state: 'running', executionInstallationId: peer.peerInstallationId, startedAt: wl.startedAt ?? new Date() },
+        data: {
+          state: 'running',
+          executionInstallationId: peer.peerInstallationId,
+          startedAt: wl.startedAt ?? new Date(),
+          bytesTransferred: BigInt(inputTransferredBytes),
+          prepDurationMs: Math.max(1, transferOverheadMs),
+        },
       });
       await this.prisma.computeExecutionAttempt.update({ where: { id: attemptId }, data: { state: 'running' } });
 
@@ -1183,6 +1227,11 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       }).catch(() => undefined);
 
       if (remoteOutcome.state === 'completed') {
+        const outputBytesTotal = (remoteOutcome.outputManifest ?? []).reduce((s, f) => s + (f.sizeBytes ?? 0), 0);
+        await this.prisma.computeWorkload.update({
+          where: { id: wl.id },
+          data: { bytesTransferred: { increment: BigInt(outputBytesTotal) } },
+        }).catch(() => undefined);
         await this.prisma.computeAssistanceSession.update({
           where: { id: session.id },
           data: { tasksCompleted: { increment: 1 } },
@@ -1659,6 +1708,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     });
 
     await this.refreshBatchSummary(orgId, updated.batchId);
+    if (updated.parentPlanId && updated.state === 'cancelled') {
+      this.notifyPlanHooks(orgId, updated.id);
+    }
     this.bus.emit('compute.workload_cancelled', {
       orgId,
       actor: currentActor(),
@@ -1990,7 +2042,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             outputCount: res.outputFiles.length,
             totalOutputBytes: res.outputFiles.reduce((s, f) => s + f.sizeBytes, 0),
             outputsInline: res.outputFiles
-              .filter((f) => f.dataBase64 && f.dataBase64.length <= 88_000)
+              .filter((f) => f.dataBase64 && f.dataBase64.length <= 700_000)
               .map((f) => ({ relativePath: f.relativePath, sha256: f.sha256, dataBase64: f.dataBase64 })),
           },
           logsTail: res.logs.slice(-4096),
@@ -2019,8 +2071,15 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     }
 
     await this.refreshBatchSummary(orgId, res.batchId);
-    if (res.batchId) {
+    const doneRow = await this.prisma.computeWorkload.findUnique({
+      where: { id: workloadId },
+      select: { parentPlanId: true, _count: { select: { dependents: true } } },
+    });
+    if (res.batchId || doneRow?.parentPlanId || (doneRow?._count.dependents ?? 0) > 0) {
       void this.rebalance(orgId, { trigger: 'overload', refreshPeers: false, maxDispatch: 50 }).catch(() => undefined);
+    }
+    if (doneRow?.parentPlanId) {
+      this.notifyPlanHooks(orgId, workloadId);
     }
     this.bus.emit('compute.workload_completed', {
       orgId,
@@ -2064,6 +2123,9 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
       },
     });
     await this.refreshBatchSummary(orgId, wl.batchId);
+    if (wl.parentPlanId && state !== 'outcome_unknown') {
+      this.notifyPlanHooks(orgId, workloadId);
+    }
   }
 
   private async handleAttemptInterruption(

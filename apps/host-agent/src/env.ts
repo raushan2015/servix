@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+
 /** Configuration (environment). The token is shared with the API only. */
 export const env = {
   token: process.env.HOST_AGENT_TOKEN ?? '',
@@ -18,8 +20,12 @@ export const env = {
   /** Roots that are browsable but never written (e.g. /var/log). */
   readOnlyRoots: (process.env.HOST_FILES_READONLY ?? '/var/log').split(',').map((r) => r.trim().replace(/\/+$/, '')).filter((r) => r.startsWith('/') && r.length > 1),
   hostRw: process.env.HOST_RW_ROOT ?? '/hostrw',
-  /** libvirt on the host, through the read-only host mount (virsh speaks the protocol over the socket). */
-  libvirtUri: process.env.LIBVIRT_URI ?? 'qemu+unix:///system?socket=/host/run/libvirt/libvirt-sock',
+  /** libvirt on the host, through the read-only host mount or native /run/libvirt/libvirt-sock when running directly on host. */
+  libvirtUri:
+    process.env.LIBVIRT_URI ??
+    (!existsSync('/host/run/libvirt/libvirt-sock') && existsSync('/run/libvirt/libvirt-sock')
+      ? 'qemu:///system'
+      : 'qemu+unix:///system?socket=/host/run/libvirt/libvirt-sock'),
   sampleMs: Number(process.env.HOST_AGENT_SAMPLE_MS ?? 5000),
   version: process.env.APP_VERSION || '0.1.0',
 };

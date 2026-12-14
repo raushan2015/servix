@@ -7,6 +7,8 @@ import type {
 import { ImageProcessingAdapter } from './image-processing.adapter.js';
 import { DatasetProcessingAdapter } from './dataset-processing.adapter.js';
 import { MediaProcessingAdapter } from './media-processing.adapter.js';
+import { ScientificProcessingAdapter } from './scientific-processing.adapter.js';
+import { FileProcessingAdapter } from './file-processing.adapter.js';
 
 @Injectable()
 export class ComputeAdapterRegistryService {
@@ -15,6 +17,8 @@ export class ComputeAdapterRegistryService {
     this.registerAdapter(new ImageProcessingAdapter());
     this.registerAdapter(new DatasetProcessingAdapter());
     this.registerAdapter(new MediaProcessingAdapter());
+    this.registerAdapter(new ScientificProcessingAdapter());
+    this.registerAdapter(new FileProcessingAdapter());
   }
   registerAdapter(adapter: ComputeApplicationAdapter) {
     if (!adapter.adapterId || !adapter.version || this.adapters.has(adapter.adapterId))

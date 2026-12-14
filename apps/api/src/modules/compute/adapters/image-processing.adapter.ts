@@ -162,8 +162,13 @@ export async function executeImageTransformReference(
       manifest.push(encode(item.id + '#' + i, tile, 'raw'));
     }
     if (!partition) return { start, end, manifest: [stitch(input, manifest)] };
-  } else
-    for (const item of input.items.slice(start, end)) {
+  } else {
+    // Handle both whole-input (slice [start, end)) and pre-sliced partition input (length === end - start).
+    const selectedItems =
+      partition && input.items.length === end - start && start > 0
+        ? input.items
+        : input.items.slice(start, end);
+    for (const item of selectedItems) {
       const source = decode(item);
       let out = source;
       if (spec.operation === 'resize') out = resize(source, input.width!, input.height!);
@@ -178,6 +183,7 @@ export async function executeImageTransformReference(
         throw new Error('Unsupported image operation');
       manifest.push(encode(item.id, out, target));
     }
+  }
   return { start, end, manifest };
 }
 

@@ -19,6 +19,9 @@ export interface PolicyCalcInput {
   minAvailableMemoryBytes: number;
   minFreeStorageBytes: number;
   maxConcurrentWorkloads: number;
+  approvedGpuIds?: string[];
+  gpuEnabled?: boolean;
+  maxGpuMemoryBytes?: number;
   scheduleTimezone: string;
   scheduleWindows: ComputeScheduleWindow[];
   emergencyStopActive: boolean;
@@ -35,6 +38,8 @@ export interface CommittedResources {
   committedStorageBytes: number;
   pendingStorageBytes: number;
   activeWorkloadsCount: number;
+  allocatedGpuIndices?: number[];
+  committedGpuMemoryBytes?: number;
 }
 
 /**
@@ -200,6 +205,24 @@ export function calculateCapacityBreakdown(opts: {
   const enforceableCpu = caps.cpuQuotaSupported ? eligibleCpu : 0;
   const enforceableMem = caps.memoryMaxSupported ? eligibleMem : 0;
 
+  const busyGpuSet = new Set(committed.allocatedGpuIndices ?? []);
+  const eligibleGpus =
+    policy.enabled && policy.gpuEnabled && !hardBlocked
+      ? inventory.gpus.filter(
+          (g) =>
+            g.driverAvailable &&
+            g.runtimeSupported &&
+            !busyGpuSet.has(g.index) &&
+            (policy.approvedGpuIds?.length ? policy.approvedGpuIds.includes(g.deviceId) || policy.approvedGpuIds.includes(String(g.index)) : true),
+        )
+      : [];
+  const rawGpuMem = eligibleGpus.reduce((s, g) => s + (g.memoryTotalBytes ?? 0), 0);
+  const remainingGpuCap =
+    policy.maxGpuMemoryBytes && policy.maxGpuMemoryBytes > 0
+      ? Math.max(0, policy.maxGpuMemoryBytes - (committed.committedGpuMemoryBytes ?? 0))
+      : rawGpuMem;
+  const eligibleGpuMemoryBytes = Math.min(remainingGpuCap, rawGpuMem);
+
   return {
     physicalCpuMillicores,
     effectiveCpuMillicores,
@@ -233,6 +256,8 @@ export function calculateCapacityBreakdown(opts: {
 
     activeWorkloadsCount: committed.activeWorkloadsCount,
     maxConcurrentWorkloads: policy.maxConcurrentWorkloads,
+    eligibleGpuCount: eligibleGpus.length,
+    eligibleGpuMemoryBytes,
     eligible: !hardBlocked && eligibleCpu > 0 && eligibleMem > 0,
     reasonCodes: [...new Set(reasonCodes)],
   };

@@ -61,6 +61,11 @@ export const PERMISSIONS = [
   'compute:services:read',
   'compute:services:manage',
   'compute:services:route',
+  /**
+   * Servix Compute Final Phase: supported workload relocation, checkpointing & VM migration.
+   */
+  'compute:migrations:read',
+  'compute:migrations:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

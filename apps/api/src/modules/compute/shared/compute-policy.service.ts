@@ -260,6 +260,7 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
         cpuMillicores: true,
         memoryBytes: true,
         storageBytes: true,
+        allocatedGpuIndices: true,
         expiresAt: true,
       },
     });
@@ -271,9 +272,11 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
     let committedStorageBytes = 0;
     let pendingStorageBytes = 0;
     let activeWorkloadsCount = 0;
+    const allocatedGpuIndices = new Set<number>();
 
     for (const r of rows) {
       if (r.state === 'accepted' && r.expiresAt <= now) continue;
+      for (const gIdx of r.allocatedGpuIndices ?? []) allocatedGpuIndices.add(gIdx);
       if (r.state === 'active' || r.state === 'reconciling') {
         activeWorkloadsCount++;
         committedCpuMillicores += r.cpuMillicores;
@@ -294,6 +297,7 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
       committedStorageBytes,
       pendingStorageBytes,
       activeWorkloadsCount,
+      allocatedGpuIndices: [...allocatedGpuIndices],
     };
   }
 
@@ -388,6 +392,9 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
         minAvailableMemoryBytes: policy.minAvailableMemoryBytes,
         minFreeStorageBytes: policy.minFreeStorageBytes,
         maxConcurrentWorkloads: policy.maxConcurrentWorkloads,
+        approvedGpuIds: policy.approvedGpuIds,
+        gpuEnabled: policy.gpuEnabled,
+        maxGpuMemoryBytes: policy.maxGpuMemoryBytes,
         scheduleTimezone: policy.scheduleTimezone,
         scheduleWindows: policy.scheduleWindows,
         emergencyStopActive: policy.emergencyStopActive,
@@ -408,18 +415,13 @@ export class ComputePolicyService implements OnApplicationBootstrap, OnModuleDes
       if (!inventory) return false;
       if (r === 'restricted_host') return inventory.capabilities.restrictedHostSupported;
       if (r === 'docker') return inventory.capabilities.dockerIsolationSupported;
-      // kvm_libvirt workload driver is not registered in Phase 4.1; never advertise until functional.
+      if (r === 'kvm_libvirt') return inventory.capabilities.kvmAvailable && inventory.capabilities.libvirtAvailable;
       return false;
     });
     const capabilitiesWithDriverCheck = inventory?.capabilities
       ? {
           ...inventory.capabilities,
-          unsupportedReasons:
-            inventory.capabilities.kvmAvailable &&
-            inventory.capabilities.libvirtAvailable &&
-            !inventory.capabilities.unsupportedReasons.includes('kvm_libvirt_driver_not_registered')
-              ? [...inventory.capabilities.unsupportedReasons, 'kvm_libvirt_driver_not_registered']
-              : inventory.capabilities.unsupportedReasons,
+          unsupportedReasons: inventory.capabilities.unsupportedReasons.filter(Boolean),
         }
       : emptyCapabilitiesFallback();
 

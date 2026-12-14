@@ -118,9 +118,10 @@ async function startRealHostAgentHarness(tag: string, cgroupSuffix: string): Pro
     failCleanup: false,
   };
 
+  const cleanSuffix = `${tag}${cgroupSuffix}`.replace(/[^a-zA-Z0-9]/g, '');
   const cgroups = new ComputeCgroupManager({
     cgroupfsBaseDir: `/sys/fs/cgroup/servix-e2e-${tag}-${cgroupSuffix}`,
-    systemdSliceName: `servix-compute.slice`,
+    systemdSliceName: `servix-p4${cleanSuffix}.slice`,
   });
   const driver = new DockerWorkloadDriver(
     cgroups,

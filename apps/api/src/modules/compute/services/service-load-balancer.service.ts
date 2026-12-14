@@ -1,10 +1,19 @@
+import { execFile } from 'node:child_process';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { Injectable } from '@nestjs/common';
 import type { ComputeRoutingStateView, ComputeServiceReplicaView } from '@servix/types';
 import { PrismaService } from '../../../core/database/prisma.service.js';
-import { conflict, notFound, problem } from '../../../core/errors/problem.js';
+import { badRequest, conflict, notFound, problem } from '../../../core/errors/problem.js';
 import { ConnectIdentityService } from '../../connect/shared/connect-identity.service.js';
 import { PeerClientService } from '../../connect/shared/peer-client.service.js';
+
+const exec = promisify(execFile);
+const HAPROXY_DIR = '/run/servix-compute/haproxy';
+const ALLOWED_FORWARD_HEADERS = new Set(['content-type', 'accept', 'x-request-id', 'x-correlation-id', 'user-agent']);
+const MAX_INGRESS_BODY_BYTES = 2 * 1024 * 1024;
 
 export interface SelectableEndpoint {
   replicaId: string;
@@ -98,10 +107,16 @@ export class ComputeServiceLoadBalancerService {
   ) {}
 
   async syncRoutingTable(orgId: string, serviceId: string): Promise<ComputeRoutingStateView> {
-    const svc = await this.prisma.computeRegisteredService.findFirst({
-      where: { id: serviceId, organizationId: orgId },
-      include: { replicas: true },
-    });
+    const [svc, cfg] = await Promise.all([
+      this.prisma.computeRegisteredService.findFirst({
+        where: { id: serviceId, organizationId: orgId },
+        include: { replicas: true },
+      }),
+      this.prisma.computeSchedulerConfig.findUnique({
+        where: { organizationId: orgId },
+        select: { routingBackend: true },
+      }),
+    ]);
     if (!svc) throw notFound('Registered compute service');
 
     const healthyEndpoints = svc.replicas
@@ -116,22 +131,57 @@ export class ComputeServiceLoadBalancerService {
     const drainingEndpoints = svc.replicas.filter((r) => r.state === 'draining').map((r) => r.id);
     const haproxyConfigPreview = renderHaproxyBackendConfig(svc.name, svc.replicas, svc.healthCheckPath);
 
+    let backendKind = cfg?.routingBackend === 'haproxy' ? 'haproxy_exported' : 'servix_l7_builtin';
+    let haproxyConfigPath: string | null = null;
+    let lastAppliedAt: Date | null = null;
+    let lastApplyError: string | null = null;
+
+    if (backendKind === 'haproxy_exported') {
+      const targetPath = join(HAPROXY_DIR, `servix-${svc.id}.cfg`);
+      let previousContent: string | null = null;
+      try {
+        previousContent = await readFile(targetPath, 'utf8').catch(() => null);
+        await mkdir(HAPROXY_DIR, { recursive: true, mode: 0o750 });
+        const fullCfg = `defaults\n  mode http\n  timeout connect 5s\n  timeout client 30s\n  timeout server 30s\n\n${haproxyConfigPreview}\n`;
+        await writeFile(targetPath, fullCfg, { mode: 0o640 });
+        await exec('haproxy', ['-c', '-f', targetPath], { timeout: 5_000 });
+        haproxyConfigPath = targetPath;
+        lastAppliedAt = new Date();
+      } catch (err) {
+        // Rollback cleanly to previous valid config if validation or binary check failed
+        if (previousContent != null) {
+          await writeFile(targetPath, previousContent, { mode: 0o640 }).catch(() => undefined);
+        } else {
+          await rm(targetPath, { force: true }).catch(() => undefined);
+        }
+        lastApplyError = `HAProxy validation failed (${err instanceof Error ? err.message : String(err)}); kept built-in L7 router`;
+        backendKind = 'servix_l7_builtin';
+      }
+    }
+
     const row = await this.prisma.computeRoutingState.upsert({
       where: { serviceId: svc.id },
       create: {
         organizationId: orgId,
         serviceId: svc.id,
         revision: 1,
-        backendKind: 'servix_l7_builtin',
+        backendKind,
         healthyEndpoints: JSON.parse(JSON.stringify(healthyEndpoints)),
         drainingEndpoints,
         haproxyConfigPreview,
+        haproxyConfigPath,
+        lastAppliedAt,
+        lastApplyError,
       },
       update: {
         revision: { increment: 1 },
+        backendKind,
         healthyEndpoints: JSON.parse(JSON.stringify(healthyEndpoints)),
         drainingEndpoints,
         haproxyConfigPreview,
+        haproxyConfigPath,
+        lastAppliedAt,
+        lastApplyError,
       },
     });
 
@@ -147,11 +197,11 @@ export class ComputeServiceLoadBalancerService {
     };
   }
 
-  /** Health-aware L7 request distribution across local and remote replicas with graceful draining. */
+  /** Health-aware L7 request distribution across local and remote replicas with graceful draining, safe idempotent retry, and SSRF guards. */
   async routeHttpRequest(
     orgId: string,
     serviceId: string,
-    input: { path: string; method?: string; body?: unknown },
+    input: { path: string; method?: string; body?: unknown; headers?: Record<string, string | string[] | undefined> },
   ): Promise<{
     routedReplicaId: string;
     installationId: string;
@@ -160,6 +210,20 @@ export class ComputeServiceLoadBalancerService {
     latencyMs: number;
     body: Record<string, unknown> | string | null;
   }> {
+    if (input.body !== undefined) {
+      const payloadSize = typeof input.body === 'string' ? Buffer.byteLength(input.body) : Buffer.byteLength(JSON.stringify(input.body));
+      if (payloadSize > MAX_INGRESS_BODY_BYTES) {
+        throw badRequest('INGRESS_BODY_TOO_LARGE', `Request body exceeds bounded ingress limit (${MAX_INGRESS_BODY_BYTES} bytes)`);
+      }
+    }
+    const sanitizedHeaders: Record<string, string> = {};
+    for (const [k, v] of Object.entries(input.headers ?? {})) {
+      const lower = k.toLowerCase();
+      if (ALLOWED_FORWARD_HEADERS.has(lower) && typeof v === 'string' && !/[\r\n]/.test(v)) {
+        sanitizedHeaders[lower] = v.slice(0, 512);
+      }
+    }
+
     const [svc, cfg, identity] = await Promise.all([
       this.prisma.computeRegisteredService.findFirst({
         where: { id: serviceId, organizationId: orgId },
@@ -188,87 +252,99 @@ export class ComputeServiceLoadBalancerService {
         endpointPort: r.endpointPort,
       }));
 
-    this.rrCounter = (this.rrCounter + 1) % 1_000_000;
-    const chosen = selectReplicaEndpoint(
-      candidates,
-      svc.routingStrategy as 'local_preferred' | 'weighted_health' | 'lowest_latency',
-      this.rrCounter,
-    );
-    if (!chosen) {
-      throw problem(503, 'NO_HEALTHY_REPLICAS', 'No healthy local or authorized remote replicas are available');
-    }
+    const method = (input.method ?? 'GET').toUpperCase();
+    const idempotentRetryAllowed = method === 'GET' || method === 'HEAD';
+    const tried = new Set<string>();
+    const cleanPath = input.path.startsWith('/') ? input.path : `/${input.path}`;
 
-    await this.prisma.computeServiceReplica.update({
-      where: { id: chosen.replicaId },
-      data: { activeConnections: { increment: 1 } },
-    });
-
-    const started = performance.now();
-    try {
-      let statusCode = 200;
-      let respBody: Record<string, unknown> | string | null = null;
-      const cleanPath = input.path.startsWith('/') ? input.path : `/${input.path}`;
-
-      if (chosen.isLocal && chosen.endpointPort) {
-        const res = await this.localLoopbackRequest(
-          chosen.endpointHost,
-          chosen.endpointPort,
-          input.method ?? 'GET',
-          cleanPath,
-          input.body,
-        );
-        statusCode = res.statusCode;
-        respBody = res.body;
-      } else {
-        const peer = await this.prisma.connectPeer.findFirst({
-          where: { organizationId: orgId, peerInstallationId: chosen.installationId, trustStatus: 'trusted' },
-        });
-        if (!peer) throw problem(502, 'PEER_UNREACHABLE', 'Remote replica host unreachable');
-        const forwarded = await this.peerClient.callTrustedPeer<{ statusCode: number; body: Record<string, unknown> | string | null }>({
-          identity,
-          peer,
-          method: 'POST',
-          path: `/api/v1/connect/peer/compute/services/${chosen.replicaId}/forward`,
-          body: { path: cleanPath, method: input.method ?? 'GET', body: input.body },
-          timeoutMs: 10_000,
-        });
-        statusCode = forwarded.data.statusCode;
-        respBody = forwarded.data.body;
+    while (true) {
+      const remaining = candidates.filter((c) => !tried.has(c.replicaId));
+      this.rrCounter = (this.rrCounter + 1) % 1_000_000;
+      const chosen = selectReplicaEndpoint(
+        remaining,
+        svc.routingStrategy as 'local_preferred' | 'weighted_health' | 'lowest_latency',
+        this.rrCounter,
+      );
+      if (!chosen) {
+        throw problem(503, 'NO_HEALTHY_REPLICAS', 'No healthy local or authorized remote replicas are available');
       }
+      tried.add(chosen.replicaId);
 
-      const latencyMs = Math.max(1, Math.round(performance.now() - started));
-      const newAvg =
-        chosen.avgLatencyMs == null ? latencyMs : Math.round((chosen.avgLatencyMs * 0.7 + latencyMs * 0.3) * 10) / 10;
-      const isErr = statusCode >= 500;
       await this.prisma.computeServiceReplica.update({
         where: { id: chosen.replicaId },
-        data: {
-          activeConnections: { decrement: 1 },
-          requestsServed: { increment: 1 },
-          avgLatencyMs: newAvg,
-          ...(isErr ? { errorCount: { increment: 1 } } : {}),
-        },
+        data: { activeConnections: { increment: 1 } },
       });
-      return {
-        routedReplicaId: chosen.replicaId,
-        installationId: chosen.installationId,
-        isLocal: chosen.isLocal,
-        statusCode,
-        latencyMs,
-        body: respBody,
-      };
-    } catch (err) {
-      await this.prisma.computeServiceReplica.update({
-        where: { id: chosen.replicaId },
-        data: {
-          activeConnections: { decrement: 1 },
-          errorCount: { increment: 1 },
-          healthStatus: 'unhealthy',
-          state: 'degraded',
-        },
-      }).catch(() => undefined);
-      await this.syncRoutingTable(orgId, serviceId).catch(() => undefined);
-      throw err;
+
+      const started = performance.now();
+      try {
+        let statusCode = 200;
+        let respBody: Record<string, unknown> | string | null = null;
+
+        if (chosen.isLocal && chosen.endpointPort) {
+          const res = await this.localLoopbackRequest(
+            '127.0.0.1',
+            chosen.endpointPort,
+            method,
+            cleanPath,
+            input.body,
+            sanitizedHeaders,
+          );
+          statusCode = res.statusCode;
+          respBody = res.body;
+        } else {
+          const peer = await this.prisma.connectPeer.findFirst({
+            where: { organizationId: orgId, peerInstallationId: chosen.installationId, trustStatus: 'trusted' },
+          });
+          if (!peer) throw problem(502, 'PEER_UNREACHABLE', 'Remote replica host unreachable');
+          const forwarded = await this.peerClient.callTrustedPeer<{ statusCode: number; body: Record<string, unknown> | string | null }>({
+            identity,
+            peer,
+            method: 'POST',
+            path: `/api/v1/connect/peer/compute/services/${chosen.replicaId}/forward`,
+            body: { path: cleanPath, method, body: input.body, headers: sanitizedHeaders },
+            timeoutMs: 10_000,
+          });
+          statusCode = forwarded.data.statusCode;
+          respBody = forwarded.data.body;
+        }
+
+        const latencyMs = Math.max(1, Math.round(performance.now() - started));
+        const newAvg =
+          chosen.avgLatencyMs == null ? latencyMs : Math.round((chosen.avgLatencyMs * 0.7 + latencyMs * 0.3) * 10) / 10;
+        const isErr = statusCode >= 500;
+        await this.prisma.computeServiceReplica.update({
+          where: { id: chosen.replicaId },
+          data: {
+            activeConnections: { decrement: 1 },
+            requestsServed: { increment: 1 },
+            avgLatencyMs: newAvg,
+            ...(isErr ? { errorCount: { increment: 1 } } : {}),
+          },
+        });
+        return {
+          routedReplicaId: chosen.replicaId,
+          installationId: chosen.installationId,
+          isLocal: chosen.isLocal,
+          statusCode,
+          latencyMs,
+          body: respBody,
+        };
+      } catch (err) {
+        await this.prisma.computeServiceReplica.update({
+          where: { id: chosen.replicaId },
+          data: {
+            activeConnections: { decrement: 1 },
+            errorCount: { increment: 1 },
+            healthStatus: 'unhealthy',
+            state: 'degraded',
+          },
+        }).catch(() => undefined);
+        await this.syncRoutingTable(orgId, serviceId).catch(() => undefined);
+        if (idempotentRetryAllowed && tried.size < candidates.length) {
+          continue;
+        }
+        throw err;
+      }
     }
   }
 
@@ -278,9 +354,10 @@ export class ComputeServiceLoadBalancerService {
     method: string,
     path: string,
     body?: unknown,
+    extraHeaders?: Record<string, string>,
   ): Promise<{ statusCode: number; body: Record<string, unknown> | string | null }> {
     return new Promise((resolve, reject) => {
-      const payload = body === undefined ? undefined : JSON.stringify(body);
+      const payload = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
       const req = http.request(
         {
           host,
@@ -288,9 +365,12 @@ export class ComputeServiceLoadBalancerService {
           method,
           path,
           timeout: 5_000,
-          headers: payload
-            ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }
-            : undefined,
+          headers: {
+            ...extraHeaders,
+            ...(payload
+              ? { 'content-type': extraHeaders?.['content-type'] ?? 'application/json', 'content-length': Buffer.byteLength(payload) }
+              : {}),
+          },
         },
         (res) => {
           const chunks: Buffer[] = [];

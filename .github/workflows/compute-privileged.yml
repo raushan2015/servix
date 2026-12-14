@@ -89,7 +89,11 @@ jobs:
           node scripts/test-compute-netem.mjs
           node scripts/bench-compute-phase5.mjs
 
-      - name: Run independent QEMU/KVM multi-kernel VM validation
+      - name: Run independent QEMU/KVM driver and 3-VM multi-kernel validation
         if: inputs.run_multi_vm_validation
         run: |
+          pnpm --filter @servix/host-agent exec vitest run \
+            test/compute-kvm-driver.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/host-agent-kvm.json"
+          node scripts/assert-no-skipped-tests.mjs "$RUNNER_TEMP/host-agent-kvm.json"
           node scripts/test-compute-multi-vm.mjs

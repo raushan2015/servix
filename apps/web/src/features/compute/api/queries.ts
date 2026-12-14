@@ -6,6 +6,7 @@ import type {
   ComputeCooperationSummaryView,
   ComputeDiagnosticRunView,
   ComputeImagePullStatusView,
+  ComputeMigrationView,
   ComputeNodeHardwareInventory,
   ComputeOverloadStatusView,
   ComputePeerGrantView,
@@ -238,6 +239,17 @@ export function useComputeServices(enabled = true) {
   return useQuery({
     queryKey: qk.scoped(activeId, qk.compute.services),
     queryFn: () => sApi<ComputeRegisteredServiceView[]>('/compute/services'),
+    enabled,
+    refetchInterval: 5_000,
+  });
+}
+
+export function useComputeMigrations(limit = 50, enabled = true) {
+  const { activeId } = useActiveServer();
+  const { api: sApi } = useServerApi();
+  return useQuery({
+    queryKey: qk.scoped(activeId, [...qk.compute.migrations, limit]),
+    queryFn: () => sApi<ComputeMigrationView[]>(`/compute/migrations?limit=${limit}`),
     enabled,
     refetchInterval: 5_000,
   });

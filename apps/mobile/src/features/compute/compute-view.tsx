@@ -17,6 +17,8 @@ import { colors, radii, spacing } from '@/lib/theme';
 import { useMobileServerApi } from '@/lib/use-server-api';
 import {
   useMobileCancelComputeWorkload,
+  useMobileCancelLogicalPlan,
+  useMobileCancelMigration,
   useMobileClearEmergencyStopCompute,
   useMobileEmergencyStopCompute,
   useMobileRebalanceCompute,
@@ -33,6 +35,7 @@ import {
   useMobileComputeCooperation,
   useMobileComputeDiagnostics,
   useMobileComputeImagePulls,
+  useMobileComputeMigrations,
   useMobileComputePlans,
   useMobileComputePolicy,
   useMobileComputePool,
@@ -44,7 +47,7 @@ import {
   useMobileComputeWorkloads,
 } from './api/queries';
 
-type ComputeTab = 'overview' | 'nodes' | 'planner' | 'workloads' | 'services' | 'cooperation' | 'scheduler' | 'policies' | 'protection' | 'allocations' | 'diagnostics' | 'activity';
+type ComputeTab = 'overview' | 'nodes' | 'planner' | 'workloads' | 'services' | 'migrations' | 'cooperation' | 'scheduler' | 'policies' | 'protection' | 'allocations' | 'diagnostics' | 'activity';
 
 const TABS: { id: ComputeTab; labelKey: string }[] = [
   { id: 'overview', labelKey: tk('Overview') },
@@ -52,6 +55,7 @@ const TABS: { id: ComputeTab; labelKey: string }[] = [
   { id: 'planner', labelKey: tk('Planner') },
   { id: 'workloads', labelKey: tk('Workloads') },
   { id: 'services', labelKey: tk('Services') },
+  { id: 'migrations', labelKey: tk('Migrations') },
   { id: 'cooperation', labelKey: tk('Cooperation') },
   { id: 'scheduler', labelKey: tk('Scheduler') },
   { id: 'policies', labelKey: tk('Policies') },
@@ -113,6 +117,7 @@ export function ComputeView() {
   const plansQ = useMobileComputePlans(serverId, 20, tab === 'planner');
   const compQ = useMobileComputeComparison(serverId, tab === 'planner');
   const servicesQ = useMobileComputeServices(serverId, tab === 'services');
+  const migrationsQ = useMobileComputeMigrations(serverId, 20, tab === 'migrations');
   const workloadsQ = useMobileComputeWorkloads(serverId, 50, tab === 'workloads');
   const batchesQ = useMobileComputeBatches(serverId, 20, tab === 'workloads');
   const pullsQ = useMobileComputeImagePulls(serverId, tab === 'workloads');
@@ -130,6 +135,8 @@ export function ComputeView() {
   const releaseMut = useMobileReleaseComputeReservation(serverId);
   const runDiagMut = useMobileRunComputeDiagnostic(serverId);
   const cancelWlMut = useMobileCancelComputeWorkload(serverId);
+  const cancelPlanMut = useMobileCancelLogicalPlan(serverId);
+  const cancelMigMut = useMobileCancelMigration(serverId);
   const updateSchedMut = useMobileUpdateComputeScheduler(serverId);
   const toggleSharingMut = useMobileToggleResourceSharing(serverId);
   const rebalanceMut = useMobileRebalanceCompute(serverId);
@@ -570,6 +577,12 @@ export function ComputeView() {
               </View>
               <View style={styles.btnGap}>
                 <Switch
+                  label={t('Enable Automatic Cooperative Scheduling')}
+                  value={Boolean(schedQ.data.automaticSchedulingEnabled)}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ automaticSchedulingEnabled: v })}
+                />
+                <Switch
                   label={t('Enable Peer Consumption')}
                   value={schedQ.data.consumptionEnabled}
                   disabled={!canManageSched}
@@ -605,6 +618,12 @@ export function ComputeView() {
                   disabled={!canManageSched}
                   onValueChange={(v) => updateSchedMut.mutate({ serviceLoadBalancingEnabled: v })}
                 />
+                <Switch
+                  label={t('Enable Workload Relocation / Migration')}
+                  value={Boolean(schedQ.data.migrationEnabled)}
+                  disabled={!canManageSched}
+                  onValueChange={(v) => updateSchedMut.mutate({ migrationEnabled: v })}
+                />
               </View>
             </Card>
           </Section>
@@ -633,8 +652,13 @@ export function ComputeView() {
                     <StatusPill label={`${p.chosenPlan} (${p.state})`} tone={p.state === 'completed' ? 'success' : p.state === 'running' ? 'info' : 'warning'} />
                   </View>
                   <Text style={styles.metaText}>
-                    {p.adapterId ?? 'custom'} · {t('Partitions')}: {p.partitionCount} · {t('Confidence')}: {p.predictionConfidence} · {p.actualDurationMs ?? '—'} ms
+                    {p.adapterId ?? 'custom'} · {p.executionMode ?? 'distributed_isolated'} · {t('Partitions')}: {p.partitionCount} · {t('Transferred')}: {fmtBytes(p.totalTransferredBytes)} · {p.actualDurationMs ?? '—'} ms
                   </Text>
+                  {(p.state === 'running' || p.state === 'planned' || p.state === 'aggregating') && canManageSched ? (
+                    <View style={styles.statusRow}>
+                      <Button label={t('Cancel Plan')} variant="secondary" onPress={() => cancelPlanMut.mutate(p.id)} />
+                    </View>
+                  ) : null}
                 </Card>
               ))
             )}
@@ -658,6 +682,32 @@ export function ComputeView() {
                   <View style={styles.statusRow}>
                     <Button label={t('Drain Remote')} variant="secondary" onPress={() => scaleSvcMut.mutate({ id: s.id, input: { desiredRemoteReplicas: 0, drainAction: 'drain' } })} />
                   </View>
+                </Card>
+              ))
+            )}
+          </Section>
+        ) : null}
+
+        {tab === 'migrations' ? (
+          <Section title={t('Workload Migrations — {name}', { name: targetName })}>
+            {(migrationsQ.data ?? []).length === 0 ? (
+              <EmptyState title={t('No workload migrations recorded')} description={t('Supported workload relocation compatibility runs and fenced transfers appear here.')} />
+            ) : (
+              (migrationsQ.data ?? []).map((m) => (
+                <Card key={m.id} style={styles.cardGap}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>{m.strategy}</Text>
+                    <StatusPill label={m.state} tone={m.state === 'completed' ? 'success' : m.state === 'failed' || m.state === 'rolled_back' ? 'danger' : 'info'} />
+                  </View>
+                  <Text style={styles.metaText}>
+                    {m.sourceInstallationId.slice(0, 8)} → {m.destinationInstallationId.slice(0, 8)} · {m.targetKind} · {fmtBytes(m.stateBytesTransferred)}
+                  </Text>
+                  {m.error || m.reason ? <Text style={styles.metaText}>{m.error ?? m.reason}</Text> : null}
+                  {!['completed', 'failed', 'cancelled', 'rolled_back', 'preflight_failed'].includes(m.state) ? (
+                    <View style={styles.statusRow}>
+                      <Button label={t('Cancel Migration')} variant="secondary" onPress={() => cancelMigMut.mutate(m.id)} />
+                    </View>
+                  ) : null}
                 </Card>
               ))
             )}

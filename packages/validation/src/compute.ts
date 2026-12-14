@@ -54,6 +54,8 @@ export const updateComputePolicySchema = z.object({
     .max(16)
     .optional(),
   approvedGpuIds: z.array(z.string().trim().min(1).max(128)).max(16).optional(),
+  gpuEnabled: z.boolean().optional(),
+  maxGpuMemoryBytes: z.number().int().min(0).max(1024 * 1024 ** 3).optional(),
   scheduleTimezone: z.string().trim().min(1).max(64).optional(),
   scheduleWindows: z.array(computeScheduleWindowSchema).max(21).optional(),
   windowClosePolicy: z.enum(COMPUTE_WINDOW_CLOSE_POLICIES).optional(),
@@ -102,6 +104,8 @@ export const createComputeReservationSchema = z.object({
   diskReadBps: z.number().int().min(1024 * 1024).max(100 * 1024 ** 3).nullable().optional(),
   diskWriteBps: z.number().int().min(1024 * 1024).max(100 * 1024 ** 3).nullable().optional(),
   pidsLimit: z.number().int().min(2).max(4096).default(32),
+  gpuCount: z.number().int().min(0).max(16).default(0),
+  gpuMemoryBytes: z.number().int().min(0).max(1024 * 1024 ** 3).default(0),
   leaseSeconds: z.number().int().min(10).max(600).default(120),
   expectedConfigRevision: z.number().int().min(1).optional(),
 });
@@ -181,6 +185,9 @@ export const submitComputeWorkloadSchema = z.object({
   diskReadBps: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).nullable().optional(),
   diskWriteBps: z.number().int().min(1024 * 1024).max(10 * 1024 ** 3).nullable().optional(),
   pidsLimit: z.number().int().min(2).max(4096).default(32),
+  gpuCount: z.number().int().min(0).max(16).default(0),
+  gpuMemoryBytes: z.number().int().min(0).max(1024 * 1024 ** 3).default(0),
+  gpuVendor: z.string().trim().min(1).max(32).nullable().optional(),
   requiredArch: z.string().trim().min(1).max(32).nullable().optional(),
   maxDurationSec: z.number().int().min(2).max(86_400).default(120),
   priority: z.number().int().min(0).max(100).default(50),
@@ -230,6 +237,9 @@ export const updateComputeSchedulerConfigSchema = z.object({
   partitioningEnabled: z.boolean().optional(),
   serviceReplicationEnabled: z.boolean().optional(),
   serviceLoadBalancingEnabled: z.boolean().optional(),
+  migrationEnabled: z.boolean().optional(),
+  automaticSchedulingEnabled: z.boolean().optional(),
+  routingBackend: z.enum(['servix_l7_builtin', 'haproxy']).optional(),
   speculativeExecutionEnabled: z.boolean().optional(),
   maxPartitionsPerWorkload: z.number().int().min(1).max(256).optional(),
   minPartitionDurationMs: z.number().int().min(50).max(60_000).optional(),
@@ -312,6 +322,8 @@ export const logicalWorkloadSpecSchema = z.object({
   minPartitionSize: z.number().int().min(1).max(1_000_000).optional(),
   maxPartitionSize: z.number().int().min(1).max(1_000_000).optional(),
   executeSynchronously: z.boolean().default(false),
+  waitForCompletion: z.boolean().default(false),
+  verificationMode: z.enum(['distributed_isolated', 'local_reference_verification']).default('distributed_isolated'),
 });
 export type LogicalWorkloadSpecInput = z.infer<typeof logicalWorkloadSpecSchema>;
 
@@ -372,9 +384,20 @@ export type ScaleComputeServiceInput = z.infer<typeof scaleComputeServiceSchema>
 
 export const runComputeBenchmarkSchema = z.object({
   suiteName: z.string().trim().min(1).max(80).default('dataset-transform-standard'),
-  adapterId: z.enum(['image_processing', 'dataset_processing', 'media_processing']).default('dataset_processing'),
+  adapterId: z.enum(['image_processing', 'dataset_processing', 'media_processing', 'scientific_processing', 'file_processing']).default('dataset_processing'),
   operation: z.string().trim().min(1).max(64).default('filter'),
   itemCount: z.number().int().min(4).max(10_000).default(64),
   compareMode: z.enum(['local_only', 'distributed', 'both']).default('both'),
 });
 export type RunComputeBenchmarkInput = z.infer<typeof runComputeBenchmarkSchema>;
+
+export const planComputeMigrationSchema = z.object({
+  targetKind: z.enum(['workload', 'service', 'container', 'kvm_vm']),
+  targetId: z.string().trim().min(1).max(160),
+  destinationPeerId: z.string().uuid(),
+  strategy: z.enum(['restart_relocation', 'checkpoint_relocation', 'stopped_container_relocation', 'kvm_vm_migration']).default('restart_relocation'),
+  live: z.boolean().default(false),
+  stopSourceAfterSuccess: z.boolean().default(true),
+  expectedConfigRevision: z.number().int().min(1).optional(),
+});
+export type PlanComputeMigrationInput = z.infer<typeof planComputeMigrationSchema>;

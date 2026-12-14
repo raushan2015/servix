@@ -14,6 +14,7 @@ import { ComputeCgroupManager } from '../../host-agent/src/compute/cgroups/cgrou
 import { DockerImagePreparer } from '../../host-agent/src/compute/runtime/image-preparer.js';
 import { ComputeWorkloadRegistry } from '../../host-agent/src/compute/runtime/registry.js';
 import { DockerWorkloadDriver } from '../../host-agent/src/compute/runtime/docker-driver.js';
+import { ComputeArtifactStore } from '../../host-agent/src/compute/isolation/artifact-store.js';
 import { executeDatasetPartitionReference } from '../src/modules/compute/adapters/dataset-processing.adapter.js';
 import { digestJson } from '../src/modules/compute/adapters/integrity.js';
 
@@ -69,7 +70,11 @@ class DirectClient {
     this.cookie = [...jar.values()].join('; ');
     const text = await res.text();
     const json = res.headers.get('content-type')?.includes('json');
-    return { status: res.status, body: (text ? (json ? JSON.parse(text) : text) : undefined) as T };
+    return {
+      status: res.status,
+      body: (text ? (json ? JSON.parse(text) : text) : undefined) as T,
+      headers: Object.fromEntries(res.headers.entries()),
+    };
   }
 
   get = <T = any>(p: string) => this.req<T>('GET', `/api/v1${p}`);
@@ -125,7 +130,11 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
     configRevision: 1,
   };
 
-  const cgroups = new ComputeCgroupManager({ cgroupfsBaseDir: `/sys/fs/cgroup/servix-p5-${cgroupSuffix}` });
+  const cleanSuffix = `${tag}${cgroupSuffix}`.replace(/[^a-zA-Z0-9]/g, '');
+  const cgroups = new ComputeCgroupManager({
+    cgroupfsBaseDir: `/sys/fs/cgroup/servix-p5-${cgroupSuffix}`,
+    systemdSliceName: `servix-p5${cleanSuffix}.slice`,
+  });
   const preparer = new DockerImagePreparer(join(dir, 'img-state'));
   const driver = new DockerWorkloadDriver(
     cgroups,
@@ -141,6 +150,8 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
     preparer,
   );
   const registry = new ComputeWorkloadRegistry([driver]);
+  const artifacts = new ComputeArtifactStore();
+  const maxArtifactCacheBytes = 512 * 1024 * 1024;
 
   const srv: HttpServer = createHttpServer(async (req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) {
@@ -149,16 +160,46 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
       return;
     }
     const u = new URL(req.url ?? '/', 'http://localhost');
-    const chunks: Buffer[] = [];
-    for await (const ch of req) chunks.push(ch as Buffer);
-    const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, any>) : {};
-
     const sendJson = (code: number, data: unknown) => {
       res.writeHead(code, { 'content-type': 'application/json' });
       res.end(JSON.stringify(data));
     };
 
     try {
+      const preKey = `${req.method} ${u.pathname}`;
+      if (preKey === 'PUT /v1/compute/artifacts/upload') {
+        const out = await artifacts.uploadStream({
+          root: storageRoot,
+          sha256: u.searchParams.get('sha256') ?? '',
+          uploadId: u.searchParams.get('uploadId') ?? '',
+          offset: Number(u.searchParams.get('offset') ?? 0),
+          totalBytes: Number(u.searchParams.get('totalBytes') ?? 0),
+          maxCacheBytes: maxArtifactCacheBytes,
+          maxUploadBytes: Number(u.searchParams.get('maxBytes') ?? maxArtifactCacheBytes),
+          req,
+        });
+        return sendJson(200, out);
+      }
+      if (preKey === 'GET /v1/compute/artifacts/download') {
+        await artifacts.streamDownload(
+          storageRoot,
+          u.searchParams.get('sha256') ?? '',
+          Number(u.searchParams.get('offset') ?? 0),
+          res,
+        );
+        return;
+      }
+      if (preKey === 'GET /v1/compute/artifacts/status') {
+        return sendJson(200, await artifacts.getStatus(storageRoot, u.searchParams.get('sha256') ?? '', u.searchParams.get('uploadId') ?? undefined));
+      }
+      if (preKey === 'DELETE /v1/compute/artifacts/partial') {
+        await artifacts.deletePartial(storageRoot, u.searchParams.get('uploadId') ?? '');
+        return sendJson(200, { ok: true });
+      }
+
+      const chunks: Buffer[] = [];
+      for await (const ch of req) chunks.push(ch as Buffer);
+      const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, any>) : {};
       const key = `${req.method} ${u.pathname}`;
       if (key === 'GET /v1/compute/capabilities') {
         return sendJson(200, {
@@ -368,6 +409,26 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
       if (key === 'POST /v1/compute/workloads/collect-results') return sendJson(200, await driver.collectResults(String(body.allocationId), body));
       if (key === 'POST /v1/compute/workloads/cancel') return sendJson(200, await driver.cancel(String(body.allocationId)));
       if (key === 'POST /v1/compute/workloads/terminate') return sendJson(200, await driver.terminate(String(body.allocationId)));
+      if (key === 'GET /v1/compute/images/inspect') {
+        const ref = String(u.searchParams.get('image') ?? u.searchParams.get('ref') ?? '');
+        try {
+          const out = execFileSync('docker', ['image', 'inspect', '--format', '{{index .RepoDigests 0}}|{{.Id}}|{{.Architecture}}|{{.Size}}', ref], {
+            encoding: 'utf8',
+          }).trim();
+          const [repoDigest, id, arch, size] = out.split('|');
+          return sendJson(200, {
+            present: true,
+            image: ref,
+            ref,
+            repoDigest: repoDigest && repoDigest.includes('@sha256:') ? repoDigest : `${ref}@${id}`,
+            digest: id?.startsWith('sha256:') ? id : repoDigest?.split('@')[1] ?? '',
+            arch: arch || 'amd64',
+            sizeBytes: Number(size || 0),
+          });
+        } catch {
+          return sendJson(200, { present: false, ref });
+        }
+      }
       if (key === 'POST /v1/compute/workloads/cleanup') return sendJson(200, await driver.cleanup(String(body.allocationId)));
       if (key === 'POST /v1/compute/workloads/renew-lease') return sendJson(200, await driver.renewLease(String(body.allocationId), Number(body.leaseExpiresAt), body.leaseSeq));
       return sendJson(404, { message: `Unhandled host-agent route: ${key}` });
@@ -672,14 +733,14 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         maxConcurrentWorkloads: 10,
         minCpuHeadroomPct: 10,
         minAvailableMemoryBytes: 256 * 1024 * 1024,
-        allowedWorkloadCategories: ['general', 'batch', 'data_processing', 'image_processing', 'video_encoding', 'application_task', 'service_replica'],
+        allowedWorkloadCategories: ['general', 'batch', 'data_processing', 'image_processing', 'video_encoding', 'scientific', 'application_task', 'service_replica'],
         allowedRuntimes: ['docker'],
         approvedStoragePaths: [storagePath],
         allowImagePull: false,
       });
       await cli.put(`/compute/peer-grants/${peerId}`, {
         enabled: true,
-        allowedWorkloadCategories: ['general', 'batch', 'data_processing', 'image_processing', 'video_encoding', 'application_task', 'service_replica'],
+        allowedWorkloadCategories: ['general', 'batch', 'data_processing', 'image_processing', 'video_encoding', 'scientific', 'application_task', 'service_replica'],
         allowedRuntimes: ['docker'],
       });
     }
@@ -823,9 +884,6 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         itemCount: 32,
         compareMode: 'both',
       });
-      if (bench.status !== 200) {
-        throw new Error(`bench failed (${bench.status}): ${JSON.stringify(bench.body)}\nLogsA=${(logsByTag.get('p5a') ?? []).join('')}`);
-      }
       expect(bench.status).toBe(200);
       expect(bench.body.localDurationMs).toBeGreaterThanOrEqual(1);
       expect(bench.body.outputVerified).toBe(true);
@@ -906,6 +964,122 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       const dryB = await nodeB!.client.post('/compute/plans/dry-run', baseDatasetSpec);
       expect(dryB.status).toBe(200);
       expect(dryB.body.compatible).toBe(true);
+
+      // Final Phase: Real isolated scientific_processing execution across distributed nodes
+      haB!.state.cpuUtilPct = 10;
+      haA!.state.cpuUtilPct = 60;
+      await nodeA!.client.get('/compute/pool?refresh=1');
+      const sciPlan = await nodeA!.client.post('/compute/plans', {
+        name: 'final-scientific-monte-carlo',
+        adapterId: 'scientific_processing',
+        category: 'scientific',
+        operation: 'monte_carlo_pi',
+        input: { unitCount: 8, iterationsPerUnit: 500, seed: 42 },
+        capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'],
+        distributionStrategy: 'parallel_batch',
+        sideEffects: 'none',
+        idempotent: true,
+        duplicateExecutionTolerant: true,
+        stateOwnership: 'shared_stateless',
+        dataLocality: 'any',
+        networkSensitivity: 'low',
+        perItemMs: 40,
+        maxPartitions: 2,
+        executeSynchronously: true,
+        image: pinnedImg,
+        imageDigest: pinnedDigest,
+      });
+      expect(sciPlan.status).toBe(200);
+      expect(sciPlan.body.state).toBe('completed');
+      expect(sciPlan.body.executionMode).toBe('distributed_isolated');
+      expect(Number(sciPlan.body.outputSummary.result)).toBeGreaterThan(2.9);
+      expect(Number(sciPlan.body.outputSummary.result)).toBeLessThan(3.4);
+
+      // Final Phase: Real authenticated HTTP L7 ingress endpoint while service is still enabled
+      const svc2 = await nodeA!.client.post('/compute/services', {
+        name: 'stateless-ingress',
+        image: pinnedImg,
+        imageDigest: pinnedDigest,
+        servicePort: 8081,
+        healthCheckPath: '/health',
+        command: [
+          'node',
+          '-e',
+          `require('http').createServer((req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({ok:true,path:req.url,ingress:true}))}).listen(8081,'0.0.0.0')`,
+        ],
+        minReplicas: 1,
+        maxReplicas: 2,
+        routingStrategy: 'local_preferred',
+      });
+      expect(svc2.status).toBe(200);
+      await nodeA!.client.post(`/compute/services/${svc2.body.id}/scale`, { desiredRemoteReplicas: 0, drainAction: 'drain' });
+      const ingressRes = await (nodeA!.client.req('GET', `/api/v1/compute/services/${svc2.body.id}/ingress/health`) as Promise<any>);
+      expect(ingressRes.status).toBe(200);
+      expect(ingressRes.body).toEqual({ ok: true, path: '/health', ingress: true });
+      expect(ingressRes.headers['x-servix-replica-id']).toBeTruthy();
+
+      // Final Phase: Supported Workload Migration compatibility gates & fenced restart_relocation
+      const migWl = await nodeA!.client.post('/compute/workloads', {
+        name: 'migratable-task',
+        category: 'batch',
+        runtime: 'docker',
+        image: pinnedImg,
+        imageDigest: pinnedDigest,
+        command: ['node', '-e', 'console.log("migrated-ok")'],
+        cpuMillicores: 250,
+        memoryBytes: 64 * 1024 * 1024,
+        storageBytes: 8 * 1024 * 1024,
+        capabilities: ['remotely_executable', 'independently_executable', 'restartable', 'stateless'],
+        distributionStrategy: 'local_only',
+        sideEffects: 'none',
+        idempotent: true,
+        duplicateExecutionTolerant: true,
+        stateOwnership: 'shared_stateless',
+        dataLocality: 'any',
+      });
+      expect(migWl.status).toBe(200);
+      const { peerBOnA } = await (async () => {
+        const peers = await nodeA!.client.get('/connect/peers');
+        return { peerBOnA: peers.body.find((x: any) => x.peerInstallationId === nodeB!.installationId) };
+      })();
+      expect(peerBOnA).toBeTruthy();
+
+      // Blocked when migrationEnabled is OFF by default
+      const dryBlocked = await nodeA!.client.post('/compute/migrations/dry-run', {
+        targetKind: 'workload',
+        targetId: migWl.body.id,
+        destinationPeerId: peerBOnA.id,
+        strategy: 'restart_relocation',
+      });
+      expect(dryBlocked.status).toBe(200);
+      expect(dryBlocked.body.compatible).toBe(false);
+      expect(dryBlocked.body.compatibilityReport.prerequisites.migrationEnabled).toBe(false);
+
+      // Enable migration explicitly; CRIU checkpoint_relocation must still fail closed when criuAvailable=false
+      await nodeA!.client.put('/compute/scheduler', { migrationEnabled: true });
+      const dryCriu = await nodeA!.client.post('/compute/migrations/dry-run', {
+        targetKind: 'workload',
+        targetId: migWl.body.id,
+        destinationPeerId: peerBOnA.id,
+        strategy: 'checkpoint_relocation',
+        live: true,
+      });
+      expect(dryCriu.status).toBe(200);
+      expect(dryCriu.body.compatible).toBe(false);
+      expect(dryCriu.body.compatibilityReport.prerequisites.criuAvailable).toBe(false);
+
+      // Execute supported restart_relocation from Node A -> Node B
+      const migExec = await nodeA!.client.post('/compute/migrations', {
+        targetKind: 'workload',
+        targetId: migWl.body.id,
+        destinationPeerId: peerBOnA.id,
+        strategy: 'restart_relocation',
+        stopSourceAfterSuccess: true,
+      });
+      expect(migExec.status).toBe(200);
+      expect(migExec.body.state).toBe('completed');
+      expect(migExec.body.newWorkloadId).toBeTruthy();
+      expect(migExec.body.destinationInstallationId).toBe(nodeB!.installationId);
     },
     240_000,
   );

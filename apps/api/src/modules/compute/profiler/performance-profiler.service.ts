@@ -38,9 +38,15 @@ export class ComputePerformanceProfilerService {
     executionMs: number;
     transferMs?: number;
     aggregationMs?: number;
+    actualTransferredBytes?: number;
+    sampleOrigin?: 'actual_isolated' | 'legacy_reference';
     failed?: boolean;
     preempted?: boolean;
   }): Promise<void> {
+    if (input.sampleOrigin === 'legacy_reference') {
+      // Never pollute predictive performance profiles with in-process reference evaluations.
+      return;
+    }
     const execMs = Math.max(1, Math.round(input.executionMs));
     const transferMs = Math.max(0, Math.round(input.transferMs ?? 0));
     const prepMs = Math.max(0, Math.round(input.prepDurationMs ?? 0));
@@ -65,6 +71,9 @@ export class ComputePerformanceProfilerService {
         executionMs: execMs,
         transferMs,
         aggregationMs: aggMs,
+        actualTransferredBytes: BigInt(Math.max(0, Math.round(input.actualTransferredBytes ?? 0))),
+        sampleOrigin: input.sampleOrigin ?? 'actual_isolated',
+        invalidated: false,
         failed: Boolean(input.failed),
         preempted: Boolean(input.preempted),
       },
@@ -92,6 +101,7 @@ export class ComputePerformanceProfilerService {
         imageDigest: input.imageDigest,
         arch: input.arch,
         failed: false,
+        invalidated: false,
       },
       orderBy: { createdAt: 'desc' },
       take: 40,

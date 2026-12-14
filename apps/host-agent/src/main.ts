@@ -29,6 +29,7 @@ import { startUpsMonitor } from './settings/ups/nut.js';
 import { vmAction } from './vm/domains.js';
 import { ComputeWorkloadRegistry } from './compute/runtime/registry.js';
 import { DockerWorkloadDriver } from './compute/runtime/docker-driver.js';
+import { KvmWorkloadDriver } from './compute/runtime/kvm-driver.js';
 import { DockerImagePreparer } from './compute/runtime/image-preparer.js';
 import { ComputeCgroupManager } from './compute/cgroups/cgroup-manager.js';
 import { ComputeDiagnosticExecutor } from './compute/diagnostics/executor.js';
@@ -92,6 +93,10 @@ computeRegistry.register(new DockerWorkloadDriver(
   spec => computeProtection.allowsWorkload(spec),
   computeImagePreparer,
   () => computeProtection.maxArtifactCacheBytes(),
+));
+computeRegistry.register(new KvmWorkloadDriver(
+  () => computeProtection.approvedStorageRoots(),
+  spec => computeProtection.allowsWorkload(spec),
 ));
 await computeProtection.init().catch((e: unknown) => log('compute protection init failed', { err: String(e) }));
 computeProtection.startLoop(5_000);

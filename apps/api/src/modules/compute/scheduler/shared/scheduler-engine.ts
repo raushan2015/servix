@@ -211,6 +211,9 @@ export interface WorkloadSchedulingRequest {
   cpuMillicores: number;
   memoryBytes: number;
   storageBytes: number;
+  gpuCount?: number;
+  gpuMemoryBytes?: number;
+  gpuVendor?: string | null;
   runtime: string;
   requiredArch: string | null;
   maxDurationSec: number;
@@ -232,6 +235,7 @@ export interface WorkloadSchedulingRequest {
 export interface CandidateScoringInput {
   node: ComputeNodeSummary;
   resourceSharingEnabled?: boolean;
+  automaticSchedulingEnabled?: boolean;
   mode: ComputeSchedulingMode;
   consumptionEnabled: boolean;
   allowedProviders: string[];
@@ -386,6 +390,10 @@ export function scoreCandidateNodes(
         reject('Scheduling mode is disabled');
         continue;
       }
+      if (item.automaticSchedulingEnabled === false && !isExplicitManualPlacement && req.trigger !== 'plan') {
+        reject('Automatic scheduling control is disabled');
+        continue;
+      }
       if (item.mode !== 'manual' && !item.consumptionEnabled) {
         reject('Remote resource consumption is disabled on origin');
         continue;
@@ -467,18 +475,43 @@ export function scoreCandidateNodes(
         reject('Peer does not support isolated Docker runtime');
         continue;
       }
-      if (req.runtime !== 'docker') {
+      if (req.runtime === 'kvm_libvirt' && !(inv.capabilities.kvmAvailable && inv.capabilities.libvirtAvailable)) {
+        reject('Peer does not support KVM/libvirt VM runtime');
+        continue;
+      }
+      if (req.runtime !== 'docker' && req.runtime !== 'kvm_libvirt') {
         reject(`Runtime "${req.runtime}" is not supported for cooperative offload`);
         continue;
+      }
+      if ((req.gpuCount ?? 0) > 0) {
+        if ((cap.eligibleGpuCount ?? 0) < (req.gpuCount ?? 0)) {
+          reject(`Insufficient eligible GPUs (${cap.eligibleGpuCount ?? 0} < ${req.gpuCount})`);
+          continue;
+        }
+        if ((req.gpuMemoryBytes ?? 0) > (cap.eligibleGpuMemoryBytes ?? 0)) {
+          reject(`Insufficient eligible GPU VRAM`);
+          continue;
+        }
       }
     } else {
       if (req.runtime === 'docker' && !inv.capabilities.dockerIsolationSupported) {
         reject('Local Docker isolation unavailable');
         continue;
       }
+      if (req.runtime === 'kvm_libvirt' && !(inv.capabilities.kvmAvailable && inv.capabilities.libvirtAvailable)) {
+        reject('Local KVM/libvirt VM isolation unavailable');
+        continue;
+      }
       if (inv.memory.availableBytes < req.memoryBytes) {
         reject('Insufficient local available RAM');
         continue;
+      }
+      if ((req.gpuCount ?? 0) > 0) {
+        const localGpus = inv.gpus.filter((g) => g.driverAvailable && g.runtimeSupported);
+        if (localGpus.length < (req.gpuCount ?? 0)) {
+          reject(`Insufficient local GPUs (${localGpus.length} < ${req.gpuCount})`);
+          continue;
+        }
       }
     }
 
@@ -528,8 +561,10 @@ export function scoreCandidateNodes(
       estimatedLocalCompletionMs > 0 ? Math.round((estimatedBenefitMs / estimatedLocalCompletionMs) * 1000) / 10 : 0;
 
     const minPct = item.minEstimatedImprovementPct ?? 10;
+    const isPlanPlacedPartition = req.trigger === 'plan' && Boolean(req.targetInstallationId);
     const enforceBenefitGate =
       !isExplicitManualPlacement &&
+      !isPlanPlacedPartition &&
       item.mode !== 'manual' &&
       (item.mode === 'balanced_execution' || item.mode === 'automatic_assistance' || item.mode === 'local_preferred');
     const localCanRun =
