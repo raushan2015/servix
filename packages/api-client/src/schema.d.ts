@@ -14365,7 +14365,7 @@ export interface components {
             /** @description What its maker says about using the plan through its CLI. */
             policy: {
                 /** @enum {string} */
-                status: "allowed" | "allowed-with-conditions" | "verify";
+                status: "verify" | "allowed" | "allowed-with-conditions";
                 summary: string;
                 source: string;
             } | null;
@@ -16036,6 +16036,8 @@ export interface components {
             lastAssistanceAt: string | null;
             lastEvaluatedAt: string | null;
             configRevision: number;
+            appliedSharingRevision?: number | null;
+            sharingCleanupPending?: boolean;
             updatedAt: string;
         };
         ComputeSchedulingCandidateView: {
@@ -20610,7 +20612,7 @@ export interface components {
             /** @description The group it sits in: 'mirror-0', 'raidz1-0', or 'stripe' when it stands alone. */
             group: string;
             /** @enum {string} */
-            role: "log" | "spare" | "data" | "cache";
+            role: "data" | "log" | "spare" | "cache";
             /** @description Read + write + checksum errors. */
             errors: number;
             /** @description zpool's own remark: 'was /dev/sdb1', 'resilvering'. */
@@ -97719,7 +97721,7 @@ export interface operations {
                      * @enum {string}
                      */
                     adapterId?: "image_processing" | "dataset_processing" | "media_processing" | "scientific_processing" | "file_processing";
-                    /** @default filter */
+                    /** @default sum */
                     operation?: string;
                     /** @default 64 */
                     itemCount?: number;

@@ -94219,7 +94219,7 @@
                     ]
                   },
                   "operation": {
-                    "default": "filter",
+                    "default": "sum",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 64
@@ -99683,9 +99683,9 @@
               "status": {
                 "type": "string",
                 "enum": [
+                  "verify",
                   "allowed",
-                  "allowed-with-conditions",
-                  "verify"
+                  "allowed-with-conditions"
                 ]
               },
               "summary": {
@@ -106693,6 +106693,13 @@
           },
           "configRevision": {
             "type": "number"
+          },
+          "appliedSharingRevision": {
+            "type": "number",
+            "nullable": true
+          },
+          "sharingCleanupPending": {
+            "type": "boolean"
           },
           "updatedAt": {
             "type": "string"
@@ -124708,9 +124715,9 @@
           "role": {
             "type": "string",
             "enum": [
+              "data",
               "log",
               "spare",
-              "data",
               "cache"
             ]
           },
