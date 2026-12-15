@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 
 /** My Server › Settings › Boot & Kernel (validated in the API, re-checked by the host agent). */

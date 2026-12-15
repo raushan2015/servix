@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PanelInfo } from '@servix/types';
 import { ApiError, updateTokenFromHeaders } from './api';
 import { appFetch } from './app-fetch';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Global, Module } from '@nestjs/common';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { CoreEventHandlers } from './core-event-handlers.js';

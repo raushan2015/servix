@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbConnection } from '@servix/types';
 import { Laptop } from 'lucide-react';
 import { useNow } from '@/lib/use-now';

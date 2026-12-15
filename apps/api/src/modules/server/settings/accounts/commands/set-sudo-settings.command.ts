@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { SudoSettings } from '@servix/types';
 import type { sudoSettingsSchema } from '@servix/validation';

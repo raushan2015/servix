@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { bad } from '../../http.js';
 import { defaultHostOps, type AutomationHostOps } from './fs-ops.js';

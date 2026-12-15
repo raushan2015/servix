@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # Servix Help — Reviewed Questions & Answers
 
 Content draft based on the checked-out Servix UI, API and host-agent implementation (2026-11-04, repository HEAD `5fffe6ff`) and the supplied walkthrough. This is a source review, not a fresh test of a running deployment. All 744 original question IDs are covered across 33 sections; answers are kept short, with practical detail where it matters.

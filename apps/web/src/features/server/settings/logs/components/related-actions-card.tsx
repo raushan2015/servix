@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { BookOpen, Link2, Search, SquareTerminal, Workflow } from 'lucide-react';
 import { Btn } from '@/features/server/settings/components/btn';
 import { Panel } from '@/features/server/settings/components/panel';

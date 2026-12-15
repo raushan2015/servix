@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ChatListItem, ChatMessageItem, ChatModelRef } from '@servix/types';
 import { activitiesOf } from './chat-activities.js';
 import { attachmentsOf } from './chat-attachments.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 generator client {
   provider            = "prisma-client"
   output              = "../src/generated/prisma"
@@ -807,7 +808,7 @@ model ComputeContributionPolicy {
   memoryPressureThresholdPct Float        @default(15)
   ioPressureThresholdPct     Float        @default(30)
   recoveryStabilizationSec   Int          @default(30)
-  criticalServices           String[]     @default(["servix-api", "servix-host-agent"])
+  criticalServices           String[]     @default(["servix-api", "servix-agent"])
   allowImagePull             Boolean      @default(false)
   approvedRegistries         String[]     @default([])
   approvedImagePatterns      String[]     @default([])

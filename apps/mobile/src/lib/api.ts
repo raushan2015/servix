@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { paths } from '@servix/api-client';
 import * as Crypto from 'expo-crypto';
 import createClient, { type Middleware } from 'openapi-fetch';

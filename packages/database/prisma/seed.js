@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Development seed — the administrator login from the root .env and their workspace, which owns the server:
  * the same as registering through the app on a fresh install. Nothing else; the service registry is filled in

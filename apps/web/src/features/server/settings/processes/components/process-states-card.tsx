@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ProcessCounts } from '@servix/types';
 import { MemoryStick } from 'lucide-react';
 import { Panel } from '@/features/server/settings/components/panel';

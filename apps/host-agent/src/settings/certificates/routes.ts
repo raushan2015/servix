@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Routes } from '../../http.js';
 import { certificatesOverview } from './scan.js';
 import { addCertificateAuthority, certificateAuthorities, deleteCertificateAuthority } from './authorities.js';

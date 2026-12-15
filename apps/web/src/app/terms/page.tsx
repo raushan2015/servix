@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Metadata } from 'next';
 import { InfoPage } from '@/components/legal/info-page';
 import { t } from '@/lib/i18n';

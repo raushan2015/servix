@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { AutomationNotificationChannel, AutomationNotificationRule } from '@servix/types';
 import type { automationNotificationRuleSchema } from '@servix/validation';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Just enough XML for libvirt definitions as `dumpxml` prints them (attribute quotes made double):
  * the elements directly inside a piece of XML, each with its attributes and the text it spans.

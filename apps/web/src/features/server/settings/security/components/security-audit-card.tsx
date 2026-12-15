@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SecurityCheck } from '@servix/types';
 import { ClipboardCheck } from 'lucide-react';
 import { StatusDot } from '../../components/status-dot';

@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # UPS monitoring and control
 
 The UPS page connects to an existing Network UPS Tools (NUT) data server.

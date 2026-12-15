@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * A cpio archive ("newc") of a few text files, as the kernel unpacks it when it stands behind an initrd:
  * how an installer is handed its answer file without a network and without a second disk. Pure (tested).

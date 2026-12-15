@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ProviderDefinition } from '../provider-types.js';
 import aider from './aider.js';
 import amp from './amp.js';

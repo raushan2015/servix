@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { aiProviderDefinition, CLI_TOOLS, cliTool, type CliToolDefinition } from '@servix/ai';
 import type { AiAgentsOverview, AiAgentTool, RuntimeDetection, RuntimeToolStatus } from '@servix/types';

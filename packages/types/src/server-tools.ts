@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Settings › Server Tools: the host programs Servix's pages work with. */
 import type { PackageManagerKey } from './runtime.js';
 

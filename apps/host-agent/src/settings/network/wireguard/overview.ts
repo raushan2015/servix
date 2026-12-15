@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash } from 'node:crypto';
 import type { WireguardOverview, WireguardTunnel } from '@servix/types';
 import { hostCmd } from '../../../host-cmd.js';

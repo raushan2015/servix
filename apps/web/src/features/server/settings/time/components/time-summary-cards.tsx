@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { StatTile } from '../../components/stat-tile';
 import { Clock, RefreshCw, BarChart2, Globe } from 'lucide-react';
 import type { TimeSyncOverview } from '@servix/types';

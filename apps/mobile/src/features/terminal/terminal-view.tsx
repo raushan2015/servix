@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { FileEntry } from '@servix/types';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {

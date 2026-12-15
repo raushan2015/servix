@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * A fresh Debian/Ubuntu NUT install has no device definitions. Some package
  * versions start an enumerator that synchronously restarts upsd, while upsd

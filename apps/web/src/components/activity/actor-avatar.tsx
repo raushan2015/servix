@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ActorType } from '@servix/types';
 import { Cog } from 'lucide-react';
 import { Avatar } from '@/components/shell/avatar';

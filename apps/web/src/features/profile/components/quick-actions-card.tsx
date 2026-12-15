@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Code2, Download, KeyRound, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { ProfileCard } from './profile-card';
 import { t } from '@/lib/i18n';

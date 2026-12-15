@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Prisma } from '@servix/database';
 import { currentOrgId } from '../context/request-context.js';
 import type { PrismaService } from './prisma.service.js';

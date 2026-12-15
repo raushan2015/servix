@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export type UpsStatus = 'Online' | 'On Battery' | 'Low Battery' | 'Standby' | 'Offline';
 export interface UpsDeviceConfig {
   id: string;

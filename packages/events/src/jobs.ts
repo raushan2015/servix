@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** BullMQ queues and job payloads shared by producers (api) and consumers (worker). */
 export const QUEUES = {
   email: 'email',

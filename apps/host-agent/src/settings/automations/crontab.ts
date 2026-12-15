@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash } from 'node:crypto';
 import type { SystemCronJob } from '@servix/types';
 import { CRON_MACROS, nextCronWall, parseCron } from '@servix/validation';

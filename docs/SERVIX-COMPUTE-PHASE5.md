@@ -1,6 +1,6 @@
 # Servix Compute — Phase 5: Intelligent Workload Splitting, Adaptive Resource Sharing & Phase 4.1 Completion
 
-Author: Raushan  
+Author: RAUSHAN KUMAR CHAUDHARY<br>
 License: AGPL-3.0-only  
 Branch: `dev`  
 Baseline Commit: `251aa66f7488a409883d2d30ee69b3b1924a6779`  

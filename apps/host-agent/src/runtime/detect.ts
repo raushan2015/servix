@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { RuntimeDetection } from '@servix/types';
 import { familyOf, isImmutable, managersFor } from './families.js';
 import { packageManager } from './package-managers/index.js';

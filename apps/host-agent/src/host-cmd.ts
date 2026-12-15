@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { AgentError } from './http.js';
 import { spawnGroup } from './spawn-group.js';
 

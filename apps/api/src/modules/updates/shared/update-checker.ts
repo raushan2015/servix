@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { UpdateStatus } from '@servix/types';
 import { APP_VERSION } from '../../../core/app-version.js';

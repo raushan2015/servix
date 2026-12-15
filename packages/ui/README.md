@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # @servix/ui
 
 Design tokens (`src/styles.css`, Tailwind v4 `@theme`) and React primitives

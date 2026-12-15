@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostService, HostServiceDetail, ServiceHealth, ServicesOverview } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { bad, notFound } from '../../http.js';

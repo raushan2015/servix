@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { RaidCandidate } from './server-backup.js';
 
 // ── ZFS ──

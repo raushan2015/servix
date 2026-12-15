@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { RegistryItem } from '@servix/types';
 import { AgentError, bad } from '../http.js';
 import { hostRead, hostWrite } from '../host-fs.js';

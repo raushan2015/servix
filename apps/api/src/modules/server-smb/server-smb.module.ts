@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { ExportSmbConfigQuery } from './queries/export-smb-config.query.js';
 import { ListSmbConnectionsQuery } from './queries/list-smb-connections.query.js';

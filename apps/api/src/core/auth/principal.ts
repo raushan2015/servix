@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash } from 'node:crypto';
 import type { Auth } from '@servix/auth';
 import { fromNodeHeaders } from 'better-auth/node';

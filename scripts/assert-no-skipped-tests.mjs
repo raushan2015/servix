@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Fail CI if any Vitest JSON report contains skipped, pending, todo, or failed tests
  * (ensuring privileged Compute tests are never treated as passing when skipped).

@@ -1,5 +1,6 @@
 {
   "name": "@servix/events",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.0.0",
   "private": true,
   "description": "Realtime/domain event names and payload schemas (agent.status_changed, task.moved, activity.created, …).",

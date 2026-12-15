@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, join, normalize, posix } from 'node:path';
 import { env } from '../env.js';

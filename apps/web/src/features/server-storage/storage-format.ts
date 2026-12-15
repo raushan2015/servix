@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { StorageDrive, StoragePartition } from '@servix/types';
 
 /** Decimal units, as drive makers and the mockup use them: 500 GB, 1.23 TB. */

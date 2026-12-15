@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { useQuery } from '@tanstack/react-query';
 import type { TimeSyncOverview } from '@servix/types';
 import { qk } from '@/lib/query-keys';

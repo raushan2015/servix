@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { UpdateStatus } from '@servix/types';
 import { UpdateChecker } from '../shared/update-checker.js';

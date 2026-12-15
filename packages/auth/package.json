@@ -1,5 +1,6 @@
 {
   "name": "@servix/auth",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.0.0",
   "private": true,
   "description": "Better Auth server configuration shared by the API (email+password, SSO, 2FA, sessions).",

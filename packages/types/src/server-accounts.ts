@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Settings › Users & Groups: local accounts, groups, sudo and login policy. */
 
 export interface HostUser {

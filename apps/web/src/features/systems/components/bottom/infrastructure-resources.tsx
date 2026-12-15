@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SystemResources } from '@servix/types';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { GaugeRing } from '@/components/charts/gauge-ring';

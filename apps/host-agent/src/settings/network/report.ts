@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { hostname } from 'node:os';
 import { hostCmd } from '../../host-cmd.js';
 import { dnsSettings } from '../dns/resolver.js';

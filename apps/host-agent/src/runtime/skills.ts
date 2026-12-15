@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { SKILL_FOLDERS, SKILL_MARKER, skillsTar } from '@servix/skills';
 import type { Target } from './target.js';
 

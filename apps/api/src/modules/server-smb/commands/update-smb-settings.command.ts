@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { SmbGlobalSettings } from '@servix/types';
 import type { smbSettingsSchema } from '@servix/validation';

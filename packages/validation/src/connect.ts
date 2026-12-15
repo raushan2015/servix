@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 import { CONNECT_ACCESS_LEVELS, CONNECT_ROLE_LABELS, CONNECT_SCOPES } from '@servix/types';
 

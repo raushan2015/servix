@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CliToolDefinition } from '@servix/ai';
 import type { RuntimeDetection, RuntimeTask } from '@servix/types';
 import { AgentError } from '../http.js';

@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # Servix Technical Requirements
 
 **Scope:** Existing self-hosted Linux server management application. Not an OS specification.

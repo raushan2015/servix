@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConnectScope } from './connect.js';
 
 export type RemoteHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

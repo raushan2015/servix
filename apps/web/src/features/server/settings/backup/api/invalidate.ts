@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { QueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/query-keys';
 import { invalidateServerQueries } from '@/lib/use-server-api';

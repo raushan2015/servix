@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { AutomationNotificationChannel, AutomationNotificationRule } from '@servix/types';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import { Building2, CalendarCheck, Clock3, KeyRound, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';

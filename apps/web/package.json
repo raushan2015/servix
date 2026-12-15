@@ -1,5 +1,6 @@
 {
   "name": "@servix/web",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.0.0",
   "private": true,
   "description": "Next.js web app — the Servix panel",

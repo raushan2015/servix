@@ -1,6 +1,7 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Coffee, ExternalLink, Globe, LogOut, Shield, UserCheck } from 'lucide-react-native';
+import { Cloud, Coffee, ExternalLink, Globe, LogOut, Shield, UserCheck } from 'lucide-react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -58,8 +59,8 @@ export function ProfileView() {
     }
   };
 
-  const handleOpenSessions = async () => {
-    await WebBrowser.openBrowserAsync(`${server.address.replace(/\/+$/, '')}/profile`);
+  const handleOpenProfile = async (tab?: 'techshan') => {
+    await WebBrowser.openBrowserAsync(`${server.address.replace(/\/+$/, '')}/profile${tab ? '?tab=techshan' : ''}`);
   };
 
   const handleOpenDataDeletion = async () => {
@@ -118,12 +119,20 @@ export function ProfileView() {
             onPress={() => setLanguageSheetOpen(true)}
           />
           <ListRow
+            title={t('TECHSHAN Account & Mobile Sync')}
+            subtitle={t('Optional')}
+            leading={<Cloud size={18} color={colors.brand2} />}
+            trailing={<ExternalLink size={15} color={colors.muted} />}
+            borderBottom
+            onPress={() => void handleOpenProfile('techshan')}
+          />
+          <ListRow
             title={t('Sessions')}
             subtitle={t('Review and revoke active sessions in the web panel')}
             leading={<Shield size={18} color={colors.green} />}
             trailing={<ExternalLink size={15} color={colors.muted} />}
             borderBottom
-            onPress={() => void handleOpenSessions()}
+            onPress={() => void handleOpenProfile()}
           />
           <ListRow
             title={t('Buy Me a Coffee')}

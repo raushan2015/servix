@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostProcess } from '@servix/types';
 
 export type StateFilter = '' | 'running' | 'sleeping' | 'idle' | 'stopped' | 'zombie';

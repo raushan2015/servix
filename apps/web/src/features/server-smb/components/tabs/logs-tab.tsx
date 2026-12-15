@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Samba daemon log (journal or log.smbd), newest at the bottom. */
 export function LogsTab({ lines, loading }: { lines: string[]; loading: boolean }) {
   return (

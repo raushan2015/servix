@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { startsByAgent, withoutAgentStart } from '../src/vm/autostart.js';
 import { domainXml, type DomainSpec } from '../src/vm/domain-xml.js';

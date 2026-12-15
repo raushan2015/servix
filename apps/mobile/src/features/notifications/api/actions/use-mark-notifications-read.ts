@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { NotificationFeed } from '@servix/types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { serverApi } from '@/lib/api';

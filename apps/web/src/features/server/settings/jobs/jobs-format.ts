@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { JobCategory, ScheduledJob } from '@servix/types';
 import { Box, CloudUpload, Code2, Container, Database, HeartPulse, PackageCheck, Send, Settings, Sparkles, type LucideIcon } from 'lucide-react';
 import { t } from '@/lib/i18n';

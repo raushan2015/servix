@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Mobile devices belong to the authenticated user directly, so secondary password
  * step-up prompts are disabled in the mobile app (`StepUpGuard` on the API also

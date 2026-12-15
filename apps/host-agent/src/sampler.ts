@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { statfs } from 'node:fs/promises';
 import { CpuMeter } from './collectors/cpu.js';
 import { host } from './fs-util.js';

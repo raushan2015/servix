@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Node.js for npm-installed CLIs. glibc systems get the official LTS build
  * (checksum-verified) in <tools>/node — distro Node is too old on many LTS

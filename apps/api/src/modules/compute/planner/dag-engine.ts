@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface DagStage {
   id: string;
   dependsOn: string[];

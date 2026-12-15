@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface CertificateInfo {
   id: string;
   name: string; // e.g. unraid.local

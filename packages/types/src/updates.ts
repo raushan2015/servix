@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** GET /updates — whether GitHub Releases has a newer version of the panel than the one running. */
 export interface UpdateStatus {
   /** The version running, e.g. v1.0.262; "dev" for a copy run from source without a tag. */

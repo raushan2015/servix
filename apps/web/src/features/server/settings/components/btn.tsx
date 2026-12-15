@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 const VARIANTS = {

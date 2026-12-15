@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # @servix/worker
 
 Background jobs (docs/BACKEND-ARCHITECTURE.md §10).

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConfigFile } from '@servix/types';
 import { Copy, Diff, Download, Edit, RotateCcw, RotateCw, Save, Terminal, Trash2, Upload, Zap, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';

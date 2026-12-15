@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { hostname } from 'node:os';
 import { emailImages, renderEmail, telegramNotice, telegramPlain, type Notice, type NoticeTone } from '@servix/events';
 import type { NotificationChannel } from '@servix/types';

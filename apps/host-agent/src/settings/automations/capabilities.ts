@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AutomationCapabilities, AutomationInterpreterInfo, AutomationLanguage } from '@servix/types';
 import { defaultHostOps, type AutomationHostOps } from './fs-ops.js';
 

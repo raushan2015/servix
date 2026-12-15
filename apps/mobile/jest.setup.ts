@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 jest.mock('expo-secure-store', () => {
   const secureStoreMemory = new Map<string, string>();
   return {

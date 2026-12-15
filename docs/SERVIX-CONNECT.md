@@ -1,6 +1,6 @@
 # Servix Connect Architecture & Operations
 
-Author: Raushan  
+Author: RAUSHAN KUMAR CHAUDHARY<br>
 License: AGPL-3.0-only  
 Protocol version: `1.0` (Phase 1 discovery & read-only foundation; see [`SERVIX-CONNECT-PHASE2.md`](./SERVIX-CONNECT-PHASE2.md) for protocol `2.0` remote administration, permission upgrades, WebSocket streaming, benchmarks, and rollback procedures)
 

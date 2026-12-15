@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PrismaService } from './prisma.service.js';
 
 /**

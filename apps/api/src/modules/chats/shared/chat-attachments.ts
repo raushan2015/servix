@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ChatAttachment } from '@servix/types';
 
 /** Validates and extracts stored attachments from a ChatMessage.attachments JSON column. */

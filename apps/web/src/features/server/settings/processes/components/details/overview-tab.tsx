@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ProcessDetail } from '@servix/types';
 import { StatusDot } from '@/features/server/settings/components/status-dot';
 import { dateTime, memSize, relative } from '@/features/server/settings/settings-format';

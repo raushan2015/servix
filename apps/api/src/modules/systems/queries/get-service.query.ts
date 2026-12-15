@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { ServiceDependency, ServiceDetail } from '@servix/types';
 import { Redis } from 'ioredis';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createPrismaClient } from '@servix/database';
 import { hashPassword } from 'better-auth/crypto';

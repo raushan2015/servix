@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { KernelHardware, KernelInfo, KernelModule } from '@servix/types';
 import { detectOs } from '../../collectors/system.js';
 import { list, read, run } from '../../fs-util.js';

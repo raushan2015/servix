@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Plain-language descriptions of common server programs (used when systemd has none). */
 const KNOWN: Record<string, string> = {
   init: 'System and service manager',

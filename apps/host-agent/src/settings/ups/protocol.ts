@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createConnection } from 'node:net';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { randomUUID } from 'node:crypto';
 import { HttpException, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';

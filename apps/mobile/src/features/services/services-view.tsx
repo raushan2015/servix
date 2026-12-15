@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React, { useMemo, useState } from 'react';
 import {
   FlatList,

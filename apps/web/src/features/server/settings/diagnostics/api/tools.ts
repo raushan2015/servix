@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface Finding {
   item: string;
   status: 'ok' | 'warn' | 'fail';

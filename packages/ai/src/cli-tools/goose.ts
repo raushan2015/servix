@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defineCliTool } from '../cli-types.js';
 
 const ENSURE_BZIP2 = `if ! command -v bzip2 >/dev/null 2>&1; then

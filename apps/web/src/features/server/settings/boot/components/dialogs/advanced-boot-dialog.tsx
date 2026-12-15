@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { BootloaderConfig, BootSummary } from '@servix/types';

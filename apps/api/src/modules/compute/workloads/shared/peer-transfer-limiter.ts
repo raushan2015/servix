@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Transform } from 'node:stream';
 import type { Redis } from 'ioredis';
 

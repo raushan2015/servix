@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ConnectPairingCodeView } from '@servix/types';
 import { currentContext, currentOrgId } from '../../../core/context/request-context.js';

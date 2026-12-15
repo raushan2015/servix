@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement> & { strokeWidth?: number };

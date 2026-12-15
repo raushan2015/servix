@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { AvailableKernel, BootloaderConfig, BootOrder, BootSummary, KernelInfo, KernelModule } from '@servix/types';

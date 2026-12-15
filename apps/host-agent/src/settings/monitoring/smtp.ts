@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { connect as tcp, isIP, type Socket } from 'node:net';
 import { connect as tls, type TLSSocket } from 'node:tls';
 import { hostname } from 'node:os';

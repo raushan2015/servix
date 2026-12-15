@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AutoUpdates, PackageManagerKey } from '@servix/types';
 import { hostRead } from '../../../host-fs.js';
 import { cronFields, cronTarget, writeCron } from './schedule.js';

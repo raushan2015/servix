@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ProcessSignalResult } from '@servix/types';
 import type { processSignalByNameSchema } from '@servix/validation';

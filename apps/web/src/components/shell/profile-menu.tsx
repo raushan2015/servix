@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import {
@@ -161,7 +162,7 @@ export function ProfileMenu({ user, settings, children }: { user: ShellUser; /**
             {item(Keyboard, t('Keyboard Shortcuts'), undefined, undefined, () => setShortcuts(true))}
             {item(MessageSquareText, t('Send Feedback'), undefined, undefined, () => setFeedback(true))}
             {item(CircleArrowUp, t('Check for Updates'), undefined, update?.available ? <span className="rounded-[0.3rem] bg-amber/15 px-[0.4rem] py-[0.1rem] text-[0.62rem] font-semibold text-amber uppercase">{t('Update')}</span> : undefined, () => setUpdates(true))}
-            {settings && item(Cloud, t('techshan.app'), '/settings/about-license', techshan?.connected ? <span className="rounded-[0.3rem] bg-green/15 px-[0.4rem] py-[0.1rem] text-[0.62rem] font-semibold text-green">{t('Connected')}</span> : <span className="text-[0.75rem] text-muted">{t('Connect')}</span>)}
+            {item(Cloud, t('techshan.app'), '/profile?tab=techshan', techshan?.canManage && (techshan.connected ? <span className="rounded-[0.3rem] bg-green/15 px-[0.4rem] py-[0.1rem] text-[0.62rem] font-semibold text-green">{t('Connected')}</span> : <span className="text-[0.75rem] text-muted">{t('Connect')}</span>))}
           </div>
           <div className="my-[0.4rem] border-t border-line" />
           {item(Coffee, t('Buy Me a Coffee'), BUY_ME_A_COFFEE_URL, <ExternalLink className="h-[0.9rem] w-[0.9rem] text-ink-2" />)}

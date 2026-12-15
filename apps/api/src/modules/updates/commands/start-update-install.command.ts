@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { HostTask, UpdateInstall } from '@servix/types';
 import { conflict } from '../../../core/errors/problem.js';

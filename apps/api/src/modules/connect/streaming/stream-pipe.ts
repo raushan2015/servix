@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Transform, type TransformCallback } from 'node:stream';
 import { openStreamFrame, sealStreamFrame, type StreamDirection } from './stream-cipher.js';
 

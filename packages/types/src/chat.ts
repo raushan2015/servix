@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * AI Chat: a person asks for something to be done on the server, and an AI agent they are signed in to
  * (AI Agents) does it — every command through one guarded tool, shown in the answer as it runs.

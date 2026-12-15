@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { JobsOverview } from '@servix/types';
 import { CalendarDays, Clock3, FileText, Play, TriangleAlert } from 'lucide-react';
 import { StatTile } from '@/features/server/settings/components/stat-tile';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createPrismaClient } from '@servix/database';
 import { passwordSchema } from '@servix/validation';
 import { hashPassword } from 'better-auth/crypto';

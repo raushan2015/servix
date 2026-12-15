@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { useSyncExternalStore } from 'react';
 
 // Same breakpoint as Tailwind's `lg`: below it the shell is one scrolling column (AppShell).

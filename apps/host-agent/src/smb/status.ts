@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbActivity, SmbActivityAction, SmbConnection, SmbGlobalSettings } from '@servix/types';
 import { bad, notFound } from '../http.js';
 import { hostCmd, hostCmdOk } from './cmd.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { SERVER_MCP } from '@servix/ai';
 import type { Target } from './target.js';
 

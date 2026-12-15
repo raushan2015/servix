@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SshSession } from '@servix/types';
 import { list } from '../../fs-util.js';
 import { hostCmd } from '../../host-cmd.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Dump visible text of a page's main content for mockup comparison, plus console/network errors.
  *

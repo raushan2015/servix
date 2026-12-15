@@ -1,6 +1,6 @@
 # Servix Compute — Phase 3 Implementation Plan & Checklist
 
-Author: Raushan  
+Author: RAUSHAN KUMAR CHAUDHARY<br>
 License: AGPL-3.0-only  
 Branch: `dev`
 

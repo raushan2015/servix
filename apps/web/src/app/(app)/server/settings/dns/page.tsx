@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Metadata } from 'next';
 import { DnsView } from '@/features/server/settings/dns/dns-view';
 

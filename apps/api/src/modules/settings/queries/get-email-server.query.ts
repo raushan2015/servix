@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ServerEmailSettings } from '@servix/types';
 import { EmailServer } from '../../../core/server-settings/email-server.js';

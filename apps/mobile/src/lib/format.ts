@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { t } from './i18n';
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];

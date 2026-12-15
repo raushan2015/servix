@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Server address normalization and security rules (MOBILE-SYSTEM-DESIGN §2.1, §2.3).
  */

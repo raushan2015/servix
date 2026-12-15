@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { enabledSocialProviders } from '@servix/auth';
 import type { PanelInfo } from '@servix/types';

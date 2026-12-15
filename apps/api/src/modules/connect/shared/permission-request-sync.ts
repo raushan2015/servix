@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ConnectIdentity, ConnectPeer, ConnectPermissionRequest } from '@servix/database';
 import { PrismaService } from '../../../core/database/prisma.service.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogCategory, LogSource } from '@servix/types';
 import { Plus } from 'lucide-react';
 import { CATEGORIES } from '../logs-format';

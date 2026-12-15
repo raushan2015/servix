@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { BootSummary } from '@servix/types';
 import { Clock3, HardDrive, Power, SquareStack } from 'lucide-react';
 import { StatTile } from '@/features/server/settings/components/stat-tile';

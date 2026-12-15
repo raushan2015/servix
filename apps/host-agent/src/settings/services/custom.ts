@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostService } from '@servix/types';
 import { hostCmd, hostCmdOk } from '../../host-cmd.js';
 import { hostRead, hostStat, hostWrite } from '../../host-fs.js';

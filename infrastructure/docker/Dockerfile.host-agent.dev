@@ -1,3 +1,4 @@
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Host agent (dev): Node toolchain + the host tools it uses: SMART, PCI, network,
 # SMBIOS, Docker CLI + Compose (stacks), git (stacks from Git), virsh/qemu-img (VMs).
 # Runs privileged — see compose.dev.yml for exactly what it can reach.

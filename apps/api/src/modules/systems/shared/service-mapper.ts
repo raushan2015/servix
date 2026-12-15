@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ServiceItem, ServiceState } from '@servix/types';
 import { serviceMeta, slugify } from './service-catalog.js';
 

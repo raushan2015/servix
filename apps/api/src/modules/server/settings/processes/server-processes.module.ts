@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { ReniceProcessCommand } from './commands/renice-process.command.js';
 import { SignalProcessesByNameCommand } from './commands/signal-processes-by-name.command.js';

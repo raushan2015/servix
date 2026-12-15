@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 import type { UpsDeviceSummary } from '@servix/types';
 import { t } from '@/lib/i18n';

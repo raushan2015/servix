@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { execFile } from 'node:child_process';
 import net from 'node:net';
 import { stat, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';

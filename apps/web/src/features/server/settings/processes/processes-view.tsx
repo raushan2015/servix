@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { HostProcess, ProcessSignal, ProcessSignalResult } from '@servix/types';

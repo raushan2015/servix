@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MacProfile, MacStatus } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostRead, hostWrite } from '../../host-fs.js';

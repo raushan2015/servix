@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { imageIcon } from '../docker-format';
 
 /** Brand mark for an image, on a light tile (like the mockup's app icons). */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Tiny area chart for the stat tiles (values oldest → newest). */
 export function Sparkline({ values, color = '#2b8dff', max, className }: { values: number[]; color?: string; max?: number; className?: string }) {
   const w = 100;

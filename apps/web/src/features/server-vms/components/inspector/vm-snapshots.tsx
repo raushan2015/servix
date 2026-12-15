@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { Camera, RotateCcw, Trash2 } from 'lucide-react';

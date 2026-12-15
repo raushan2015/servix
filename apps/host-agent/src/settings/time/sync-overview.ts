@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { TimeSyncOverview, NtpServerStat, TimeSyncLog, NtpServer } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostTimeZone } from '../../host-time.js';

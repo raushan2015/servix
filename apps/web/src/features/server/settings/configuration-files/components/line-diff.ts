@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface DiffLine {
   kind: 'same' | 'add' | 'del';
   text: string;

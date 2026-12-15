@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { SettingsOverview } from '@servix/types';
 import { ENV, type Env } from '../../../config/env.js';

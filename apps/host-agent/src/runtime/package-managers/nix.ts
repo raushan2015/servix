@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { definePackageManager } from './types.js';
 
 /** NixOS / Nix: user-profile installs from the first configured channel. */

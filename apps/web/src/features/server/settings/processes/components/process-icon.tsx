@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Code2, Container, Cpu, Database, FolderSymlink, Globe, KeyRound, Settings, SquareTerminal, Timer } from 'lucide-react';
 
 /** Docker's whale, for dockerd/containerd (as in the mockup). */

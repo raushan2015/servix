@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HermesMessagingActionResult, HermesPlatformInfo, HermesWhatsAppOnboardingStatus } from '@servix/types';
 import { FlaskConical, QrCode, RefreshCw } from 'lucide-react-native';
 import React, { useState } from 'react';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Settings › Boot & Kernel: kernels, bootloader (GRUB, systemd-boot, syslinux), UEFI boot order. */
 
 export type Bootloader = 'grub' | 'systemd-boot' | 'syslinux' | 'unknown';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import ar from '../../../../web/src/locales/ar.json';
 import en from '../../../../web/src/locales/en.json';
 import hi from '../../../../web/src/locales/hi.json';

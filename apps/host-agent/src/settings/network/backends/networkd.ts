@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { posix } from 'node:path';
 import type { NetInterface, StaticRoute } from '@servix/types';
 import { hostCmd } from '../../../host-cmd.js';

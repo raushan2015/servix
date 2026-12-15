@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Light-card input style (Register page). */
 export function inputCls(bad: boolean, compact = false) {
   return (

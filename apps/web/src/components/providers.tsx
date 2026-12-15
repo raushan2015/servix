@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

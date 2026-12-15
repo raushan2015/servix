@@ -1,5 +1,6 @@
 {
   "name": "@servix/permissions",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.0.0",
   "private": true,
   "description": "Role → permission map (RBAC) used by the API guard and to hide actions in the UI.",

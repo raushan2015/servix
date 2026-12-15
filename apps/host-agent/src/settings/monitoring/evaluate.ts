@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AlertRule } from '@servix/types';
 import { cpuTemperature, readSensors } from '../../collectors/sensors.js';
 import type { History } from '../../history.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbService } from '@servix/types';
 import { AgentError, bad } from '../http.js';
 import { hostCmd, hostCmdOk } from './cmd.js';

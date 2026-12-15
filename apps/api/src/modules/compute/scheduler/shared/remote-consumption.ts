@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ComputeSchedulerConfig } from '@servix/database';
 
 type ConsumptionPolicy = Pick<ComputeSchedulerConfig,

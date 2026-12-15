@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CliToolDefinition, InstallMethod, Prerequisite } from '@servix/ai';
 import type { RuntimeDetection } from '@servix/types';
 import { officialNodeScript, refreshOfficialNodeScript, nodeMajor } from './node.js';

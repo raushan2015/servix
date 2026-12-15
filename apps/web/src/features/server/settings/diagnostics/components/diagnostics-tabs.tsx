@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { t as tr, tk } from '@/lib/i18n';
 
 export const DIAGNOSTIC_TABS = [tk('Overview'), tk('System Checks'), tk('Hardware Diagnostics'), tk('Network Diagnostics'), tk('Storage Diagnostics'), tk('Service Diagnostics'), tk('Report & Export')] as const;

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** "software-development" → "Software Development"; "mlops/training" → "MLOps · Training". */
 export function categoryLabel(c: string): string {
   const word = (w: string) => ({ mlops: 'MLOps', ai: 'AI', mcp: 'MCP', devops: 'DevOps' })[w] ?? w.charAt(0).toUpperCase() + w.slice(1);

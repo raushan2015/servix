@@ -1,5 +1,6 @@
 {
   "name": "@servix/mobile",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "1.0.0",
   "private": true,
   "description": "Servix mobile app for iPhone and Android.",

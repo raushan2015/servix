@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # @servix/permissions
 
 Role → permission map (RBAC) used by the API guard and to hide actions in the UI.

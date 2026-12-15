@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { RaidArray, RaidCandidate, RaidOverview } from '@servix/types';
 import { hostCmd } from '../../../host-cmd.js';
 import { hostWhich } from '../../../host-fs.js';

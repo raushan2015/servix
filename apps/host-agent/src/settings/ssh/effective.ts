@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PermitRootLogin, SshConfig } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { sshdBinary, sshdRun } from './status.js';

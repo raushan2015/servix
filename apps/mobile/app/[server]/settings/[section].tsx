@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConnectScope } from '@servix/types';
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';

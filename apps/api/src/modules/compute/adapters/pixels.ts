@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface Pixels {
   width: number;
   height: number;

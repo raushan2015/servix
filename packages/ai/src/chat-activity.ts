@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { RunEvent } from './cli-types.js';
 import { clip } from './cli-tools/parse-util.js';
 

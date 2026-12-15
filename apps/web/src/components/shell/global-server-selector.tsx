@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { Check, ChevronDown, Compass, Plus, Server, Settings2 } from 'lucide-react';

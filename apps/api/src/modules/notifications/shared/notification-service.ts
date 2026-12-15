@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable, Logger } from '@nestjs/common';
 import { renderEmail, type Notice, type NoticeIcon, type NoticeRow, type NoticeTone } from '@servix/events';
 import type { MePreferences } from '@servix/types';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { openSecret, storedSecretKey, type PrismaClient, type StoredEmailSettings } from '@servix/database';
 import { emailImages, type EmailJob } from '@servix/events';
 import nodemailer, { type Transporter } from 'nodemailer';

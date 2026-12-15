@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SystemInfo } from '@servix/types';
 import { detectPlatform, parseOsRelease } from '../../collectors/system.js';
 import { host, read, run } from '../../fs-util.js';

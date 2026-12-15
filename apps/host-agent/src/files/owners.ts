@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { host, read } from '../fs-util.js';
 
 /** uid/gid → names from the host's /etc/passwd and /etc/group (cached 60 s). */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { NetInterface } from '@servix/types';
 import { Cable, EthernetPort, Network, Wifi } from 'lucide-react';
 

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { HeartPulse, MoreHorizontal, ScrollText, SquareMousePointer } from 'lucide-react';

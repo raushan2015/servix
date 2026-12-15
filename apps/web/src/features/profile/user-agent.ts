@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** "Chrome on Windows" from a User-Agent string (Sessions tab). */
 export function deviceLabel(ua: string | null | undefined): { browser: string; os: string; mobile: boolean } {
   const s = ua ?? '';

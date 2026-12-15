@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostCpu } from '@servix/types';
 import { list, read, readNum } from '../fs-util.js';
 

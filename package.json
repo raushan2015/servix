@@ -1,5 +1,6 @@
 {
   "name": "servix",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "private": true,
   "description": "Servix \u2014 server management panel with an AI assistant built in",
   "license": "AGPL-3.0-only",

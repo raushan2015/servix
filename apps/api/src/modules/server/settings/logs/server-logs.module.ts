@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { AddLogFileCommand } from './commands/add-log-file.command.js';
 import { ClearLogsCommand } from './commands/clear-logs.command.js';

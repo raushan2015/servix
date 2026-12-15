@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Client-side fetch helper for /api/v1 (same-origin, cookies included). */
 /** Error from the API — mirrors its RFC 9457 problem+json body. */
 export class ApiError extends Error {

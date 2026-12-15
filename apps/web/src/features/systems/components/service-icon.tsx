@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { LogoMark } from '@servix/ui';
 import { Bot, Database, HardDrive, LockKeyhole, Server, ShieldCheck, Workflow } from 'lucide-react';
 import { BrandIcon } from '@/components/brand/brand-icon';

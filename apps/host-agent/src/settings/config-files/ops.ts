@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConfigDirEntry, ConfigFile } from '@servix/types';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * The AI agents on the server: the vendors' command-line programs (Claude Code, Codex, Antigravity…) that
  * Servix installs, keeps up to date and signs in — and what it found out about the server to do so.

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import { AccountStatusCard } from '../account-status-card';
 import { PersonalInfoCard } from '../personal-info-card';

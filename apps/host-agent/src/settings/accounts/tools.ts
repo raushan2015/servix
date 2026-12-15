@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { hostCmd } from '../../host-cmd.js';
 
 /** shadow-utils (useradd, usermod, gpasswd…) or BusyBox (adduser, addgroup, deluser…). */

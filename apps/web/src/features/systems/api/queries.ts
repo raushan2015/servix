@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { ServiceDetail, ServiceItem, SystemEventItem, SystemResources, SystemsOverview } from '@servix/types';

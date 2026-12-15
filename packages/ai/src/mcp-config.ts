@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * The MCP server Servix gives an agent CLI for AI Chat, written in each CLI's own config format.
  * A local program the CLI starts itself (stdio).

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * The responses of the API docs, read from the code: every route handler's TypeScript return type (what the
  * web app reads, from @servix/types or the query that builds it) as OpenAPI 3.0 schemas, the shared types as

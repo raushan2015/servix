@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import * as React from 'react';
 import { LanguageContext, active, type Dictionary } from './context';
 

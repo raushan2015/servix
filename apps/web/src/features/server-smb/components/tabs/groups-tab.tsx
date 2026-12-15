@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbGroup, SmbShare } from '@servix/types';
 import { Trash2, UsersRound } from 'lucide-react';
 import { t } from '@/lib/i18n';

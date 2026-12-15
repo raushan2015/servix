@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { ServerAutomationsController } from './automations.controller.js';
 import { CreateAutomationCommand } from './commands/create-automation.command.js';

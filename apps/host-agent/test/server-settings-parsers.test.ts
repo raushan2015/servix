@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describeCron, nextCronWall, parseCron } from '@servix/validation';

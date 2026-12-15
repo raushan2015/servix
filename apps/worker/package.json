@@ -1,5 +1,6 @@
 {
   "name": "@servix/worker",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.0.0",
   "private": true,
   "description": "Background jobs (BullMQ): email, the daily removal of old records.",

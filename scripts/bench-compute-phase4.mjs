@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 // Build @servix/api and @servix/host-agent first, then run node scripts/bench-compute-phase4.mjs.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';

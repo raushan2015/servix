@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageRepo } from '@servix/types';
 import { hostRead, hostWrite } from '../../../host-fs.js';
 import { AgentError, bad, notFound } from '../../../http.js';

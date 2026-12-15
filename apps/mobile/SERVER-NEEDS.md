@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # Server & Repository Needs for `@servix/mobile`
 
 This file records items outside `apps/mobile` and `packages/api-client` that the server or root scripts should adopt when merging the `mobile` branch.

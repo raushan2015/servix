@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { OsFamily, PackageManagerKey } from '@servix/types';
 
 /** os-release ID / ID_LIKE → family. Order matters: the first match wins. */

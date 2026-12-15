@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConnectScope } from '@servix/types';
 import React, { type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';

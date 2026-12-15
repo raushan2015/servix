@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Platform } from 'react-native';
 import { handleDemoRequest, isDemoUrl } from './demo-mode';
 

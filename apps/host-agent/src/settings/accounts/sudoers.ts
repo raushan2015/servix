@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SudoSettings } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostRead, hostStat, hostWrite } from '../../host-fs.js';

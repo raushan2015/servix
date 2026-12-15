@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { isIP } from 'node:net';
 import type { BannedIp, Fail2banJail, Fail2banOverview } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';

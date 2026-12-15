@@ -1,3 +1,4 @@
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Auto-versioning: every push to main that passes the checks creates the next semantic version tag.
 #   v1.0.0 → v1.0.1 → v1.0.2 …   (first run creates v1.0.0)
 # Put "#minor" or "#major" in a commit message to bump that part instead

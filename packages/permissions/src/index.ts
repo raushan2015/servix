@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export const PERMISSIONS = [
   'org:manage',
   /** Add people, change their role and what they may open, remove them. */

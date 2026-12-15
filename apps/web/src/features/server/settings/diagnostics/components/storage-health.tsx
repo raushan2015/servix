@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Database } from 'lucide-react';
 import type { DiagnosticsOverview } from '@servix/types';
 import Link from 'next/link';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { t } from '@/lib/i18n';

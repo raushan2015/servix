@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { mcpCodexToml, mcpJson, SERVER_MCP_SCRIPT, serverMcpServer } from '../src/index.js';
 

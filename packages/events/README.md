@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # @servix/events
 
 What the API announces when something changed (`server.action`, `member.added`, `chat.command_ran`, …) with the

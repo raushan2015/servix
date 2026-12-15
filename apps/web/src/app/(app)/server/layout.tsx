@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';

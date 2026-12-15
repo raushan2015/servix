@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** One [Interface] or [Peer] block of a wg-quick file. Keys may repeat (Address, AllowedIPs, PostUp). */
 export interface WgSection {
   kind: 'Interface' | 'Peer';

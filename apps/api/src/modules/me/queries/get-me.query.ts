@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { Me } from '@servix/types';
 import { MeReadModel } from '../shared/me-read-model.js';

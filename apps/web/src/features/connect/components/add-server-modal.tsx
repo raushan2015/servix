@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { CONNECT_PHASE1_SCOPES, type ConnectProbeResult, type ConnectScope } from '@servix/types';

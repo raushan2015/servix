@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,6 +109,7 @@ describe.skipIf(!isRoot)('Servix Compute OS enforcement & local production prote
     });
     expect(res.cleanupStatus).toBe('verified');
     expect(res.status, JSON.stringify([res.errorMessage, res.measurements])).toBe('passed');
+    expect(res.errorMessage).toBeNull();
     expect(res.appliedLimits.cpuMillicores).toBe(400);
     expect(Number(res.measurements.iterations)).toBeGreaterThan(0);
     expect(Number(res.measurements.effectiveCpuMillicores)).toBeLessThanOrEqual(620);

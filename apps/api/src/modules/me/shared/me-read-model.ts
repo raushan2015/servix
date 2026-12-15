@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { AREAS, isAdministrator, permissionsFor } from '@servix/permissions';
 import type { Me, MePreferences } from '@servix/types';

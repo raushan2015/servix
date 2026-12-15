@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # Backend Architecture
 
 How the backend of Servix is built, and why. Companion to [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md) (what the product

@@ -4777,6 +4777,7 @@
   "Only Let’s Encrypt and imported certificates can be deleted here": "这里只能删除 Let's Encrypt 证书和导入的证书。",
   "Only outlet variables and commands advertised by the UPS are shown.": "仅显示 UPS 通告的输出变量和命令。",
   "Only people who may direct projects can answer.": "只有负责项目的人员才能回答这个问题。",
+  "Only server administrators can link this panel. Your local sign-in stays the same.": "只有服务器管理员才能关联此面板。本地登录方式保持不变。",
   "Only stacks deployed from Servix can be edited here": "只有从 Servix 部署的堆栈才能在此处编辑。",
   "Only stacks deployed from Servix can be taken down here": "只有从 Servix 部署的堆栈才能在此处关闭。",
   "Only text files (code, CSV, Markdown, logs…) can be attached. Agents can read project files directly.": "仅支持上传文本文件（代码、CSV、Markdown、日志等）。代理可以直接读取项目文件。",

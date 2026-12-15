@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { cliTool } from '@servix/ai';
 import type { Area } from '@servix/permissions';
 import type { ConnectScope } from '@servix/types';

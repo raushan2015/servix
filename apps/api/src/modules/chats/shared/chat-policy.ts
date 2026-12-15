@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { ChatCommandPolicy } from '@servix/types';
 import { PrismaService } from '../../../core/database/prisma.service.js';

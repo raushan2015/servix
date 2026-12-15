@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Per-agent vibrant accent styling for the AI Agents page.
  * Each agent gets a distinct top stripe, subtle ambient wash, border tint, plan pills and primary button.

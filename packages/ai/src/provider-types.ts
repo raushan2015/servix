@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CliKey } from './cli-types.js';
 
 /** AI provider registry. One file per provider in ./providers. */

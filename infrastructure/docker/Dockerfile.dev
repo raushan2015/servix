@@ -1,3 +1,4 @@
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Development image: toolchain only. The repository is bind-mounted at /workspace,
 # so edits on the host are picked up live (Next.js HMR, tsc --watch, node --watch).
 FROM node:24-bookworm-slim

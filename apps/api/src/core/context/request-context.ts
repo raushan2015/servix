@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Actor } from '@servix/events';
 import type { Role } from '@servix/permissions';

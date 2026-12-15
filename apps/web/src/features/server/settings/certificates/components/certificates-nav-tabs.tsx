@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Award, FileSignature, Globe, Shield, UploadCloud } from 'lucide-react';
 import { t as tr } from '@/lib/i18n';
 

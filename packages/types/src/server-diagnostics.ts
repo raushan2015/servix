@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface DiagnosticHealthStatus {
   status: 'Healthy' | 'Warning' | 'Critical';
   message: string;

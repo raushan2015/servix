@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Braces, File, FileCode2, FileImage, FileText, Folder, FileArchive, FileTerminal, Settings2, type LucideIcon } from 'lucide-react';
 import { t } from '@/lib/i18n';
 

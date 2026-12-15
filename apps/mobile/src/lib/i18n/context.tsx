@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React, { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getDictionary, type Dictionary } from './dictionaries';
 import { applyDirectionForLanguage, deviceLanguage, isLanguage } from './languages';

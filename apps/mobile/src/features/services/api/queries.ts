@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostServiceDetail, ServicesOverview } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
 import { useOptionalCurrentServer } from '@/features/servers/server-context';

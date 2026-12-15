@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Whether `text` holds what was typed, in any letter case. Spaces in a name
  * are not the user's to know: "nara router" finds NaraRouter, "lmstudio" finds LM Studio.

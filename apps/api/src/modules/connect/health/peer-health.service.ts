@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { ConnectIdentity, ConnectPeer } from '@servix/database';
 import { ENV, type Env } from '../../../config/env.js';

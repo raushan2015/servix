@@ -4777,6 +4777,7 @@
   "Only Let’s Encrypt and imported certificates can be deleted here": "Let's Encrypt နှင့် တင်သွင်းထားသော လက်မှတ်များကိုသာ ဤနေရာတွင် ဖျက်နိုင်ပါသည်။",
   "Only outlet variables and commands advertised by the UPS are shown.": "UPS မှ ကြော်ငြာထားသော ပလပ်ပေါက် variable များနှင့် command များကိုသာ ပြသထားသည်။",
   "Only people who may direct projects can answer.": "ပရောဂျက်များကို ညွှန်ကြားနိုင်သူများသာ ဖြေဆိုနိုင်ပါသည်။",
+  "Only server administrators can link this panel. Your local sign-in stays the same.": "ဆာဗာ စီမံခန့်ခွဲသူများသာ ဤအကန့်ကို ချိတ်ဆက်နိုင်သည်။ သင်၏ ဒေသတွင်း အကောင့်ဝင်နည်းမှာ မပြောင်းလဲပါ။",
   "Only stacks deployed from Servix can be edited here": "Servix မှ ဖြန့်ကျက်ထားသော stack များကိုသာ ဤနေရာတွင် တည်းဖြတ်နိုင်ပါသည်။",
   "Only stacks deployed from Servix can be taken down here": "Servix မှ ဖြန့်ကျက်ထားသော stack များကိုသာ ဤနေရာတွင် ဖြုတ်ချနိုင်ပါသည်။",
   "Only text files (code, CSV, Markdown, logs…) can be attached. Agents can read project files directly.": "စာသားဖိုင်များ (ကုဒ်၊ CSV၊ Markdown၊ မှတ်တမ်းများ…) ကိုသာ ပူးတွဲနိုင်ပါသည်။ အေးဂျင့်များသည် ပရောဂျက်ဖိုင်များကို တိုက်ရိုက်ဖတ်ရှုနိုင်ပါသည်။",

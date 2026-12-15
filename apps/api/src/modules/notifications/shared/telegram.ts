@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable, Logger } from '@nestjs/common';
 import { telegramButton, telegramFromMarkdown, telegramNotice, telegramPlain, type Notice } from '@servix/events';
 import { badRequest } from '../../../core/errors/problem.js';

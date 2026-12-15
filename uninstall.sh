@@ -1,4 +1,5 @@
 #!/bin/sh
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Remove Servix from a server. The same as `sudo servix uninstall`, and it also works when an install
 # stopped halfway and that command is not there:
 #

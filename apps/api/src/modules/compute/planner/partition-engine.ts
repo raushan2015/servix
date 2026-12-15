@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { analyzeDag } from './dag-engine.js';
 export type PartitionStrategy =
   'item' | 'range' | 'file' | 'byte_range' | 'application_defined' | 'dependency_aware';

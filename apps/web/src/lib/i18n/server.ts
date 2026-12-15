@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { cookies } from 'next/headers';
 import type { Dictionary } from './context';
 import { LANGUAGE_COOKIE, isLanguage } from './languages';

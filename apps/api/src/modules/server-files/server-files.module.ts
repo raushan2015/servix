@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { DownloadFileQuery } from './queries/download-file.query.js';
 import { FileStatQuery } from './queries/file-stat.query.js';

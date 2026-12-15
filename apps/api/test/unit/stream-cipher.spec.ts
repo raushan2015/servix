@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { PassThrough } from 'node:stream';
 import { deriveStreamSessionKey, openStreamFrame, sealStreamFrame } from '../../src/modules/connect/streaming/stream-cipher.js';
 import { createDecryptTransform, createEncryptTransform } from '../../src/modules/connect/streaming/stream-pipe.js';

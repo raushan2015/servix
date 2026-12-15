@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Download, GitFork, Search, ShieldX, SquareX, Settings } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Panel } from '@/features/server/settings/components/panel';

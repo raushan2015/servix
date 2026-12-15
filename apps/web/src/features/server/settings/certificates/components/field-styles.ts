@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Shared field looks of the Certificates tabs. */
 export const INPUT = 'mt-[0.25rem] flex h-[1.9rem] w-full rounded-[0.35rem] border border-line bg-panel-2 px-[0.6rem] text-[0.76rem] text-white';
 export const AREA = 'mt-[0.25rem] w-full rounded-[0.35rem] border border-line bg-panel-2 px-[0.6rem] py-[0.4rem] font-mono text-[0.68rem] text-white';

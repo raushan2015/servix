@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { execSync } from 'node:child_process';
 import type { NextConfig } from 'next';
 

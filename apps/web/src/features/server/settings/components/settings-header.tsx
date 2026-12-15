@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { ChevronRight, House, RefreshCw, Settings, type LucideIcon } from 'lucide-react';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { SkillSourceUpdate } from '@servix/types';
 import { SkillUpstream } from '../shared/skill-upstream.js';

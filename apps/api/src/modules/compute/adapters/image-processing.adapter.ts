@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 import { ApplicationAdapter } from './application-adapter.js';
 import type { LogicalWorkloadInput, PlannedPartitionSpec } from './adapter.types.js';

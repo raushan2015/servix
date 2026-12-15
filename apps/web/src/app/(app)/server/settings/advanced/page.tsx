@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Metadata } from 'next';
 import { AdvancedSettingsView } from '@/features/server/settings/advanced/advanced-view';
 

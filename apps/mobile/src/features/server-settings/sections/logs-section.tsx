@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogLevel, LogQueryResult, LogSource, LogStats } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
 import React, { useState } from 'react';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** One config line with shell-ish colouring: comments dim amber, quoted strings red. */
 function Line({ text }: { text: string }) {
   if (/^\s*#/.test(text)) return <span className="text-[#9a8a5a]">{text}</span>;

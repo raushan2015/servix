@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { WebSocket } from 'ws';
 
 console.log('Connecting to WS proxy...');

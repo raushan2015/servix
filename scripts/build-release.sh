@@ -1,4 +1,5 @@
 #!/bin/sh
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Build the ready-to-run release bundle the installer downloads, so servers do not have to compile.
 #
 #   scripts/build-release.sh <version> [output folder]      e.g. scripts/build-release.sh v1.2.3 dist-release

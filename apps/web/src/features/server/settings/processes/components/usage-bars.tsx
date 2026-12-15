@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Name, bar and value per line (top processes by CPU or memory). */
 export function UsageBars({ rows, max, color, format }: { rows: { name: string; value: number }[]; max: number; color: string; format: (v: number) => string }) {
   return (

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { cn } from '../cn';
 
 /** Small robot head used for AI agents in lists (matches the 3D robot sheet). */

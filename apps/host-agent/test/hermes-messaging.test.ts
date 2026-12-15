@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { cliTool, HERMES_RUN_USER } from '@servix/ai';
 import type { RuntimeDetection } from '@servix/types';
 import { describe, expect, it } from 'vitest';

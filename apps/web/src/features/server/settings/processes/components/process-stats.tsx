@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostHistory, HostOverview, ProcessCounts } from '@servix/types';
 import { Cpu, Database, List, MemoryStick, Waypoints } from 'lucide-react';
 import { Sparkline } from '@/features/server/settings/components/sparkline';

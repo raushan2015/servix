@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ConnectOperationView } from '@servix/types';
 import { PrismaService } from '../../../core/database/prisma.service.js';

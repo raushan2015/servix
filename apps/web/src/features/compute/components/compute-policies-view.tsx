@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { ComputeContributionMode, ComputeExecutionRuntime, ComputeProtectionMode } from '@servix/types';
@@ -41,7 +42,7 @@ export function ComputePoliciesView() {
   const [maxConcurrent, setMaxConcurrent] = usePolicyField(policyKey, p ? p.maxConcurrentWorkloads : 2);
   const [protectionMode, setProtectionMode] = usePolicyField<ComputeProtectionMode>(policyKey, p ? p.protectionMode : 'balanced');
   const [approvedStorage, setApprovedStorage] = usePolicyField(policyKey, p ? p.approvedStoragePaths.join(', ') : '/var/lib/servix/compute');
-  const [criticalServices, setCriticalServices] = usePolicyField(policyKey, p ? p.criticalServices.join(', ') : 'servix-api,servix-host-agent');
+  const [criticalServices, setCriticalServices] = usePolicyField(policyKey, p ? p.criticalServices.join(', ') : 'servix-api,servix-agent');
   const [scheduleTz, setScheduleTz] = usePolicyField(policyKey, p ? p.scheduleTimezone : 'UTC');
   const [allowDocker, setAllowDocker] = usePolicyField(policyKey, p ? p.allowedRuntimes.includes('docker') : false);
   const [allowKvm, setAllowKvm] = usePolicyField(policyKey, p ? p.allowedRuntimes.includes('kvm_libvirt') : false);

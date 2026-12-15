@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { MemberWithPassword } from '@servix/types';
 import { hashPassword } from 'better-auth/crypto';

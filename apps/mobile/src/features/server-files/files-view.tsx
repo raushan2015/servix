@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { useQueryClient } from '@tanstack/react-query';
 import { copyToClipboard } from '@/lib/clipboard';
 import type { FileEntry } from '@servix/types';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Global, Module } from '@nestjs/common';
 import { SecretBox } from '../../core/secrets/secret-box.js';
 import { ConnectTelegramCommand } from './commands/connect-telegram.command.js';

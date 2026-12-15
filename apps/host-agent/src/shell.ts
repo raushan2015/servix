@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ExecResult } from '@servix/types';
 import { bad } from './http.js';
 import { checkPath } from './files/paths.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MeUser } from '@servix/types';
 import { LANGUAGES, timezoneLabel } from '../profile-format';
 import { EditButton, InfoRows, ProfileCard } from './profile-card';

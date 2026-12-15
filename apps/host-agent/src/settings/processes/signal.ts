@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { setPriority } from 'node:os';
 import type { ProcessSignal, ProcessSignalResult } from '@servix/types';
 import { bad, str } from '../../http.js';

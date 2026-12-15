@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { can } from '@servix/permissions';
 import type { TechshanAccountStatus } from '@servix/types';

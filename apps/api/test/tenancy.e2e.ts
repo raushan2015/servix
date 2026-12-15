@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Client, hostCompany, newCompany, ownTheServer, settle, sql } from './client.js';
 

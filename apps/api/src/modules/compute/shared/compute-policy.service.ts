@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 import { currentActor } from '../../../core/context/request-context.js';
 import { DomainEventBus } from '../../../core/events/domain-event-bus.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { LogQueryResult, LogSource, LogStats } from '@servix/types';

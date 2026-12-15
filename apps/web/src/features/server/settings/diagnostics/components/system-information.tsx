@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Monitor, RefreshCcw } from 'lucide-react';
 import type { DiagnosticsOverview } from '@servix/types';
 import { Button } from '@servix/ui';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { host, list, read } from '../fs-util.js';
 
 /** A USB device plugged in at a port of the server (the port as sysfs names it: 1-3, 3-1.4). */

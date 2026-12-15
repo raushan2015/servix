@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import type {

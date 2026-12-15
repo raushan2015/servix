@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { AuditLogRow, CompanyProfile, DatabaseCopies, GeneralSettings, MemberRow, Page, PanelAddressSettings, ServerEmailSettings, SettingsActivityRow, SettingsOverview } from '@servix/types';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SystemInfo } from '@servix/types';
 import { Monitor } from 'lucide-react';
 import { Panel } from '../../components/panel';

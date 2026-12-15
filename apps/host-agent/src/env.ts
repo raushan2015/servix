@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { existsSync } from 'node:fs';
 
 /** Configuration (environment). The token is shared with the API only. */

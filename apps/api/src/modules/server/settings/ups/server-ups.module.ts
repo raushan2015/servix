@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { DiscoverUpsQuery } from './queries/discover-ups.query.js';
 import { UpsOverviewQuery } from './queries/ups-overview.query.js';

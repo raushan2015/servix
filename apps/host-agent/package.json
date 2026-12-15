@@ -1,5 +1,6 @@
 {
   "name": "@servix/host-agent",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.1.0",
   "private": true,
   "description": "Privileged, read-only host daemon for My Server: hardware, OS, sensors, disks, network, Docker. Serves JSON on a Unix socket to the API only.",

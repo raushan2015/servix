@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MeUser } from '@servix/types';
 import { ImagePlus, Trash2 } from 'lucide-react';
 import { ProfileAvatar } from './profile-avatar';

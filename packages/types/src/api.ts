@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ActorType } from './domain.js';
 
 /** One line of the server's activity: who did what, when. */

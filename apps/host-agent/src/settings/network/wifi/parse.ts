@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { WifiNetwork } from '@servix/types';
 import { splitTerse } from '../backends/network-manager.js';
 

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** GET /feedback — what the Feedback dialog needs before anything is written. */
 export interface FeedbackStatus {
   /** A mail server is set up on this server: feedback can be sent. */

@@ -1,8 +1,10 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { SquarePen } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useRef, useState } from 'react';
+import { TechshanAccountCard } from '@/features/settings/sections/techshan-account-card';
 import { PageHeader } from '@/components/page/page-header';
 import { useNow } from '@/lib/use-now';
 import { useExportMyData } from './api/actions/use-export-my-data';
@@ -91,6 +93,7 @@ export function ProfileView() {
         {tab === 'notifications' && <NotificationsTabPanel me={data} />}
         {tab === 'api' && <ApiAccessTabPanel me={data} now={now} />}
         {tab === 'sessions' && <SessionsTabPanel me={data} now={now} />}
+        {tab === 'techshan' && <TechshanAccountCard />}
         {tab === 'activity' && <ActivityTabPanel me={data} now={now} />}
       </div>
 

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AutoUpdates, HostTask, PackageRepo, RepoKey } from '@servix/types';
 import { AgentError, bad } from '../../http.js';
 import { hostPackageManager, installPackages } from '../install-package.js';

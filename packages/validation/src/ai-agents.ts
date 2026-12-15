@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 
 /** The AI agents Servix can install on the server (packages/ai/src/cli-tools). */

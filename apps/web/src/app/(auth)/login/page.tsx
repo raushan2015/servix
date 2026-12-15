@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { serverApiOptional } from '@/lib/server-api';

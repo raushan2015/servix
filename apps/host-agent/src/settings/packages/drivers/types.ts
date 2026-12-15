@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageInfo, PackageManagerKey, PackageOp, UpgradablePackage } from '@servix/types';
 
 /** One package manager, as Packages & Updates drives it. Scripts run with sh -c on the host. */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { engineJson } from './engine.js';
 
 interface RawStats {

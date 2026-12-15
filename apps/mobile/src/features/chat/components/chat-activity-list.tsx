@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ChatActivity, ChatActivityAction } from '@servix/types';
 import {
   Brain,

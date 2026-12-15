@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import React from 'react';
 import { AddServerView } from '@/features/servers/add-server-view';

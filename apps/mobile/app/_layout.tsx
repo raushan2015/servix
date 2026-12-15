@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React, { Component, type ErrorInfo, type ReactNode, useEffect, useMemo } from 'react';
 import { LogBox, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';

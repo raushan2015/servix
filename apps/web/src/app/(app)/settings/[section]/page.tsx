@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { HydrationBoundary } from '@tanstack/react-query';

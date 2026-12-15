@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { MonitoringView } from '@/features/server/settings/monitoring/monitoring-view';
 
 export const metadata = {

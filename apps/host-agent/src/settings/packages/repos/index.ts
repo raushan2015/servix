@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageManagerKey } from '@servix/types';
 import { apkRepos } from './apk.js';
 import { aptRepos } from './apt.js';

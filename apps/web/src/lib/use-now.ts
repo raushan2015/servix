@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { useSyncExternalStore } from 'react';
 
 const TICK_MS = 30_000;

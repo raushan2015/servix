@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Settings › System & Maintenance › Automation: versioned server script automations. */
 
 export type AutomationCategory =

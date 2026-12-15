@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { HermesPairingApproved, HermesPairingPending, HermesPlatformInfo } from '@servix/types';

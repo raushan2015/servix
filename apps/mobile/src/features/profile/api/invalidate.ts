@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import type { QueryClient } from '@tanstack/react-query';
 import { qk } from '@/lib/query-keys';

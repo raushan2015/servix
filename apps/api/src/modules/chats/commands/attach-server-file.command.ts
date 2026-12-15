@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { ChatAttachment } from '@servix/types';
 import { StepUpService } from '../../../core/auth/step-up.js';

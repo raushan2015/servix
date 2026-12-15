@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ServicesOverview } from '@servix/types';
 import { Dialog } from '@/components/form/dialog';
 import { StatusDot } from '../../../components/status-dot';

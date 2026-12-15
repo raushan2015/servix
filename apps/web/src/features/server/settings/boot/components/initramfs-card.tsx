@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Box, RefreshCw } from 'lucide-react';
 import { IconTile } from '@/features/server/settings/components/icon-tile';
 import { t } from '@/lib/i18n';

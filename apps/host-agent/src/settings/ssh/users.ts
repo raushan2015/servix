@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SshUser } from '@servix/types';
 import { bad, notFound } from '../../http.js';
 import { accessOf } from './access.js';

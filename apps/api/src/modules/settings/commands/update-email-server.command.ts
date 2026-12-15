@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ServerEmailSettings } from '@servix/types';
 import type { ServerEmailInput } from '@servix/validation';

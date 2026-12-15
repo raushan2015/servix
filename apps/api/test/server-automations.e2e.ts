@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { evaluateNotificationRule } from '../src/modules/server/settings/automations/shared/notification-evaluator.js';

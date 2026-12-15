@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AiAgentTool, HermesConfigOverview } from '@servix/types';
 import { ArrowUpCircle, Download, MessageSquare, RotateCcw, Settings2, ShieldCheck } from 'lucide-react-native';
 import React from 'react';

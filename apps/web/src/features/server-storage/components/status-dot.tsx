@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Coloured dot + label (Mounted, Good, Not Mounted…). */
 export function StatusDot({ tone, children }: { tone: 'green' | 'red' | 'amber' | 'gray'; children: React.ReactNode }) {
   const c = { green: 'bg-green text-green', red: 'bg-red text-red', amber: 'bg-amber text-amber', gray: 'bg-subtle text-ink-2' }[tone];

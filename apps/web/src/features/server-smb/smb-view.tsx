@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { SmbConnection, SmbGroup, SmbShare, SmbUser } from '@servix/types';

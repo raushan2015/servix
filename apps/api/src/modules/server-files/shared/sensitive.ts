@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { StepUpService } from '../../../core/auth/step-up.js';
 import { currentContext } from '../../../core/context/request-context.js';
 import { problem } from '../../../core/errors/problem.js';

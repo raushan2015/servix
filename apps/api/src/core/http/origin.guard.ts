@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { APP_ORIGIN } from '@servix/auth';
 import type { Request } from 'express';

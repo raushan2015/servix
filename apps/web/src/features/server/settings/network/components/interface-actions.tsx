@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { NetInterface } from '@servix/types';
 import { Ban, FileText, Pencil, Power, RefreshCw, Settings, SquareTerminal } from 'lucide-react';
 import { Btn } from '../../components/btn';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppHeader } from '@/components/app-header';

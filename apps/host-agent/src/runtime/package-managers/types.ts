@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Prerequisite } from '@servix/ai';
 import type { PackageManagerKey } from '@servix/types';
 

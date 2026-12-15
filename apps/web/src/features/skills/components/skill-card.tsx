@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SkillItem } from '@servix/types';
 import { Apple, FileCode2, KeyRound, Scale } from 'lucide-react';
 import { categoryLabel } from '../skills-format';

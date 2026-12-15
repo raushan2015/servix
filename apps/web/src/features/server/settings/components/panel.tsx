@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LucideProps } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
 import { IconTile } from './icon-tile';

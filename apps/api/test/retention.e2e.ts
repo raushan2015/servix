@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createPrismaClient, pruneRecords, RETENTION_DAYS } from '@servix/database';
 import { afterAll, describe, expect, inject, it } from 'vitest';
 import { newCompany, sql } from './client.js';

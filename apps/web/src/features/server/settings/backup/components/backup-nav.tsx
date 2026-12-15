@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Btn } from '@/features/server/settings/components/btn';
 import { t as tr, tk } from '@/lib/i18n';
 

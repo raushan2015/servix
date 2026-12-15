@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defineProvider } from '../provider-types.js';
 
 /** GitHub Copilot — subscription via copilot-cli. */

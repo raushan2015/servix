@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Settings › Logs: journald, /var/log files, Docker containers and the kernel ring buffer. */
 
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error' | 'critical';

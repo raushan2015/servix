@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmartReport } from '@servix/types';
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
 import { Panel } from './panel';

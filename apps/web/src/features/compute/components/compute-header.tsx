@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { AlertOctagon, Cpu, Power } from 'lucide-react';

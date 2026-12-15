@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Imports the skills of Nous Research's Hermes Agent (MIT) into
  * packages/skills/vendor/hermes-agent, pinned to one commit, keeping the

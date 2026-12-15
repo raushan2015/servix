@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { ConfigDirEntry, ConfigFile } from '@servix/types';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { HistoryWindow, HostActivityItem, HostHistory, HostOverview, ServerSummary } from '@servix/types';

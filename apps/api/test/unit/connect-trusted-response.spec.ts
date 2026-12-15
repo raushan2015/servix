@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { expect, it, vi } from 'vitest';
 import {
   generateEd25519Identity,

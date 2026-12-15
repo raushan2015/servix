@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { useCurrentServer } from '@/features/servers/server-context';
 import { useMobileServerApi } from '@/lib/use-server-api';
 import React from 'react';

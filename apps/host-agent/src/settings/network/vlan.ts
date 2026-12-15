@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { NetPending } from '@servix/types';
 import { AgentError, bad } from '../../http.js';
 import { driverFor } from './backends/detect.js';

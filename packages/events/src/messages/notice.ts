@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** How serious a message is: the colour of its badge, of its bar and of a marked value. */
 export type NoticeTone = 'info' | 'success' | 'warning' | 'danger';
 

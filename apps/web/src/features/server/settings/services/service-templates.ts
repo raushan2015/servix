@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { t } from '@/lib/i18n';
 
 /** Service Templates: starting points for Custom Service, filled with this host's runtime paths. */

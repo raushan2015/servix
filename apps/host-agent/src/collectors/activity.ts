@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { open } from 'node:fs/promises';
 import type { HostActivityItem } from '@servix/types';
 import { host, read } from '../fs-util.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { isIP } from 'node:net';
 import type { SshConfig } from '@servix/types';
 import { hostCmd, hostCmdOk } from '../../host-cmd.js';

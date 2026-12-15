@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { OsFamily } from '@servix/types';
 
 /**

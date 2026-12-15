@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { UpsDeviceConfig } from '@servix/types';
 import type { upsSaveDeviceSchema } from '@servix/validation';

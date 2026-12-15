@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Center-crops an image file to a square and scales it to `size` px; returns a JPEG data URL. */
 export async function resizeImage(file: File, size: number): Promise<string> {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Use a JPG, PNG or WebP image');

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConnectRemoteStreamTicketView, SocketTicket } from '@servix/types';
 import { serverApi } from './api';
 import { getServerById } from './servers';

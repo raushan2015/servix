@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ChatMessageItem } from '@servix/types';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import React from 'react';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Cpu } from 'lucide-react';
 import { t, tk } from '@/lib/i18n';
 

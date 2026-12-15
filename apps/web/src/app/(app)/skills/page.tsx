@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { HydrationBoundary } from '@tanstack/react-query';
 import type { Metadata } from 'next';
 import { SkillsView } from '@/features/skills/skills-view';

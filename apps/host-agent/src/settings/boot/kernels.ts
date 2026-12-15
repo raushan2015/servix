@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { BootEntry, BootKernel } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostStat } from '../../host-fs.js';

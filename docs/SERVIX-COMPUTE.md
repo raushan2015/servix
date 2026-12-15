@@ -1,6 +1,6 @@
 # Servix Compute — Architecture & Specification
 
-Author: Raushan  
+Author: RAUSHAN KUMAR CHAUDHARY<br>
 License: AGPL-3.0-only  
 Compute Protocol Version: `1.0` (over Servix Connect `2.0`)
 

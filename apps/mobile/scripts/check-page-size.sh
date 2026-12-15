@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Fails if any 64-bit native library in an .aab or .apk is linked for 4 KB pages.
 #
 #   scripts/check-page-size.sh path/to/app-release.aab [more.apk ...]

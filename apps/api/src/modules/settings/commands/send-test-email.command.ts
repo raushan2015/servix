@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { renderEmail } from '@servix/events';
 import { currentContext } from '../../../core/context/request-context.js';

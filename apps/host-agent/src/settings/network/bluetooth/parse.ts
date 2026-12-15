@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { BluetoothAdapter, BluetoothDevice } from '@servix/types';
 
 const clean = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');

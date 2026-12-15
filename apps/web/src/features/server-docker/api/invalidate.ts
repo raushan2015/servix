@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { QueryClient } from '@tanstack/react-query';
 
 /** Anything under Docker (and the server activity/dashboard) may change after an action. */

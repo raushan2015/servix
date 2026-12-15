@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageInfo, UpgradablePackage } from '@servix/types';
 import { hostCmd } from '../../../host-cmd.js';
 import { isKernel, lines, q, type PkgDriver } from './types.js';

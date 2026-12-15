@@ -1,3 +1,4 @@
+# Author: RAUSHAN KUMAR CHAUDHARY
 # How the installer and the `servix` command look in a terminal: the logo, an icon per step, colours and
 # the closing box. Sourced by setup.sh and by the servix command; install.sh carries the same lines between
 # its "ui" marks, because it runs before anything is unpacked (scripts/build-release.sh checks they match).

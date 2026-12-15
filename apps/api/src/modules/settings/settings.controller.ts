@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Body, Controller, Get, Header, HttpCode, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { generalSettingsSchema, updateCompanySchema, type GeneralSettingsInput, type UpdateCompanyInput } from '@servix/validation';

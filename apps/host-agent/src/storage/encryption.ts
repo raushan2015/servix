@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { randomBytes } from 'node:crypto';
 import type { EncryptedDrive, EncryptionOverview, HostTask, StorageFsType } from '@servix/types';
 import { hostCmd, hostCmdOk } from '../host-cmd.js';

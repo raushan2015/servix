@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * GET /api/v1/panel, without signing in: what a phone app asks an address before it signs in there. An address
  * that does not answer this is no Servix panel, or one older than the apps.

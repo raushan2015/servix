@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { randomUUID } from 'node:crypto';
 import { classifyActivityEvent, classifyShellActivity, type RunEvent } from '@servix/ai';
 import type { ChatActivity } from '@servix/types';

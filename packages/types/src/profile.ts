@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { WorkspaceKind } from './settings.js';
 /** GET /me — the signed-in user (User Profile page, top bar, profile menu). */
 export interface MePreferences {

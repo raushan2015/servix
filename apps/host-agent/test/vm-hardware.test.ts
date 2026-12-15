@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { mergeNics, parseBoot, parseNics, withBoot } from '../src/vm/network-cards.js';
 

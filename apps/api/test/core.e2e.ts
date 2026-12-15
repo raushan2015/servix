@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { networkInterfaces } from 'node:os';
 import { Client, hostCompany, newCompany, newMember, sql } from './client.js';

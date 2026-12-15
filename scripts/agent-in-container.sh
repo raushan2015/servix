@@ -1,4 +1,5 @@
 #!/bin/bash
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Run a second host agent against a throwaway container instead of the real
 # host, to test My Server features on other distributions (Alpine/OpenRC,
 # Fedora, Arch …) or anything too risky for the server itself.

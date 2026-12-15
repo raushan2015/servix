@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import { CONNECT_WRITE_OR_STREAM_SCOPES, deriveAccessLevel, type ConnectPeerView } from '@servix/types';
 import type { UpdateConnectPeerInput } from '@servix/validation';

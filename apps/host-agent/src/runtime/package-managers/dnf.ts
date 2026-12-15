@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { definePackageManager, pkgList } from './types.js';
 
 /** Fedora, RHEL 8+, CentOS Stream, Rocky, AlmaLinux, Oracle Linux, Amazon Linux 2023. */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defineCliTool } from '../cli-types.js';
 
 /** Where Servix keeps the Orca it installed. An Orca that lives anywhere else is the person's own and is left alone. */

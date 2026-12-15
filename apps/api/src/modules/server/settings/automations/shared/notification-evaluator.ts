@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AutomationCompletionEvent, AutomationNotificationChannel } from '@servix/types';
 
 export interface NotificationRuleState {

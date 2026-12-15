@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { parseJailStatus } from '../src/settings/security/fail2ban.js';
 import { accessOf, patternMatch } from '../src/settings/ssh/access.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { BluetoothOverview, InterfaceConfig, NetTrafficPoint, NetworkOverview, TailscaleOverview, WifiOverview, WireguardOverview } from '@servix/types';

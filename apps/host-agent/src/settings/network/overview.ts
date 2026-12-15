@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { NetworkOverview } from '@servix/types';
 import { dnsSettings } from '../dns/resolver.js';
 import { driverFor, primaryBackend } from './backends/detect.js';

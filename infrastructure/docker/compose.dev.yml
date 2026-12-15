@@ -1,3 +1,4 @@
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Development stack: infrastructure + apps in watch mode (live reload).
 #   pnpm dev:up      start / rebuild everything      pnpm dev:logs   follow logs
 #   pnpm dev:down    stop                            pnpm infra:up   Postgres + Redis only

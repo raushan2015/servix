@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Settings hub + sections (docs/design/mockups/Settings-page.PNG). */
 export interface SettingsOverview {
   status: { key: 'database' | 'api' | 'jobs'; label: string; state: 'online' | 'degraded' | 'offline' | 'not_configured'; detail: string | null }[];

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import pi from '../src/cli-tools/pi.js';

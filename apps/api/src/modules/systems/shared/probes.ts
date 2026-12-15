@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PrismaService } from '../../../core/database/prisma.service.js';
 import type { Redis } from 'ioredis';
 import { APP_VERSION } from '../../../core/app-version.js';

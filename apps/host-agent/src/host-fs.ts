@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readFile, readlink, stat } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { host } from './fs-util.js';

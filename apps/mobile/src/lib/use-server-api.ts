@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConnectScope } from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';

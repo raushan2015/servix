@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { CONNECT_ROLE_LABELS, type ConnectIdentityView, type ConnectPairingCodeView, type ConnectRoleLabel } from '@servix/types';

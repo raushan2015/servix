@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 // Writes packages/events/src/messages/email-images.ts: the pictures every email carries inside itself
 // (the logo and the white icons of the badge), because a mail program cannot fetch them from a panel
 // that is only reachable at home, and shows no SVG.

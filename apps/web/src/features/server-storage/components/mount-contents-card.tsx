@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MountContents } from '@servix/types';
 import { ChevronLeft, File, Folder, Link2 } from 'lucide-react';
 import { useNow } from '@/lib/use-now';

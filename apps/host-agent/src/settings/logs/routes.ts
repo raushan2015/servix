@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogLevel } from '@servix/types';
 import type { Routes } from '../../http.js';
 import { clearLogs } from './clear.js';

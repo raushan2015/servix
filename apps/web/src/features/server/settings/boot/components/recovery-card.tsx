@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { RotateCw } from 'lucide-react';
 import { Btn } from '@/features/server/settings/components/btn';
 import { Panel } from '@/features/server/settings/components/panel';

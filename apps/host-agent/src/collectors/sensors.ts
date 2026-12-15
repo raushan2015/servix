@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { list, read, readNum } from '../fs-util.js';
 
 export interface Sensor {

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { BootEntry } from '@servix/types';
 
 /** One bootable entry in grub.cfg, with every form GRUB_DEFAULT may use to name it. */

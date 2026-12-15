@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { t } from '@/lib/i18n';
 
 /** Four bars for a signal of 0–100. */

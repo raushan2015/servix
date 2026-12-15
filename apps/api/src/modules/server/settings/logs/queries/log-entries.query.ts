@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { LogQueryResult } from '@servix/types';
 import type { logEntriesQuery } from '@servix/validation';

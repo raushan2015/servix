@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { FileContent, FileEntry, FileRoot, FileShareLink, FileStat, FileVersion, StorageInfo } from '@servix/types';

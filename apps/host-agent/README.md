@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # @servix/host-agent
 
 The one program that touches the server, behind every page of **My Server** and behind AI Chat

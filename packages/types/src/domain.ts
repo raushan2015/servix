@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Shared enumerations. */
 
 /** owner: the main administrator (the first account). admin: an administrator the owner added. operator: looks, starts and stops. viewer: looks. */

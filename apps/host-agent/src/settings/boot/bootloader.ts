@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { BootloaderConfig } from '@servix/types';
 import { hostStat, hostWhich } from '../../host-fs.js';
 import { AgentError } from '../../http.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { clearAllServersForTest, getActiveServerId, getServers } from './servers';
 import {
   TECHSHAN_DEFAULT_URL,

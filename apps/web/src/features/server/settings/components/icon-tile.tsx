@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LucideProps } from 'lucide-react';
 import type { ComponentType } from 'react';
 

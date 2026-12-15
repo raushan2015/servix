@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Metadata } from 'next';
 import { ConfigurationFilesView } from '@/features/server/settings/configuration-files/configuration-files-view';
 

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Password rules shown under the Register password field. */
 const COMMON_PASSWORDS = ['password', '12345678', 'qwerty', 'letmein', 'welcome', 'admin', 'iloveyou', 'techshan', 'servix'];
 

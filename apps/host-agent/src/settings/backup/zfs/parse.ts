@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ZfsDataset, ZfsDevice, ZfsImportable, ZfsPool, ZfsSnapshot } from '@servix/types';
 
 type Status = Pick<ZfsPool, 'name' | 'health' | 'devices' | 'scan' | 'busy' | 'problem' | 'layout'>;

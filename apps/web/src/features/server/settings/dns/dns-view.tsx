@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { Activity, CheckCircle2, FileText, Globe, Search, Server } from 'lucide-react';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ProcessOpenFile } from '@servix/types';
 import { t } from '@/lib/i18n';
 

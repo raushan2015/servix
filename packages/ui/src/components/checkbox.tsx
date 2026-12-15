@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Check } from './icons';
 import { cn } from '../cn';
 

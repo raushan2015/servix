@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SshIpRule } from '@servix/types';
 import { isIP } from 'node:net';
 import { hostRead } from '../../host-fs.js';

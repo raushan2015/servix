@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { ChatPolicyCard } from '@/features/chat/components/chat-policy-card';

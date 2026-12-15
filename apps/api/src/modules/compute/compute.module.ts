@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { ConnectModule } from '../connect/connect.module.js';
 import { GetComputeCapacityQuery } from './capacity/queries/get-capacity.query.js';

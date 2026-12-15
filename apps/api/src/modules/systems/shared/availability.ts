@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Redis } from 'ioredis';
 
 /** Rolling 30-day availability per service, from the monitor's once-a-minute checks. */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { execSync } from 'node:child_process';
 
 /** Release version: APP_VERSION (set by deploys), else the latest git tag, else "dev". */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostTask, PackageManagerKey } from '@servix/types';
 import { hostCmd } from '../host-cmd.js';
 import { AgentError } from '../http.js';

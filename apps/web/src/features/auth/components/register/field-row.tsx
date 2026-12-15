@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { t } from '@/lib/i18n';

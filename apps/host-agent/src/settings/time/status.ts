@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { TimeSettings } from '@servix/types';
 import { read } from '../../fs-util.js';
 import { hostTimeZone } from '../../host-time.js';

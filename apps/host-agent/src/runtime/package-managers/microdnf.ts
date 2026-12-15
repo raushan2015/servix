@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { definePackageManager, pkgList } from './types.js';
 
 /** Minimal RHEL-family images (UBI minimal, Rocky/Alma minimal). */

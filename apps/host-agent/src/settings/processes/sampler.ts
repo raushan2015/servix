@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { cpus } from 'node:os';
 import type { HostProcess, ProcessCounts, ProcessList } from '@servix/types';
 import { readMeminfo } from '../../collectors/memory.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostCpu, HostHistory } from '@servix/types';
 import { Cpu } from 'lucide-react';
 import { Card } from './card';

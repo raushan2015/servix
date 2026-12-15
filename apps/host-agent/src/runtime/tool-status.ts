@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CliToolDefinition } from '@servix/ai';
 import type { RuntimeDetection, RuntimeToolLimit, RuntimeToolStatus } from '@servix/types';
 import { latestRelease, newer } from './latest.js';

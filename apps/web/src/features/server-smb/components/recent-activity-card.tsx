@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbActivity } from '@servix/types';
 import { FilePen, FilePlus2, FileX2, FolderPlus, KeyRound, Replace, Settings2 } from 'lucide-react';
 import { useNow } from '@/lib/use-now';

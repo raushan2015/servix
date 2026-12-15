@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readFile } from 'node:fs/promises';
 
 /** Clock ticks per second for /proc times (USER_HZ is 100 on every Linux ABI). */

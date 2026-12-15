@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbAccessLevel, SmbAccessSummary, SmbShare, SmbSummary, SmbUser } from '@servix/types';
 import { hostCmd } from './cmd.js';
 import { listGroups, listUsers } from './accounts.js';

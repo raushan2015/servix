@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { definePackageManager, pkgList } from './types.js';
 
 /** Alpine Linux (musl: Node.js comes from Alpine's own packages). */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ApiKeyItem } from '@servix/types';
 
 export const apiKeySelect = { id: true, name: true, prefix: true, lastUsedAt: true, expiresAt: true, createdAt: true, scope: true } as const;

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { randomBytes } from 'node:crypto';
 import type { StackTemplate } from '@servix/types';
 

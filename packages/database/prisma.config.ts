@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { config } from 'dotenv';
 import { defineConfig } from 'prisma/config';
 

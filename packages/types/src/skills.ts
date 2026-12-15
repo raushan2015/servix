@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Skills library (AI › Skills). Mirrors @servix/skills SkillEntry. */
 export interface SkillItem {
   key: string;

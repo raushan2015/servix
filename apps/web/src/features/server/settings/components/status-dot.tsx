@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ReactNode } from 'react';
 
 export type Tone = 'green' | 'amber' | 'red' | 'blue' | 'gray' | 'purple';

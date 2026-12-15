@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostServiceDetail } from '@servix/types';
 import { ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';

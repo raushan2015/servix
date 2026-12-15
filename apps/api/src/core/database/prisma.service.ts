@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { pgAdapter, PrismaClient } from '@servix/database';
 

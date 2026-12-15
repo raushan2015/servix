@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { AutomationLanguage, AutomationPolicy, AutomationPreflightResult, AutomationTrigger } from '@servix/types';

@@ -1,3 +1,4 @@
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Versions before 1.0.314 were installed under the name techshan: /opt/techshan, /etc/techshan/techshan.env,
 # /var/lib/techshan, the service users techshan and techshan-web, the techshan-* services, the database user and
 # database techshan and the `techshan` command. Their first update moves all of it to the name servix. Sourced by

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { definePackageManager, pkgList } from './types.js';
 
 /** openSUSE Leap/Tumbleweed, SLES. */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Files (docs/design/mockups/My-server-Files.png). */
 export interface FileRoot {
   path: string;

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 // Live Linux kernel network-namespace + `tc qdisc netem` integration verification
 // proving real degraded WAN vs fast LAN measurement drives Servix Compute's
 // adaptive network-aware scheduler without hardcoding fake link metrics.

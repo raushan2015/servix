@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 
 /** Password rules exactly as listed on the Register mockup. */

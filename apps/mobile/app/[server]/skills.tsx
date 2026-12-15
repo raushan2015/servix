@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React from 'react';
 import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';
 import { SkillsView } from '@/features/skills/skills-view';

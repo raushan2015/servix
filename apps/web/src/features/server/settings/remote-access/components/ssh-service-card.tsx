@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { SshConfig, SshServiceStatus } from '@servix/types';

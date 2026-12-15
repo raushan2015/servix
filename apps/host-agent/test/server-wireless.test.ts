@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { parseBluetoothDevices, parseBluetoothInfo, parseBluetoothShow } from '../src/settings/network/bluetooth/parse.js';
 import { parseWifiList, wifiSecurity } from '../src/settings/network/wifi/parse.js';

@@ -4777,6 +4777,7 @@
   "Only Let’s Encrypt and imported certificates can be deleted here": "Chỉ có chứng chỉ Let's Encrypt và chứng chỉ được nhập khẩu mới có thể bị xóa tại đây.",
   "Only outlet variables and commands advertised by the UPS are shown.": "Chỉ các biến số đầu ra và các lệnh được UPS quảng cáo mới được hiển thị.",
   "Only people who may direct projects can answer.": "Chỉ những người có quyền chỉ đạo dự án mới có thể trả lời.",
+  "Only server administrators can link this panel. Your local sign-in stays the same.": "Chỉ quản trị viên máy chủ mới có thể liên kết bảng điều khiển này. Cách đăng nhập cục bộ của bạn vẫn giữ nguyên.",
   "Only stacks deployed from Servix can be edited here": "Chỉ những stack được triển khai từ Servix mới có thể chỉnh sửa tại đây.",
   "Only stacks deployed from Servix can be taken down here": "Chỉ những stack được triển khai từ Servix mới có thể được gỡ bỏ tại đây.",
   "Only text files (code, CSV, Markdown, logs…) can be attached. Agents can read project files directly.": "Chỉ có thể đính kèm các tệp văn bản (mã nguồn, CSV, Markdown, nhật ký…). Các tác nhân có thể đọc trực tiếp các tệp dự án.",

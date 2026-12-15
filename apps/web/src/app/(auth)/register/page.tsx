@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Logo } from '@servix/ui';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';

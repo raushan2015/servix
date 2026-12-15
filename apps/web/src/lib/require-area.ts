@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import 'server-only';
 import type { Me } from '@servix/types';
 import { notFound } from 'next/navigation';

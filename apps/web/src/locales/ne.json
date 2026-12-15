@@ -4777,6 +4777,7 @@
   "Only Let’s Encrypt and imported certificates can be deleted here": "यहाँ केवल Let's Encrypt र आयात गरिएका प्रमाणपत्रहरू मेटाउन सकिन्छ।",
   "Only outlet variables and commands advertised by the UPS are shown.": "UPS द्वारा विज्ञापन गरिएका आउटलेट चर र आदेशहरू मात्र देखाइएका छन्।",
   "Only people who may direct projects can answer.": "परियोजनाहरू निर्देशन गर्न सक्ने व्यक्तिहरूले मात्र जवाफ दिन सक्छन्।",
+  "Only server administrators can link this panel. Your local sign-in stays the same.": "सर्भर प्रशासकहरूले मात्र यो प्यानल लिङ्क गर्न सक्छन्। तपाईंको स्थानीय साइन इन विधि परिवर्तन हुँदैन।",
   "Only stacks deployed from Servix can be edited here": "Servix बाट तैनाथ गरिएका स्ट्याकहरू मात्र यहाँ सम्पादन गर्न सकिन्छ।",
   "Only stacks deployed from Servix can be taken down here": "Servix बाट प्रयोग गरिएका स्ट्याकहरू मात्र यहाँबाट हटाउन सकिन्छ।",
   "Only text files (code, CSV, Markdown, logs…) can be attached. Agents can read project files directly.": "केवल पाठ फाइलहरू (कोड, CSV, मार्कडाउन, लगहरू...) संलग्न गर्न सकिन्छ। एजेन्टहरूले परियोजना फाइलहरू सिधै पढ्न सक्छन्।",

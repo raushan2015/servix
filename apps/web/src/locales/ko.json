@@ -4777,6 +4777,7 @@
   "Only Let’s Encrypt and imported certificates can be deleted here": "여기서는 Let's Encrypt 인증서와 가져온 인증서만 삭제할 수 있습니다.",
   "Only outlet variables and commands advertised by the UPS are shown.": "UPS에서 알리는 콘센트 변수 및 명령만 표시됩니다.",
   "Only people who may direct projects can answer.": "프로젝트를 지휘할 가능성이 있는 사람들만이 답변할 수 있습니다.",
+  "Only server administrators can link this panel. Your local sign-in stays the same.": "서버 관리자만 이 패널을 연결할 수 있습니다. 로컬 로그인 방식은 그대로 유지됩니다.",
   "Only stacks deployed from Servix can be edited here": "Servix에서 배포된 스택만 여기에서 편집할 수 있습니다.",
   "Only stacks deployed from Servix can be taken down here": "Servix에서 배포된 스택만 여기에서 삭제할 수 있습니다.",
   "Only text files (code, CSV, Markdown, logs…) can be attached. Agents can read project files directly.": "텍스트 파일(코드, CSV, Markdown, 로그 등)만 첨부할 수 있습니다. 에이전트는 프로젝트 파일을 직접 읽을 수 있습니다.",

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogEntry, LogLevel, LogQueryResult, LogSource } from '@servix/types';
 import { demux, engine, ref } from '../../docker/engine.js';
 import { hostCmd } from '../../host-cmd.js';

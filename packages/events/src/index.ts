@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Domain events (docs/BACKEND-ARCHITECTURE.md §9).
  * Emitted by API services after commit; consumed by activity/audit writers,

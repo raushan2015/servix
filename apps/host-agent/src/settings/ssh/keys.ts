@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash } from 'node:crypto';
 import type { SshAuthorizedKey } from '@servix/types';
 import { hostCmdOk } from '../../host-cmd.js';

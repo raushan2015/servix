@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** The parts of noVNC's RFB client the VM console uses (the package ships no types). */
 declare module '@novnc/novnc' {
   export default class RFB extends EventTarget {

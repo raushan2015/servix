@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Check, Cpu, Globe, HardDrive, Plus, ShieldAlert, Sliders, Trash2 } from 'lucide-react-native';

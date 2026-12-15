@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostSystem } from '@servix/types';
 import { Info } from 'lucide-react';
 import { uptimeLong } from '../server-format';

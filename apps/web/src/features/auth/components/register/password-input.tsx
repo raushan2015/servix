@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Eye, EyeOff } from 'lucide-react';
 import { inputCls } from './input-class';
 import { t } from '@/lib/i18n';

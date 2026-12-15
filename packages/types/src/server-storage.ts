@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Storage: the host's drives, partitions and filesystems (read from lsblk/smartctl on the host). */
 
 export type DriveKind = 'ssd' | 'hdd' | 'nvme' | 'usb' | 'virtual' | 'other';

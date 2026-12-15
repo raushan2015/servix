@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConnectRoleLabel } from '@servix/types';
 import { useRouter } from 'expo-router';
 import { AlertTriangle, Eye, Server } from 'lucide-react-native';

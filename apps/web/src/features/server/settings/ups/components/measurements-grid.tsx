@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { Activity, Gauge, Thermometer, Zap } from 'lucide-react';

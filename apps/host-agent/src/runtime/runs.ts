@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash, randomUUID } from 'node:crypto';
 import { HERMES_RUN_USER, type CliToolDefinition, type HeadlessOptions } from '@servix/ai';
 import type { RuntimeDetection } from '@servix/types';

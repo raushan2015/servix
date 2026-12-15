@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # Contributing to SERVIX
 
 Thank you for your interest in contributing to **SERVIX by TECHSHAN**! Community contributions—whether bug reports, feature ideas, documentation improvements, translations, or pull requests—help make SERVIX better for everyone.

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HermesPairingApproved, HermesPairingPending, HermesPlatformInfo } from '@servix/types';
 import { Check, ShieldCheck, Trash2 } from 'lucide-react-native';
 import React, { useState } from 'react';

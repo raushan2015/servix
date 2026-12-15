@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { PACKAGE_MANAGERS } from '../src/runtime/package-managers/index.js';
 import { steps } from '../src/settings/tools/actions.js';

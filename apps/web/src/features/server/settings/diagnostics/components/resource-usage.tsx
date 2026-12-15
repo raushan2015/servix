@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { BarChart3, Cpu, MemoryStick, HardDrive, Network } from 'lucide-react';
 import type { DiagnosticsOverview } from '@servix/types';
 import { t } from '@/lib/i18n';

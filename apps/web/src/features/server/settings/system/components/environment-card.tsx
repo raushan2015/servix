@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { EnvVar } from '@servix/types';
 import { Pencil, SquareTerminal } from 'lucide-react';
 import { Btn } from '../../components/btn';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostTask, SudoSettings } from '@servix/types';
 import { hostRead } from '../../host-fs.js';
 import { bad } from '../../http.js';

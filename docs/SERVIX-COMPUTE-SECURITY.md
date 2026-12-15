@@ -1,6 +1,6 @@
 # Servix Compute — Security Architecture & Threat Model
 
-Author: Raushan  
+Author: RAUSHAN KUMAR CHAUDHARY<br>
 License: AGPL-3.0-only
 
 ---

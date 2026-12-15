@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { WorkspaceKind } from '@servix/types';
 import { useMe } from '@/features/profile/api/queries';
 

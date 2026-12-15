@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Settings › Processes: every process on the host, read from /proc. */
 
 export interface HostProcess {

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { LogoMark } from '@servix/ui';
 import Link from 'next/link';
 import { t, tk } from '@/lib/i18n';

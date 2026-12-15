@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogEntry } from '@servix/types';
 import { LEVEL, logStamp } from '../logs-format';
 

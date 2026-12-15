@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostTask, UpdateInstall } from '@servix/types';
 
 /** Where each step of the installer stands on the way, in the order it says them (an installer before Servix says TECHSHAN). */

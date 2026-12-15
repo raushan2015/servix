@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ReactNode } from 'react';
 
 /** Label on the left, control on the right (the Settings cards' form rows). */

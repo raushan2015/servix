@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MacProfile } from '@servix/types';
 import { Dialog } from '@/components/form/dialog';
 import { Btn } from '../../../components/btn';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export type WorkloadStopReason = 'user' | 'protection' | 'emergency_stop' | 'timeout';
 export interface ManagedWorkloadHandle { allocationId: string; selfOrigin?: boolean }
 export interface CleanupVerificationResult {

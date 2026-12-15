@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 const base = process.env.WEB_URL ?? 'http://localhost:3210';
 const { chromium } = await import('@playwright/test');
 const pages = process.argv.slice(2);

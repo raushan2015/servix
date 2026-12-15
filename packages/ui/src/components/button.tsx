@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ComponentProps } from 'react';
 import { cn } from '../cn';
 

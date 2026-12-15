@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { randomBytes } from 'node:crypto';
 import type { AutomationRunStarted, AutomationRunTrigger, AutomationStopResult } from '@servix/types';
 import { bad, notFound } from '../../http.js';

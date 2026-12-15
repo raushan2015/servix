@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { ANTIGRAVITY_CHAT, ANTIGRAVITY_CHAT_HOOK, antigravityChatHooks, HERMES_RUN_USER, mcpCodexToml, mcpJson, SERVER_MCP, SERVER_MCP_SCRIPT, serverMcpServer, type CliToolDefinition } from '@servix/ai';
 import type { RuntimeDetection } from '@servix/types';
 import { AgentError } from '../http.js';

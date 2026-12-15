@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { flipAddressScheme, hasExplicitScheme, isPrivateHostname, parseServerAddress } from './address';
 
 describe('address rules (§2.1 & §2.3)', () => {

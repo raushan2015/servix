@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostService, HostServiceState, ServiceStartup } from '@servix/types';
 import type { Tone } from '../components/status-dot';
 

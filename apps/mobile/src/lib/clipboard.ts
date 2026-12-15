@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import * as Clipboard from 'expo-clipboard';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';

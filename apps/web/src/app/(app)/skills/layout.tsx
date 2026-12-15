@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ReactNode } from 'react';
 import { requirePermission } from '@/lib/require-permission';
 

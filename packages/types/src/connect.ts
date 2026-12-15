@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Servix Connect: multi-server identity, discovery, pairing, trust, remote permissions & administration. */
 
 export const CONNECT_PROTOCOL_VERSION = '2.0' as const;

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { Settings, Play, RotateCcw, Check } from 'lucide-react';

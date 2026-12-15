@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 <p align="center">
   <img src="apps/web/public/images/brand/app-icon-512.png" alt="SERVIX by TECHSHAN" width="96" height="96" />
 </p>

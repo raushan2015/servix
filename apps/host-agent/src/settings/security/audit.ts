@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Fail2banOverview, FirewallStatus, LoginPolicy, MacStatus, OpenPort, SecurityCheck, SshConfig } from '@servix/types';
 
 /** The Security Audit list, from what the other panels already read. Pure (tested). */

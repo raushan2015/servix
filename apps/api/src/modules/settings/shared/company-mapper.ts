@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CompanyProfile, WorkspaceKind } from '@servix/types';
 
 export function toCompany(o: {

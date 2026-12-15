@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { randomUUID } from 'node:crypto';
 import type { Routes } from '../../http.js';
 import type { History } from '../../history.js';

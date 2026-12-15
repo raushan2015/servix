@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageRepo } from '@servix/types';
 
 export interface RepoInput {

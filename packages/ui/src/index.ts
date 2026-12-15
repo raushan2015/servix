@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export { cn } from './cn';
 export { Logo, LogoMark } from './components/logo';
 export { Panel, PanelHeader } from './components/panel';

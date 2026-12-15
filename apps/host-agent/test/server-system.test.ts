@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { removeShellVar, setShellVar, shellVars } from '../src/settings/shell-vars.js';
 import { rewriteHosts } from '../src/settings/system/identity.js';

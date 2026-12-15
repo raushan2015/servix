@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AvailableKernel, BootSummary } from '@servix/types';
 import { collectSystem } from '../../collectors/system.js';
 import { hostCmd } from '../../host-cmd.js';

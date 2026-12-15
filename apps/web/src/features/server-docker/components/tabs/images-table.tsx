@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ImageItem } from '@servix/types';
 import { ago, size } from '../../docker-format';
 import { ImageIcon } from '../image-icon';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Settings › Services: daemons on any init system. */
 
 export type InitSystem = 'systemd' | 'openrc' | 'sysvinit' | 'slackware';

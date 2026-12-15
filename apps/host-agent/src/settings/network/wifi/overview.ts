@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { WifiAdapter, WifiOverview, WifiSaved } from '@servix/types';
 import { hostCmd } from '../../../host-cmd.js';
 import { splitTerse } from '../backends/network-manager.js';

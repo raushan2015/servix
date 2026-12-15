@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash, randomBytes } from 'node:crypto';
 import { arch as osArch, cpus as osCpus, hostname as osHostname, platform as osPlatform, release as osRelease, totalmem, uptime } from 'node:os';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
@@ -141,6 +142,13 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
   }
 
   async status(canManage: boolean): Promise<TechshanAccountStatus> {
+    // A server link belongs to the host. Other users only need the website address.
+    if (!canManage) {
+      return {
+        canManage, techshanUrl: this.techshanUrl(), connected: false, email: null, name: null,
+        serverId: '', panelUrl: '', linkedAt: null, lastSyncedAt: null,
+      };
+    }
     const [serverId, link] = await Promise.all([this.serverId(), this.storedLink()]);
     const cleanName = link ? sanitizeAccountName(link.name, link.email) : '';
     return {

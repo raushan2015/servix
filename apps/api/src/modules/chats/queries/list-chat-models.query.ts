@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ChatModelProvider } from '@servix/types';
 import { ChatModels } from '../shared/chat-models.js';

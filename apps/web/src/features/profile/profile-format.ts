@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MePreferences } from '@servix/types';
 
 export { LANGUAGES } from '@/lib/i18n/languages';

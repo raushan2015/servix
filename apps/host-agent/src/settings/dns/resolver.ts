@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readlink } from 'node:fs/promises';
 import type { DnsManager, DnsServerEntry, DnsSettings } from '@servix/types';
 import { host } from '../../fs-util.js';

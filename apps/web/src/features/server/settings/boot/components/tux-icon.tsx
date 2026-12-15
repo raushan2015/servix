@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LucideProps } from 'lucide-react';
 
 /** Linux penguin: outline in `currentColor` (tiles), or full colour (Kernel Information). */

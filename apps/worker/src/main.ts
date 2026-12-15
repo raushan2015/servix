@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createPrismaClient, pruneRecords } from '@servix/database';
 import { QUEUES, redisConnection, type JobMap } from '@servix/events';
 import { Queue, Worker, type Job } from 'bullmq';

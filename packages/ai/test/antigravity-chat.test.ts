@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { ANTIGRAVITY_CHAT_HOOK, antigravityChatHooks } from '../src/antigravity-chat.js';

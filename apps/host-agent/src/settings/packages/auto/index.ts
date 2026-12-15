@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AutoUpdates, PackageManagerKey } from '@servix/types';
 import { hostCmd } from '../../../host-cmd.js';
 import { bad } from '../../../http.js';

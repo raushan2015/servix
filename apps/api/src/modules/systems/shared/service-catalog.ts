@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * What each registry service is (description, tabs, dependencies) and how the
  * SystemsMonitor measures it. Runtime state lives in the `service` table.

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CliToolDefinition } from '@servix/ai';
 
 const TTL_MS = 60 * 60_000;

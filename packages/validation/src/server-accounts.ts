@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 
 /** My Server › Settings › Users & Groups (validated in the API, re-checked by the host agent). */

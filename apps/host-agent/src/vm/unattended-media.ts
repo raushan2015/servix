@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { gzipSync } from 'node:zlib';
 import { AgentError } from '../http.js';
 import { hostCmd, hostCmdOk } from '../host-cmd.js';

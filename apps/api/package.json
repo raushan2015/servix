@@ -1,5 +1,6 @@
 {
   "name": "@servix/api",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.0.0",
   "private": true,
   "description": "NestJS API \u2014 REST /api/v1, Better Auth at /api/auth",

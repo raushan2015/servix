@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { z } from 'zod';
 
 const url = z.url('Enter a full URL (https://…)').max(200).or(z.literal('')).nullish();

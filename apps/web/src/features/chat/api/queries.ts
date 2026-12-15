@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { ChatCommandPolicy, ChatDetail, ChatListItem, ChatModelProvider } from '@servix/types';

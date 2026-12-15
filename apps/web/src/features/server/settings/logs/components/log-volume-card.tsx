@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { t } from '@/lib/i18n';
 
 /** Entries per hour over the last day. */

@@ -1,5 +1,6 @@
 {
   "name": "@servix/skills",
+  "author": "RAUSHAN KUMAR CHAUDHARY",
   "version": "0.0.0",
   "private": true,
   "description": "Skills library for AI employees: imported open skills (Hermes Agent, SKILL.md / agentskills.io), catalog and workspace bundles.",

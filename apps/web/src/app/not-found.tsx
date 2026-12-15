@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Logo } from '@servix/ui';
 import Link from 'next/link';
 import { t } from '@/lib/i18n';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Search box + count tabs above a table ("All (5)", "Regular (3)"…). */
 export function FilterTabs<T extends string>({ tabs, value, onChange }: { tabs: [T, string, number][]; value: T; onChange: (t: T) => void }) {
   return (

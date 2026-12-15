@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # Implementation Plan: SERVIX Automation (`/settings/automation`)
 
 > **Author:** Raushan  

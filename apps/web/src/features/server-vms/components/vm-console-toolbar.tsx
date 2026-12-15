@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { ClipboardPaste, ExternalLink, Keyboard, Maximize2 } from 'lucide-react';

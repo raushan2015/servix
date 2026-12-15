@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Stethoscope, Monitor, Settings, Clock, CheckCircle2, Play, FileText } from 'lucide-react';
 import type { DiagnosticsOverview } from '@servix/types';
 import { useRunAllDiagnostics } from '../api/actions/use-run-all-diagnostics';

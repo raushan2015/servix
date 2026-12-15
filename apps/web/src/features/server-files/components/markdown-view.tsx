@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 

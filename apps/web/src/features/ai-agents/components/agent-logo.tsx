@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Bot } from 'lucide-react';
 import { BrandIcon } from '@/components/brand/brand-icon';
 

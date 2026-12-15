@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Panel } from '../../components/panel';
 import { TimeSeries, type Series } from '@/components/charts/time-series';
 import type { MonitoringOverviewData } from '@servix/types';

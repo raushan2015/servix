@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { BootEntry, BootloaderConfig } from '@servix/types';
 import { hostBackupOnce, hostRead, hostStat, hostWrite } from '../../host-fs.js';
 import { bad } from '../../http.js';

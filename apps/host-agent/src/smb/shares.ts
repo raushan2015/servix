@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SmbAccessLevel, SmbGrant, SmbShare, SmbShareSettings } from '@servix/types';

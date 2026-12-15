@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React from 'react';
 import { AutomationsView } from '@/features/automations/automations-view';
 import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';

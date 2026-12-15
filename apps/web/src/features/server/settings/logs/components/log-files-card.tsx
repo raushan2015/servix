@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { FolderOpen, FolderSymlink } from 'lucide-react';
 import Link from 'next/link';
 import { Panel } from '@/features/server/settings/components/panel';

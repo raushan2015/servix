@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { cliTool, type CliToolDefinition } from '@servix/ai';
 import {
   applyHermesWhatsAppSchema,

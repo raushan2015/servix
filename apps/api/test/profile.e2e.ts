@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { API, hostCompany, newCompany, settle } from './client.js';
 
@@ -111,6 +112,12 @@ describe('techshan.app linking', () => {
     expect(u.searchParams.get('return')).toBe('https://panel.example.com/api/v1/me/techshan-account/callback');
 
     const { client: tenant } = await newCompany();
+    const publicStatus = await tenant.get('/me/techshan-account');
+    expect(publicStatus.status).toBe(200);
+    expect(publicStatus.body).toMatchObject({
+      canManage: false, techshanUrl: status.techshanUrl, connected: false,
+      email: null, name: null, serverId: '', panelUrl: '', linkedAt: null, lastSyncedAt: null,
+    });
     expect((await tenant.post('/me/techshan-account/connect', {})).status).toBe(403);
     expect((await host.post('/me/techshan-account/sync', {})).status).toBe(409);
 

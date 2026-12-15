@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › SMB Shares: Samba on the host (smb.conf, pdbedit, smbstatus). */
 
 export interface SmbService {

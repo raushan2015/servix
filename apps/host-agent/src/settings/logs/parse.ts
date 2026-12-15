@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogEntry, LogLevel } from '@servix/types';
 import { fromWall } from '../../host-time.js';
 

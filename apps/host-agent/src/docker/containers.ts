@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ContainerDetail, ContainerItem, ContainerState, ExecResult } from '@servix/types';
 import { AgentError, bad } from '../http.js';
 import { CREATED_BY, extrasFor, webUiOf, type ContainerExtras } from './container-extras.js';

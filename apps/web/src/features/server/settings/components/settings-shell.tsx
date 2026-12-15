@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ReactNode } from 'react';
 import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { SettingsNav } from './settings-nav';

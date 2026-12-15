@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { UpsGlobalSettings } from '@servix/types';
 import type { upsGlobalSettingsSchema } from '@servix/validation';

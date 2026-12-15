@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { AutomationCategory, AutomationMigrationResult, AutomationPolicy, AutomationTrigger } from '@servix/types';
 import type { StoredJob } from '../jobs/store.js';
 import { readRootCrontab, syncAutomationCrontab } from './crontab.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostTask, PackagesOverview } from '@servix/types';
 
 /** What every Packages card gets from the page: data, rights, the feedback bar and the task log. */

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { posix } from 'node:path';
 import { bad } from '../../http.js';
 

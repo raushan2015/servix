@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { HermesMessagingActionResult } from '@servix/types';
 import type { RevokeHermesPairingInput } from '@servix/validation';

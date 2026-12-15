@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { t as tr, tk } from '@/lib/i18n';
 
 export const MONITORING_TABS = [tk('Overview'), tk('System Metrics'), tk('Services'), tk('Alerts'), tk('Notification Settings')] as const;

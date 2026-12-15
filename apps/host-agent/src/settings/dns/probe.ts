@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Resolver } from 'node:dns/promises';
 
 const cache = new Map<string, { at: number; ok: boolean }>();

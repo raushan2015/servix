@@ -1,4 +1,5 @@
 #!/bin/sh
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Servix installer for Linux servers (Debian, Ubuntu, Fedora, RHEL family, openSUSE, Arch, Alpine).
 #
 #   curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh | sudo sh

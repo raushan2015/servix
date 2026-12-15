@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ChatCommandPolicy, ChatCommandRisk } from '@servix/types';
 
 /**

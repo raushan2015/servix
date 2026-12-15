@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { generatePartitions } from './partition-engine.js';
 
 export type NetworkConfidence = 'measured' | 'historical' | 'estimated' | 'unknown';

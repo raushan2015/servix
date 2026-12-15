@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Filled folder in a share's colour. */
 export function FolderIcon({ color, size = '1.25rem' }: { color: string; size?: string }) {
   return (

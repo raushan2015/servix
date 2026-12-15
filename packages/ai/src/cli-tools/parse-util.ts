@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ParsedOutput } from '../cli-types.js';
 
 /** JSON object from a line, or null for anything else (banners, blank lines). */

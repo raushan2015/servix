@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CSSProperties, ReactNode } from 'react';
 import { StatusText, type NodeState } from './status-text';
 

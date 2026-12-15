@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageManagerKey } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 

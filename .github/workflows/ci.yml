@@ -1,3 +1,4 @@
+# Author: RAUSHAN KUMAR CHAUDHARY
 name: CI
 
 # No pull_request trigger: this runs on a self-hosted runner (the dev server), and on a public
@@ -36,8 +37,9 @@ jobs:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm build
+      # This runner shares the development host with other services. Serialize package builds.
+      - run: pnpm typecheck --concurrency=1
+      - run: pnpm build --concurrency=1
       - name: Unit tests (CLI parsers, project rules, skills, runtime installer, phone app)
         run: pnpm --filter @servix/ai --filter @servix/skills --filter @servix/host-agent --filter @servix/mobile test
       - name: The phone app's API types match the API's OpenAPI document

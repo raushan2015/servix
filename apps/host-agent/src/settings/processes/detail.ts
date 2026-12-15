@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import type { ProcessDetail, ProcessEnvVar, ProcessOpenFile, ProcessSocket } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';

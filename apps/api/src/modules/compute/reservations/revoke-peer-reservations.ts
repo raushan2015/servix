@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Prisma } from '@servix/database';
 
 // Serialize with admission and renewal. Active resources remain charged until

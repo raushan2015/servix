@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Terminal } from '@xterm/xterm';
 
 /** What a key that types nothing sends to a terminal, by its place on the keyboard. */

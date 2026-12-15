@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Cpu } from 'lucide-react';
 import { Panel } from '@/features/server/settings/components/panel';
 import { UsageBars } from './usage-bars';

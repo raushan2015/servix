@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
 /** Milliseconds between TERM and KILL when the time is up. */

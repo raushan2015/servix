@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { RemoteScreenGate } from '@/features/connect/components/remote-screen-gate';

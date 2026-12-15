@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { SettingsActivityRow } from '@servix/types';
 import { TENANT_DB, type TenantDb } from '../../../core/database/tenant-db.js';

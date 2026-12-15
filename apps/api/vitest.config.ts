@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defineConfig } from 'vitest/config';
 
 /**

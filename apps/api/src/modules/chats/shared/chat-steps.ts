@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ChatStep } from '@servix/types';
 
 /** The commands of an answer as they are kept on the message (ChatMessage.steps). */

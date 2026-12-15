@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Ring gauge (Infrastructure Resources). */
 export function GaugeRing({ pct, color, label, size = '4.6rem' }: { pct: number; color: string; label: string; size?: string }) {
   const r = 30;

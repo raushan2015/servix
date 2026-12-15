@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { ArrowLeft, ArrowRight, ChevronRight, Folder, RotateCw } from 'lucide-react';
 import { t } from '@/lib/i18n';
 

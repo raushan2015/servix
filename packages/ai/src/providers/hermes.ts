@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defineProvider } from '../provider-types.js';
 
 /** Hermes Agent — Nous Research's open agent; works with the workspace's connected providers or the member's own sign-in inside it. */

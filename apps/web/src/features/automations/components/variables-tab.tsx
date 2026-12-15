@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { AutomationSecretBinding, AutomationSecretMeta, AutomationVariable } from '@servix/types';

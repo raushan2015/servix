@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { isIP } from 'node:net';
 import type { HostFileEntry } from '@servix/types';
 import { hostRead, hostWrite } from '../../host-fs.js';

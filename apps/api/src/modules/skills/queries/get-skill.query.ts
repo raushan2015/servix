@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { skillEntry, skillMarkdown } from '@servix/skills';
 import type { SkillDetail } from '@servix/types';

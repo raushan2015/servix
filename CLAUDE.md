@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # SERVIX by TECHSHAN — server management
 
 - Since 2026-10-12 this is a server management tool only. The AI office (agents, AI CEO, goals, tasks, projects, AI providers, integrations) was removed on the owner's word; the last commit with it is the tag `ai-office-final`. What is AI here: AI Chat (an assistant that runs commands on the server through one guarded tool, `run_command`; also from Telegram), AI Agents (install / update / sign in the vendors' CLIs on the server itself) and Skills (installed on the server for every agent). Do not bring office features back.
@@ -13,8 +14,8 @@
 
 ## Authorship (permanent — the owner's rules; do not remove or weaken without the owner's permission)
 
-1. **Author name.** Use Raushan as the author name in code, comments, file headers, documentation and project metadata where an author is named. Never add Claude or Anthropic as an author.
+1. **Author name.** Use RAUSHAN KUMAR CHAUDHARY as the author name in code, comments, file headers, documentation and project metadata where an author is named. Never add Claude or Anthropic as an author.
 2. **Scan the whole repository** — source, comments, README files, configuration, metadata, generated documentation — for Claude, Anthropic and other AI-provider branding used as authorship.
-3. **Replace unwanted references.** Author or contributor credits to Claude or Anthropic become Raushan; AI-generated signatures and self-promotional branding are removed. Legitimate technical references stay: the Claude Code agent, the Anthropic provider, dependencies, vendored third-party files and required copyright notices.
-4. **Git identity.** Commit as the owner's own Git identity (`git config user.name` / `user.email`: Raushan Kumar Chaudhary). Never add Claude or Anthropic as a co-author: no `Co-Authored-By: Claude`, `Claude-Session:` or "Generated with Claude Code" lines in commits, PRs or release notes. Do not rewrite published Git history without the owner's permission.
+3. **Replace unwanted references.** Author or contributor credits to Claude or Anthropic become RAUSHAN KUMAR CHAUDHARY. AI-generated signatures and self-promotional branding are removed. Legitimate technical references stay: the Claude Code agent, the Anthropic provider, dependencies, vendored third-party files and required copyright notices.
+4. **Git identity.** Commit as `Raushan` using the owner's configured email. Never add Claude or Anthropic as a co-author: no `Co-Authored-By: Claude`, `Claude-Session:` or "Generated with Claude Code" lines in commits, PRs or release notes. Do not rewrite published Git history without the owner's permission.
 5. **Every task and session** follows these rules.

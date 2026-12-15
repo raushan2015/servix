@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # Code conventions
 
 Goal: every feature and every action lives in its own small file, so it is easy

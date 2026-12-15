@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { DnsSettings, InterfaceConfig, NetInterface, NetTrafficPoint } from '@servix/types';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** My Server › Settings › Scheduled Jobs: cron jobs on the host. */
 
 export type JobCategory = 'backup' | 'maintenance' | 'updates' | 'monitoring' | 'docker' | 'database' | 'sync' | 'reports' | 'custom' | 'system';

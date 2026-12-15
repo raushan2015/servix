@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmartAttribute, SmartReport } from '@servix/types';
 import { hostCmd } from '../host-cmd.js';
 

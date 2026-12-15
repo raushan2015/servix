@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { MemoryStick } from 'lucide-react';
 import { Panel } from '@/features/server/settings/components/panel';
 import { memSize } from '@/features/server/settings/settings-format';

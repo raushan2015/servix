@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { randomBytes } from 'node:crypto';
 import { AREAS, isAdministrator, type Role } from '@servix/permissions';
 import type { MemberRow } from '@servix/types';

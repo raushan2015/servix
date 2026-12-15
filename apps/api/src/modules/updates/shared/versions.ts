@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** v1.0.262 → [1, 0, 262]; null for anything that is not a release version ("dev"). */
 const parts = (version: string): [number, number, number] | null => {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());

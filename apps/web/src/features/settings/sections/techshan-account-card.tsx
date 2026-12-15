@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { CheckCircle2, Cloud, ExternalLink, RefreshCw, Unlink } from 'lucide-react';
@@ -28,9 +29,41 @@ export function TechshanAccountCard() {
   const notice = params.get('techshan');
 
   const error = connect.error ?? sync.error ?? disconnect.error;
+  const website = data?.techshanUrl || 'https://techshan.app';
+  const accountLinks = (
+    <>
+      <a
+        href={`${website}/register`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex h-[2.1rem] items-center gap-[0.4rem] rounded-[0.4rem] border border-line px-[0.8rem] text-[0.78rem] text-ink hover:border-brand"
+      >
+        {t('Create Account')} <ExternalLink className="h-[0.85rem] w-[0.85rem]" />
+      </a>
+      <a
+        href={`${website}/account/servers`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex h-[2.1rem] items-center gap-[0.4rem] px-[0.4rem] text-[0.78rem] text-ink-2 hover:text-ink"
+      >
+        {t('Open techshan.app')} <ExternalLink className="h-[0.85rem] w-[0.85rem]" />
+      </a>
+    </>
+  );
+
+  if (!data?.canManage) {
+    return (
+      <SectionCard title={t('TECHSHAN Account & Mobile Sync')} action={t('Optional')}>
+        <p className="text-[0.8rem] text-ink-2">
+          {t('Only server administrators can link this panel. Your local sign-in stays the same.')}
+        </p>
+        <div className="mt-[1rem] flex flex-wrap items-center gap-[0.55rem]">{accountLinks}</div>
+      </SectionCard>
+    );
+  }
 
   return (
-    <SectionCard title={t('TECHSHAN Account & Mobile Sync')}>
+    <SectionCard title={t('TECHSHAN Account & Mobile Sync')} action={t('Optional')}>
       {notice === 'connected' && (
         <div className="mb-[0.8rem] flex items-center gap-[0.5rem] rounded-[0.4rem] border border-green/35 bg-green/10 px-[0.75rem] py-[0.5rem] text-[0.78rem] text-green">
           <CheckCircle2 className="h-[0.95rem] w-[0.95rem] shrink-0" />
@@ -97,7 +130,7 @@ export function TechshanAccountCard() {
       </p>
 
       <div className="mt-[1rem] flex flex-wrap items-center gap-[0.55rem]">
-        {!data?.connected && data?.canManage && (
+        {!data.connected && (
           <button
             type="button"
             disabled={connect.isPending}
@@ -108,7 +141,7 @@ export function TechshanAccountCard() {
             {connect.isPending ? t('Opening techshan.app…') : t('Sign in to techshan.app')}
           </button>
         )}
-        {data?.connected && data.canManage && (
+        {data.connected && (
           <>
             <button
               type="button"
@@ -130,17 +163,7 @@ export function TechshanAccountCard() {
             </button>
           </>
         )}
-        {data?.techshanUrl && (
-          <a
-            href={`${data.techshanUrl}/account/servers`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-[2.1rem] items-center gap-[0.4rem] rounded-[0.4rem] border border-line px-[0.8rem] text-[0.78rem] text-ink-2 hover:border-line-strong hover:text-ink"
-          >
-            <span>{t('Open techshan.app')}</span>
-            <ExternalLink className="h-[0.85rem] w-[0.85rem]" />
-          </a>
-        )}
+        {accountLinks}
       </div>
     </SectionCard>
   );

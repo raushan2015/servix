@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Bundle apps/api/src/modules/compute/adapters/partition-runner.ts into a
  * self-contained single-file Node.js ESM executable (zero external npm deps) and

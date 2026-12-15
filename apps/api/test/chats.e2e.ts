@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { activitiesOf, ActivityTracker } from '../src/modules/chats/shared/chat-activities.js';
 import { commandRisk, needsApproval } from '../src/modules/chats/shared/command-risk.js';

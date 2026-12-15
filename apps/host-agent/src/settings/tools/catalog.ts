@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageManagerKey, ServerToolGroup } from '@servix/types';
 import { prepareNutInstall } from './nut-install.js';
 

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostTask } from '@servix/types';
 import { AgentError, bad } from '../../http.js';
 import { packageManager } from '../../runtime/package-managers/index.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import * as WebBrowser from 'expo-web-browser';
 
 export const BUY_ME_A_COFFEE_URL = 'https://www.buymeacoffee.com/raushan2015';

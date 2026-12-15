@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * SERVIX COMPUTE — Real 3-VM Full Servix Multi-Kernel Integration Validation (Scenario I)
  *
@@ -219,7 +220,7 @@ PGPASSWORD=servix psql -h 127.0.0.1 -U servix -d servix -q -v ON_ERROR_STOP=0 -f
 
 /opt/node/bin/node /opt/vmcfg/seed.mjs "postgresql://servix:servix@127.0.0.1:5432/servix" "${spec.displayName}" "${spec.email}" "${OWNER_PASS}"
 
-cat > /etc/systemd/system/servix-host-agent.service <<'EOF'
+cat > /etc/systemd/system/servix-agent.service <<'EOF'
 [Unit]
 Description=Servix Host Agent (${spec.name})
 After=network-online.target
@@ -247,7 +248,7 @@ EOF
 cat > /etc/systemd/system/servix-api.service <<'EOF'
 [Unit]
 Description=Servix API (${spec.name})
-After=servix-host-agent.service
+After=servix-agent.service
 
 [Service]
 Type=simple
@@ -280,7 +281,7 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl start servix-host-agent.service
+systemctl start servix-agent.service
 systemctl start servix-api.service
 
 # Expose VM kernel boot_id proof & service debug via shared /opt/vmcfg/probe.cjs on :3199

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { DeleteJobCommand } from './commands/delete-job.command.js';
 import { ImportJobsCommand } from './commands/import-jobs.command.js';

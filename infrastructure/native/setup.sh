@@ -1,4 +1,5 @@
 #!/bin/sh
+# Author: RAUSHAN KUMAR CHAUDHARY
 # Native install and update of Servix (no Docker). Run by install.sh (which `servix update` runs again);
 # the source is already in /opt/servix/app.
 #

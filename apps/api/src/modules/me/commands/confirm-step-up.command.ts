@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { verifyPassword } from 'better-auth/crypto';
 import { currentActor, currentContext } from '../../../core/context/request-context.js';

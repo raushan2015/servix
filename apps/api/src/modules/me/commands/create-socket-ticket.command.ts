@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { SocketTicket } from '@servix/types';
 import { SocketAuth } from '../../../core/auth/socket-auth.js';

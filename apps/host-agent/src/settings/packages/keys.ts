@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageManagerKey, RepoKey } from '@servix/types';
 import { hostCmd, hostCmdOk } from '../../host-cmd.js';
 import { hostRead, hostWhich, hostWrite } from '../../host-fs.js';

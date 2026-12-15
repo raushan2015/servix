@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@servix/database';
 import type { PrismaService } from '../../../core/database/prisma.service.js';

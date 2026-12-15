@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { isIP, isIPv4 } from 'node:net';
 import type { InterfaceConfig, NetInterface, NetPending, StaticRoute } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogStats as Stats } from '@servix/types';
 import { CircleX, FileText, Info, Siren, TriangleAlert } from 'lucide-react';
 import { StatTile } from '@/features/server/settings/components/stat-tile';

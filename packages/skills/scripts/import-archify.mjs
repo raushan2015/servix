@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Imports the Archify skill (tt-a1i/archify, MIT) into packages/skills/vendor/archify,
  * pinned to one commit: the skill as the project itself releases it (archify.zip in the

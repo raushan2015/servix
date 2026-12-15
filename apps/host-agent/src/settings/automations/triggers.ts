@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defaultHostOps, type AutomationHostOps } from './fs-ops.js';
 import { readManifest, writeManifest, type StoredAutomation } from './store.js';
 import { startAutomationRun } from './supervisor.js';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Edit3, FileCode2, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { Panel } from '../../components/panel';

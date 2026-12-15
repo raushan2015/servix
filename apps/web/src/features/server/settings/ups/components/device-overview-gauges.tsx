@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { Activity, BatteryCharging, Clock, Zap } from 'lucide-react';

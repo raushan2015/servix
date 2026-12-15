@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MeUser } from '@servix/types';
 import { EditButton, InfoRows, ProfileCard } from './profile-card';
 import { t } from '@/lib/i18n';

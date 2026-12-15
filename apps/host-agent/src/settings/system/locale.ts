@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LocaleOption, LocaleSettings } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostHasSystemd, hostRead, hostStat, hostWhich, hostWrite } from '../../host-fs.js';

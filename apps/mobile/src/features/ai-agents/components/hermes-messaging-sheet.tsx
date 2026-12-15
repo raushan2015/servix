@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HermesPlatformInfo } from '@servix/types';
 import { Download, Play, RefreshCw, ScrollText, Square } from 'lucide-react-native';
 import React, { useState } from 'react';

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * The API's OpenAPI document as a file, apps/api/openapi/openapi.json: what the phone apps generate their API
  * client from. The same document /api/docs serves, built without starting the API (no database, no Redis):

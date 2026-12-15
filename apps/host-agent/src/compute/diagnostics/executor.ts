@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -584,7 +585,8 @@ export class ComputeDiagnosticExecutor implements ManagedWorkloadExecutor {
       measurements,
       expectedBehavior,
       logs,
-      errorMessage: evaluation.reason ?? (stderrText.trim() ? stderrText.trim().slice(0, 500) : null),
+      // systemd-run announces a successful scope on stderr too.
+      errorMessage: evaluation.passed ? null : evaluation.reason ?? (stderrText.trim().slice(0, 500) || null),
     };
   }
 }

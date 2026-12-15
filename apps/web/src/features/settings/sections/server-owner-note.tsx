@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { ApiError } from '@/lib/api';
 import { SectionCard } from './section-card';
 import { t } from '@/lib/i18n';

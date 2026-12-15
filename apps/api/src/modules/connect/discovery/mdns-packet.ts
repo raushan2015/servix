@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Minimal RFC 6762 (mDNS) + RFC 6763 (DNS-SD) wire-format encoder/decoder for `_servix._tcp.local.`.
  * Zero external dependencies, bounded buffer sizes, safe pointer-loop guards.

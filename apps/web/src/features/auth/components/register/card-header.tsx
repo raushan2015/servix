@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LucideIcon } from 'lucide-react';
 
 /** Icon + title + subtitle at the top of a Register card. */

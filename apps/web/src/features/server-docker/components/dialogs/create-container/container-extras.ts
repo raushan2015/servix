@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** The settings of Create / Edit Container that sit in the closed sections, as the form holds them (text as typed). */
 export interface ContainerExtrasForm {
   /** '' = none, 'dri' = the server's own graphics, 'nvidia' = every NVIDIA card, 'nvidia:<index>' = that card ('nvidia:0,1' = those, on a container that has several). */

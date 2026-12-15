@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { MeUser } from '@servix/types';
 import { Avatar } from '@/components/shell/avatar';
 

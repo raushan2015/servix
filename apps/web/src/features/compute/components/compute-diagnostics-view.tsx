@@ -1,7 +1,8 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import type { ComputeDiagnosticTemplate } from '@servix/types';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useActiveServer } from '@/features/connect/active-server-context';
 import { t, tk } from '@/lib/i18n';
 import { useCancelComputeDiagnostic } from '../api/actions/use-cancel-diagnostic';
@@ -33,24 +34,28 @@ export function ComputeDiagnosticsView() {
   const [memoryMib, setMemoryMib] = useState(128);
   const [pidsLimit, setPidsLimit] = useState(16);
   const [durationSec, setDurationSec] = useState(6);
-  const [confirmProd, setConfirmProd] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const isProd = activeServer.roleLabel === 'production';
 
+  // A confirmation covers one run on one target with these exact settings.
+  const diagnostic = useMemo(() => ({
+    target: activeServer.id, installationId: activeServer.installationId, isProd,
+    input: {
+      template, runtime, cpuMillicores, pidsLimit, durationSec,
+      memoryBytes: memoryMib * 1024 * 1024,
+      storageBytes: 64 * 1024 * 1024,
+    },
+  }), [activeServer.id, activeServer.installationId, isProd, template, runtime, cpuMillicores, pidsLimit, durationSec, memoryMib]);
+  const [approval, setApproval] = useState<typeof diagnostic | null>(null);
+  const confirmProd = isProd && approval === diagnostic;
+
   const handleRun = () => {
+    if (runMut.isPending || (isProd && !confirmProd)) return;
+    setApproval(null);
     setErr(null);
     runMut.mutate(
-      {
-        template,
-        runtime,
-        cpuMillicores,
-        memoryBytes: memoryMib * 1024 * 1024,
-        storageBytes: 64 * 1024 * 1024,
-        pidsLimit,
-        durationSec,
-        confirmProductionExecution: confirmProd,
-      },
+      { ...diagnostic.input, confirmProductionExecution: confirmProd },
       {
         onError: (e) => setErr(e instanceof Error ? e.message : t('Diagnostic execution failed')),
       },
@@ -102,7 +107,7 @@ export function ComputeDiagnosticsView() {
               type="number"
               min={100}
               max={8000}
-              step={100}
+              step={50}
               value={cpuMillicores}
               onChange={(e) => setCpuMillicores(Number(e.target.value))}
               className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white"
@@ -156,7 +161,7 @@ export function ComputeDiagnosticsView() {
             <input
               type="checkbox"
               checked={confirmProd}
-              onChange={(e) => setConfirmProd(e.target.checked)}
+              onChange={(e) => setApproval(e.target.checked ? diagnostic : null)}
               className="h-[0.95rem] w-[0.95rem] accent-amber"
             />
             {t('I confirm executing this bounded diagnostic on a production-designated server ({name}).', { name: activeServer.name })}
@@ -229,7 +234,7 @@ export function ComputeDiagnosticsView() {
                 ))}
               </div>
             )}
-            {run.errorMessage && <p className="mt-[0.4rem] text-[0.76rem] text-red">{run.errorMessage}</p>}
+            {run.status !== 'passed' && run.errorMessage && <p className="mt-[0.4rem] text-[0.76rem] text-red">{run.errorMessage}</p>}
           </div>
         ))}
       </div>

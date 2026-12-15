@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { parseResolvConf, parseResolvectl } from '../src/settings/dns/resolver.js';
 import { checkDnsInput, rewriteResolvConf } from '../src/settings/dns/write-dns.js';

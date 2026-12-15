@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Author: RAUSHAN KUMAR CHAUDHARY
 // Controlled Phase 4.1 General-Purpose Matrix, Equivalent-Workload Cooperative Benchmarks,
 // Network-Aware Slow-vs-Fast Comparison, and Simulated Production Service Protection Validation.
 // Prerequisites: pnpm --filter @servix/types --filter @servix/validation --filter @servix/api --filter @servix/host-agent build

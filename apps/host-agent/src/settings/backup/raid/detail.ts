@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { RaidArray, RaidMember } from '@servix/types';
 
 type Parsed = Pick<RaidArray, 'level' | 'status' | 'state' | 'sizeBytes' | 'raidDevices' | 'members' | 'progress'> & { uuid: string | null };

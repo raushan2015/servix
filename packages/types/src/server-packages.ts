@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageManagerKey } from './runtime.js';
 import type { SystemUpdates } from './server-system.js';
 

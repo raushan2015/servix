@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash } from 'node:crypto';
 import { HERMES_RUN_USER } from '@servix/ai';
 import type { HermesConfigOverview, HermesConfiguredProvider, HermesProviderId, RuntimeDetection } from '@servix/types';

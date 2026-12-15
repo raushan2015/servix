@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { DEFAULT_AREAS, type Area, type Role } from '@servix/permissions';
 import { t } from '@/lib/i18n';
 

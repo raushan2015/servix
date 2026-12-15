@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { cn } from '../cn';
 
 export function ProgressBar({

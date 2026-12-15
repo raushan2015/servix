@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { EMAIL_IMAGES } from './email-images.js';
 import type { Notice, NoticeRow, NoticeTone } from './notice.js';
 

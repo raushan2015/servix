@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { VmConfig, VmCreateOptions, VmDiskBus, VmDiskCache } from '@servix/types';
 import type { DomainSpec, KeptXml } from './domain-xml.js';
 import { unxml } from './virsh.js';

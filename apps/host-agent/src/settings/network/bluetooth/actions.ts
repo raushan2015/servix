@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { BluetoothDevice, HostTask } from '@servix/types';
 import { AgentError, bad, notFound } from '../../../http.js';
 import { bluetoothOverview, btctl, listDevices } from './overview.js';

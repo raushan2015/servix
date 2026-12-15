@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import { openSecret, sealSecret, storedSecretKey } from '@servix/database';
 import { ENV, type Env } from '../../config/env.js';

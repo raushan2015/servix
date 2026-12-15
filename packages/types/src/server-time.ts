@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface NtpServerStat {
   id: number;
   address: string;

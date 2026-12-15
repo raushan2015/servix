@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbShare } from '@servix/types';
 import { bytes, folderColor } from '../smb-format';
 import { FolderIcon } from './folder-icon';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Socket } from 'node:net';
 import type { SshConnectionInfo, SshUser } from '@servix/types';
 import { defaultInterface, ipv4Of } from '../../collectors/network.js';

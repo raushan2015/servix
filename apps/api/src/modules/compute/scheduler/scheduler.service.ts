@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { Injectable } from '@nestjs/common';
 import type { ComputeSchedulerConfig } from '@servix/database';

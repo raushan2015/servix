@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { access } from 'node:fs/promises';
 import type { HealthState, HostDisk, HostHealthItem, HostOverview } from '@servix/types';
 import { collectBoard } from './collectors/board.js';

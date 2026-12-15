@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { AiAgentsModule } from '../ai-agents/ai-agents.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';

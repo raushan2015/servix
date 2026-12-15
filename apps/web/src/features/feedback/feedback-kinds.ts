@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { t } from '@/lib/i18n';
 
 /** What a feedback message is about — the values the API takes, with the words shown for them. */

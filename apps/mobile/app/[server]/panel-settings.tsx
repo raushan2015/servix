@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React from 'react';
 import { PanelSettingsView } from '@/features/panel-settings/panel-settings-view';
 

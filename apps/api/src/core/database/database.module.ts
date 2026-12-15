@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Global, Module } from '@nestjs/common';
 import { PrismaService } from './prisma.service.js';
 import { createTenantDb, TENANT_DB } from './tenant-db.js';

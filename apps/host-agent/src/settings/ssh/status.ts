@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SshServiceStatus } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostHasSystemd, hostStat } from '../../host-fs.js';

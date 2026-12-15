@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import hermes, { hermesModel } from '../src/cli-tools/hermes.js';
 

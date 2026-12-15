@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ExecResult, FileEntry } from '@servix/types';
 import { Platform } from 'react-native';
 import { buildPeerStreamSocketUrl, buildTicketedSocketUrl } from './socket-ticket';

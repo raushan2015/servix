@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackagesOverview, UpgradablePackage } from '@servix/types';
 import { parseOsRelease } from '../../collectors/system.js';
 import { hostCmd } from '../../host-cmd.js';

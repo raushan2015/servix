@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ConnectPeerInfo } from '@servix/types';
 import { problem } from '../../../core/errors/problem.js';

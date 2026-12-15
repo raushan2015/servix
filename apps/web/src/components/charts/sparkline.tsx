@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { useId } from 'react';
 
 /** Axis-less area line, stretched to its parent (resource cards). */

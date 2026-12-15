@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Shell-style KEY=value files (/etc/default/*, /etc/locale.conf, vconsole.conf,
  * /etc/environment, Unraid's ident.cfg): read and change single keys without

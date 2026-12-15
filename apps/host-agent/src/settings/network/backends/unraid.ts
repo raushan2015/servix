@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { NetInterface } from '@servix/types';
 import { AgentError } from '../../../http.js';
 import { cfgIndex, cfgVars, NETWORK_CFG, readNetworkCfg, removeCfgVar, setCfgVar, writeNetworkCfg } from '../unraid-cfg.js';

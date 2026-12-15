@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ShellUser } from './types';
 
 /** User photo, or initials when there is none. */

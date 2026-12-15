@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { CONNECT_PHASE1_SCOPES, type ConnectRequestView, type ConnectScope } from '@servix/types';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';

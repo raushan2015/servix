@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SftpSettings, SshAccess, SshConfig, SshUser } from '@servix/types';
 import { NO_LOGIN, type PasswdUser } from '../accounts/passwd.js';
 

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SettingsOverview } from '@servix/types';
 import { BrainCircuit, Database, FolderOpen, Network, Timer, type LucideIcon } from 'lucide-react';
 import { t } from '@/lib/i18n';

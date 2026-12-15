@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defineProvider } from '../provider-types.js';
 
 /** Pi — an open coding agent; the member signs in to a provider of their choice inside it. */

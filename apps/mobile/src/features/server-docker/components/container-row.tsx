@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ContainerItem, ContainerState } from '@servix/types';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

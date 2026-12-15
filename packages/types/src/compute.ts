@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ConnectRoleLabel } from './connect.js';
 
 export const COMPUTE_PROTOCOL_VERSION = '2.0' as const;

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { CLI_TOOLS, cliTool } from '@servix/ai';
 import type { RuntimeDetection } from '@servix/types';
 import { describe, expect, it } from 'vitest';

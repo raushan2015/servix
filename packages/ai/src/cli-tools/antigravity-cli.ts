@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { defineCliTool, type ParsedOutput } from '../cli-types.js';
 import { clip, json, plain, toolLine } from './parse-util.js';
 

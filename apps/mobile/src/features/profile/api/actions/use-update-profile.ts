@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import type { UpdateProfileInput } from '@servix/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

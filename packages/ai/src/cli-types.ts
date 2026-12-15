@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * The AI agents Servix installs on the server and keeps up to date: the vendors' own command-line programs
  * (Claude Code, Codex, Antigravity…). One file per tool in ./cli-tools. These are data: the host agent installs,

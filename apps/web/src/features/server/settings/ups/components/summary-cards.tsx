@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
 import { Activity, Battery, Bell, Clock, Database, Layers } from 'lucide-react';

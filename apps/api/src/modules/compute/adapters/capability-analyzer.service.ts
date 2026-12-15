@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ComputeApplicationAdapter, LogicalWorkloadInput } from './adapter.types.js';
 import { analyzeWorkloadCapabilities } from './capability-analyzer.js';

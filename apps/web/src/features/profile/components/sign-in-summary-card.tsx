@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import { ChevronRight, Clock3, KeyRound, Monitor, Waypoints, type LucideIcon } from 'lucide-react';
 import { formatDateTime, longAgo } from '../profile-format';

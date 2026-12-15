@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Routes } from '../../http.js';
 import { timeSyncOverview } from './sync-overview.js';
 import { ntpHistory } from './history.js';

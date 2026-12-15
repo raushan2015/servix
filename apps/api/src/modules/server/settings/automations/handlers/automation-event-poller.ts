@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { AutomationCompletionEvent, AutomationNotificationChannel } from '@servix/types';
 import { PrismaService } from '../../../../../core/database/prisma.service.js';

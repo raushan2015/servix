@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Per-agent vibrant accent styling for the mobile AI Agents screen,
  * matching the palettes of `apps/web/src/features/ai-agents/agent-themes.ts`.

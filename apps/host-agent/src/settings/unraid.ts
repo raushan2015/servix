@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { hostRead, hostStat, hostWrite } from '../host-fs.js';
 import { setShellVar, shellVars } from './shell-vars.js';
 

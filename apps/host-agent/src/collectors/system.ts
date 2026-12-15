@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostSystem } from '@servix/types';
 import { host, read, readNum, run } from '../fs-util.js';
 

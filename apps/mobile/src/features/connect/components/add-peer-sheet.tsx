@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { CONNECT_PHASE1_SCOPES, type ConnectProbeResult, type ConnectScope } from '@servix/types';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

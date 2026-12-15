@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { Me } from '@servix/types';
 import type { UpdateProfileInput } from '@servix/validation';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { SKILL_REPOS, sourceCommit, SOURCES, type SkillSourceRepo } from '@servix/skills';
 import type { SkillSourceUpdate } from '@servix/types';

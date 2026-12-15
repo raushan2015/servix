@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Socket } from 'node:net';
 import { Resolver } from 'node:dns/promises';
 import type { NetDiagResult, NetDiagTool } from '@servix/types';

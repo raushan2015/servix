@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { CliToolDefinition } from '@servix/ai';
 import { runtimeEnv } from './paths.js';
 import type { Target } from './target.js';

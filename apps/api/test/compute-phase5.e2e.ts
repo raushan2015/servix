@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { stopFixtureSlice } from './setup/compute-slice.js';
 import { runPairedTrials } from './setup/compute-trials.js';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';

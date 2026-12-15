@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # @servix/ai
 
 The vendors' agent CLIs Servix works with, one file each in `src/cli-tools`: how a CLI is installed, updated,

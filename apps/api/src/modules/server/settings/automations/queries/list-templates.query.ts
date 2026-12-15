@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { AutomationTemplate } from '@servix/types';
 import { AUTOMATION_TEMPLATES } from '../shared/templates-catalog.js';

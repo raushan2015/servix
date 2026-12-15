@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 export interface HostFileEntry {
   ip: string;
   hostname: string;

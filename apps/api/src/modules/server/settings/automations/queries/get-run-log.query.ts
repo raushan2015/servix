@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { AutomationLogChunk } from '@servix/types';
 import type { runLogQuerySchema } from '@servix/validation';

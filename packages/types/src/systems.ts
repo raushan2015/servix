@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** Systems page (docs/design/mockups/Systems-page.PNG). */
 export type ServiceState = 'online' | 'warning' | 'offline';
 

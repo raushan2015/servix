@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { digestJson, sha256 } from '../adapters/integrity.js';
 
 export interface PartitionFence {

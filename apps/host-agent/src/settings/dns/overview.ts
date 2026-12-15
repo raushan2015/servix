@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { DnsLogEntry, DnsOverview, DnsTestResult, HostFileEntry } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostRead } from '../../host-fs.js';

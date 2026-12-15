@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Global, Module } from '@nestjs/common';
 import { EmailServer } from './email-server.js';
 import { PanelAddress } from './panel-address.js';

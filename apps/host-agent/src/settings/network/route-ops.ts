@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { isIP, isIPv4 } from 'node:net';
 import type { NetPending } from '@servix/types';
 import { bad } from '../../http.js';

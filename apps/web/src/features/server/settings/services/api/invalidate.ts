@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { QueryClient } from '@tanstack/react-query';
 
 /** Service changes show on Services, Security (firewall / Fail2ban state) and Remote Access (sshd). */

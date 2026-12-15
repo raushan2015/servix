@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { ConnectIdentity, ConnectPeer, ConnectRequest, Prisma } from '@servix/database';

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { HostTask, PackageInfo, UpgradablePackage } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { AgentError, bad } from '../../http.js';

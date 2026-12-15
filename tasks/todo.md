@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # SERVIX Automation — Implementation Checklist
 
 ## Phase 1: Contracts, Permissions & Reliable Host Execution Foundation

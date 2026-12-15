@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import type { ChatMessageItem } from '@servix/types';

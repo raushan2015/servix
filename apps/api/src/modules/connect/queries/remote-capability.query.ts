@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { RemoteCapabilityName } from '@servix/types';
 import type { RemoteCapabilityQueryInput } from '@servix/validation';

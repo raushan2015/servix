@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { IncomingMessage, Server } from 'node:http';
 import { connect } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';

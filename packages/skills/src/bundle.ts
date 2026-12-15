@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pack } from 'tar-stream';

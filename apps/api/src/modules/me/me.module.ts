@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { RemoveAvatarCommand } from './commands/remove-avatar.command.js';
 import { SetAvatarCommand } from './commands/set-avatar.command.js';

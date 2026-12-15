@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Phone layout check: which elements stick out of the screen, page by page.
  *

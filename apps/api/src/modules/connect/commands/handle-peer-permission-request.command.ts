@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { ConnectPermissionRequestView } from '@servix/types';
 import type { PeerPermissionRequestFrameInput } from '@servix/validation';

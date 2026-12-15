@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
@@ -512,6 +513,7 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
     const p2PolicyDefault = await peer2Owner.client.get('/compute/policy');
     expect(p2PolicyDefault.status).toBe(200);
     expect(p2PolicyDefault.body.policy.enabled).toBe(false);
+    expect(p2PolicyDefault.body.policy.criticalServices).toEqual(['servix-api', 'servix-agent']);
     expect(p2PolicyDefault.body.capacity.eligibleCpuMillicores).toBe(0);
 
     // 2. Viewer cannot mutate policy

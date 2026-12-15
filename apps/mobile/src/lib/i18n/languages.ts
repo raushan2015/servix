@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import * as Localization from 'expo-localization';
 import { I18nManager } from 'react-native';
 

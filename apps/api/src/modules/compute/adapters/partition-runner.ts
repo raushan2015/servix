@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PlannedPartitionSpec } from './adapter.types.js';

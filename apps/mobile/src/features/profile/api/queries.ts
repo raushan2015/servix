@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import { isAdministrator, type Area, type Permission, type Role } from '@servix/permissions';
 import { useQuery } from '@tanstack/react-query';

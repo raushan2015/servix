@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Module } from '@nestjs/common';
 import { AuditWriter } from '../audit/handlers/audit-writer.js';
 import { ActivityController } from './activity.controller.js';

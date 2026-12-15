@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { HostUser } from '@servix/types';
 import type { userLockSchema } from '@servix/validation';

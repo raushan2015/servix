@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { hostname } from 'node:os';
 import { HttpException, Injectable } from '@nestjs/common';
 import type { ContainerItem, ServicesOverview } from '@servix/types';

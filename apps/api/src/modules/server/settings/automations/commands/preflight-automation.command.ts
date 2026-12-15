@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Inject, Injectable } from '@nestjs/common';
 import type { AutomationPolicy, AutomationPreflightResult, AutomationSummary, AutomationTrigger } from '@servix/types';
 import type { preflightAutomationSchema } from '@servix/validation';

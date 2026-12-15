@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 const path = require('node:path');
 const { getDefaultConfig } = require('expo/metro-config');
 const { handleServixProxyRequest } = require('./scripts/web-proxy.cjs');

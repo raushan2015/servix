@@ -1,6 +1,6 @@
 # Servix Compute — Phase 4.1: Completion, Hardening & Real-World Validation
 
-Author: Raushan  
+Author: RAUSHAN KUMAR CHAUDHARY<br>
 License: AGPL-3.0-only  
 Branch: `dev`  
 Baseline Release: `v1.2.0` (`e98f98d910aee7064544d037c1ab445408607fb1`)  

@@ -1,5 +1,6 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ComputeDiagnosticTemplate, ComputeProtectionState, ComputeSchedulingMode } from '@servix/types';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { usePolicyField } from './use-policy-field';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/app-header';
@@ -12,6 +13,7 @@ import { StatusPill, type StatusTone } from '@/components/status-pill';
 import { Switch } from '@/components/switch';
 import { TextField } from '@/components/text-field';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
+import { useConnectIdentity } from '@/features/connect/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { t, tk } from '@/lib/i18n';
 import { colors, radii, spacing } from '@/lib/theme';
@@ -184,6 +186,7 @@ export function ComputeView() {
   const [enabled, setEnabled] = usePolicyField(policyKey, policy ? policy.enabled : false);
   const [maxCpuStr, setMaxCpuStr] = usePolicyField(policyKey, policy ? String(policy.maxCpuMillicores || 1000) : '1000');
   const [maxMemMibStr, setMaxMemMibStr] = usePolicyField(policyKey, policy ? String(Math.max(256, Math.round(policy.maxMemoryBytes / (1024 * 1024)))) : '1024');
+  const [criticalServices, setCriticalServices] = usePolicyField(policyKey, policy ? policy.criticalServices.join(', ') : 'servix-api,servix-agent');
   const [headroomStr, setHeadroomStr] = usePolicyField(policyKey, policy ? String(policy.minCpuHeadroomPct) : '25');
   const [selectedTpl, setSelectedTpl] = useState<ComputeDiagnosticTemplate>('cpu_quota_verify');
   const [policyMsg, setPolicyMsg] = useState<string | null>(null);
@@ -191,6 +194,28 @@ export function ComputeView() {
   const canManagePolicy = (!me || hasPermission(me, 'compute:policy:manage')) && can('compute:policy:manage');
   const canEmergencyStop = (!me || hasPermission(me, 'compute:emergency:stop')) && can('compute:emergency:stop');
   const canDiag = (!me || hasPermission(me, 'compute:diagnostics:run')) && can('compute:diagnostics:run');
+
+  const localIdentity = useConnectIdentity(serverId, !isRemotePeer && tab === 'diagnostics' && !!me && hasPermission(me, 'connect:read'));
+  const isProd = (isRemotePeer ? activePeer : localIdentity.data)?.roleLabel === 'production';
+  const [cpuBudget, setCpuBudget] = useState('500');
+  const [duration, setDuration] = useState('5');
+  const validBudget = Number.isInteger(Number(cpuBudget)) && Number(cpuBudget) >= 100 && Number(cpuBudget) <= 8000 &&
+    Number.isInteger(Number(duration)) && Number(duration) >= 2 && Number(duration) <= 60;
+  // A confirmation covers one run on one target with these exact settings.
+  const diagnostic = useMemo(() => ({
+    scopeId, tab, isProd,
+    input: {
+      template: selectedTpl,
+      runtime: 'restricted_host' as const,
+      cpuMillicores: Number(cpuBudget),
+      memoryBytes: 128 * 1024 * 1024,
+      storageBytes: 64 * 1024 * 1024,
+      pidsLimit: 16,
+      durationSec: Number(duration),
+    },
+  }), [scopeId, tab, isProd, selectedTpl, cpuBudget, duration]);
+  const [approval, setApproval] = useState<typeof diagnostic | null>(null);
+  const confirmProd = isProd && approval === diagnostic;
 
   const onRefresh = () => {
     void poolQ.refetch();
@@ -349,6 +374,14 @@ export function ComputeView() {
                 <TextField label={t('Max CPU (millicores)')} value={maxCpuStr} onChangeText={setMaxCpuStr} keyboardType="numeric" />
                 <TextField label={t('Max Memory (MiB)')} value={maxMemMibStr} onChangeText={setMaxMemMibStr} keyboardType="numeric" />
                 <TextField label={t('Min CPU Headroom (%)')} value={headroomStr} onChangeText={setHeadroomStr} keyboardType="numeric" />
+                <TextField
+                  label={t('Critical Production Services (comma-separated systemd units)')}
+                  value={criticalServices}
+                  onChangeText={setCriticalServices}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={canManagePolicy}
+                />
                 {policyMsg ? <Text style={styles.note}>{policyMsg}</Text> : null}
                 {canManagePolicy ? (
                   <Button
@@ -362,6 +395,7 @@ export function ComputeView() {
                           maxCpuMillicores: Number(maxCpuStr) || 1000,
                           maxMemoryBytes: (Number(maxMemMibStr) || 512) * 1024 * 1024,
                           minCpuHeadroomPct: Number(headroomStr) || 25,
+                          criticalServices: criticalServices.split(',').map((unit) => unit.trim()).filter(Boolean),
                         },
                         {
                           onSuccess: (u) => setPolicyMsg(t('Saved revision {rev} (verified={ok})', { rev: u.policyRevision, ok: String(u.enforcementStatus.verified) })),
@@ -444,20 +478,25 @@ export function ComputeView() {
                     </Pressable>
                   ))}
                 </View>
+                <TextField label={t('CPU Budget (millicores)')} value={cpuBudget} onChangeText={setCpuBudget} keyboardType="numeric" />
+                <TextField label={t('Max Duration (seconds)')} value={duration} onChangeText={setDuration} keyboardType="numeric" />
+                {isProd ? (
+                  <Switch
+                    label={t('I confirm executing this bounded diagnostic on a production-designated server ({name}).', { name: targetName })}
+                    value={confirmProd}
+                    onValueChange={(on) => setApproval(on ? diagnostic : null)}
+                    disabled={runDiagMut.isPending}
+                  />
+                ) : null}
+                {runDiagMut.isError ? <Text style={styles.note}>{runDiagMut.error.message || t('Diagnostic execution failed')}</Text> : null}
                 <Button
                   label={runDiagMut.isPending ? t('Running...') : t('Run Diagnostic')}
-                  onPress={() =>
-                    runDiagMut.mutate({
-                      template: selectedTpl,
-                      runtime: 'restricted_host',
-                      cpuMillicores: 500,
-                      memoryBytes: 128 * 1024 * 1024,
-                      storageBytes: 64 * 1024 * 1024,
-                      pidsLimit: 16,
-                      durationSec: 5,
-                      confirmProductionExecution: activePeer?.roleLabel === 'production',
-                    })
-                  }
+                  disabled={!validBudget || runDiagMut.isPending || (isProd && !confirmProd)}
+                  onPress={() => {
+                    if (!validBudget || runDiagMut.isPending || (isProd && !confirmProd)) return;
+                    setApproval(null);
+                    runDiagMut.mutate({ ...diagnostic.input, confirmProductionExecution: confirmProd });
+                  }}
                 />
               </Card>
             ) : null}
@@ -471,6 +510,7 @@ export function ComputeView() {
                 <Text style={styles.metaText}>
                   {t('Cleanup')}: {run.cleanupStatus} · {fmtCpu(run.requestedCpuMillicores)} · {fmtBytes(run.requestedMemoryBytes)}
                 </Text>
+                {run.status !== 'passed' && run.errorMessage ? <Text style={styles.note}>{run.errorMessage}</Text> : null}
               </Card>
             ))}
           </Section>

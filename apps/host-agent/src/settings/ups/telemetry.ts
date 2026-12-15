@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { UpsDeviceConfig, UpsMeasurements, UpsStatus } from '@servix/types';
 export type Variables = Record<string, string>;
 export function number(v: Variables, key: string): number | null {

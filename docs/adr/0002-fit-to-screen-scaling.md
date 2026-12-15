@@ -1,3 +1,4 @@
+<!-- Author: RAUSHAN KUMAR CHAUDHARY -->
 # ADR 0002 — Fit every screen to the device (proportional rem scaling)
 
 > A record of a decision as it was taken (September 2026). The product has changed since — the mockups it speaks of are gone and the AI office was removed; what is built today is in [SYSTEM-DESIGN.md](../SYSTEM-DESIGN.md).

@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { API, Client, hostCompany, newCompany, sql } from './client.js';

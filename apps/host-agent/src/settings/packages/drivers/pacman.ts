@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { PackageInfo, PackageOp, UpgradablePackage } from '@servix/types';
 import { hostCmd } from '../../../host-cmd.js';
 import { hostRead, hostWhich } from '../../../host-fs.js';

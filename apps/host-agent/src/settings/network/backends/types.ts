@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { InterfaceConfig, NetBackend, NetInterface } from '@servix/types';
 
 /** The settings a driver reads and writes (IPv6 "disabled" is a sysctl, handled outside the drivers). */

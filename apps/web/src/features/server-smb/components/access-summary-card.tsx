@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SmbAccessLevel, SmbAccessSummary } from '@servix/types';
 import { Pencil, UserRoundCheck, UserRoundPen, UserRoundSearch, UserRoundX } from 'lucide-react';
 import { LEVEL_LABEL } from '../smb-format';

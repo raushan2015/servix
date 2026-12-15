@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import type { Fail2banStatus } from '@servix/types';
 import type { fail2banSchema } from '@servix/validation';

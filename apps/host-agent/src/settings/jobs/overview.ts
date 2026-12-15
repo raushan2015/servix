@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { createHash } from 'node:crypto';
 import type { JobCategory, JobRun, JobsOverview, ScheduledJob } from '@servix/types';
 import { nextCronWall, parseCron } from '@servix/validation';

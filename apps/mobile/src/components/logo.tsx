@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React from 'react';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/lib/theme';

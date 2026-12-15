@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Global, Inject, Injectable, Module, type OnModuleDestroy } from '@nestjs/common';
 import { QUEUES, redisConnection, type JobMap } from '@servix/events';
 import { Queue, QueueEvents } from 'bullmq';

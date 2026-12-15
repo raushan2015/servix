@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /** The languages of the panel, each under its own name. English is the source: every text's key is its English wording. */
 export const LANGUAGES: Record<string, string> = {
   en: 'English',

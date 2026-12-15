@@ -1,6 +1,6 @@
 # Servix Compute — Open-Source Architecture & Mechanism Research
 
-Author: Raushan  
+Author: RAUSHAN KUMAR CHAUDHARY<br>
 License: AGPL-3.0-only  
 Module: Servix Compute (Phase 3 — Resource Pool, Resource Enforcement & Production Protection)
 

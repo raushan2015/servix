@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { McpServer } from './mcp-config.js';
 
 /**

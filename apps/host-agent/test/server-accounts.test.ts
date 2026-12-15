@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
 import { parseLast, parseLastlog, parseWho } from '../src/settings/accounts/logins.js';
 import { parseShadow } from '../src/settings/accounts/passwd.js';

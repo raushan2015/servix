@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import { Injectable } from '@nestjs/common';
 import { currentActor, currentOrgId } from '../context/request-context.js';
 import { DomainEventBus } from '../events/domain-event-bus.js';

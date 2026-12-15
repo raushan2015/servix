@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { LogCategory, LogLevel } from '@servix/types';
 import { Box, Container, Cpu, FileText, Settings2, ShieldCheck, SquarePlus, type LucideIcon } from 'lucide-react';
 import { t } from '@/lib/i18n';

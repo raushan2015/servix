@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { SystemUpdates } from '@servix/types';
 import { hostCmd } from '../../host-cmd.js';
 import { hostStat, hostWhich } from '../../host-fs.js';

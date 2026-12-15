@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { InputArtifact, OutputArtifact } from '../isolation/artifacts.js';
 import type { CleanupVerificationResult, ManagedWorkloadExecutor } from './registry.js';
 

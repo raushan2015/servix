@@ -1,11 +1,14 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { Cloud, RefreshCw } from 'lucide-react-native';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { TextField } from '@/components/text-field';
 import { t } from '@/lib/i18n';
 import {
+  TECHSHAN_DEFAULT_URL,
   signInTechshan,
   signOutTechshan,
   syncTechshanServers,
@@ -170,6 +173,20 @@ export function TechshanConnectCard({ onSynced, compact = false }: TechshanConne
     );
   }
 
+  const register = (
+    <Button
+      label={t('Create Account')}
+      variant="secondary"
+      disabled={busy}
+      onPress={() => {
+        void WebBrowser.openBrowserAsync(`${TECHSHAN_DEFAULT_URL}/register`).catch(() => {
+          setExpanded(true);
+          setError(t('Could not open techshan.app'));
+        });
+      }}
+    />
+  );
+
   if (compact && !expanded) {
     return (
       <View style={styles.compactWrap}>
@@ -179,8 +196,9 @@ export function TechshanConnectCard({ onSynced, compact = false }: TechshanConne
           icon={<Cloud size={15} color={colors.brand2} />}
           onPress={() => setExpanded(true)}
         />
+        {register}
         <Text style={styles.hint}>
-          {t('Automatically import servers linked from your web panel.')}
+          {t('Optional')} · {t('Automatically import servers linked from your web panel.')}
         </Text>
       </View>
     );
@@ -265,6 +283,7 @@ export function TechshanConnectCard({ onSynced, compact = false }: TechshanConne
           />
           {notice ? <Text style={styles.notice}>{notice}</Text> : null}
           <Button label={t('Sign in & Sync Servers')} loading={busy} onPress={() => void handleSignIn()} />
+          {register}
         </View>
       )}
     </Card>

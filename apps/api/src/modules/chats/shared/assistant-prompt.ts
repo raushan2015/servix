@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { ChatCommandPolicy, ChatStep, RuntimeDetection } from '@servix/types';
 import { attachmentsOf, formatBytes } from './chat-attachments.js';
 import { clipEnd, stepsOf } from './chat-steps.js';

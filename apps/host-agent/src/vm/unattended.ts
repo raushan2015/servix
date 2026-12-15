@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 /**
  * Installing a system by itself: what each installer is started with and the answers it is handed, so that a
  * new VM comes up installed — root's password set, SSH on — without anyone walking through the installer.

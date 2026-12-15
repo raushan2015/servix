@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { Notice, NoticeIcon, NoticeTone } from './notice.js';
 
 /** Telegram's own limit is 4096 characters after formatting; the tags count here, so this is on the safe side. */

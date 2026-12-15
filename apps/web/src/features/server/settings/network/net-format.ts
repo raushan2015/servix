@@ -1,3 +1,4 @@
+// Author: RAUSHAN KUMAR CHAUDHARY
 import type { NetInterface } from '@servix/types';
 
 /** Bytes/second → "12.4 MB/s". */
