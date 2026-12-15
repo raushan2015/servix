@@ -14,13 +14,13 @@ function isSameServerHistoryKey(queryKey: readonly unknown[] | undefined, active
   return queryKey[0] === 'remote' && queryKey[1] === activeId;
 }
 
-/** The agent samples every 5 s; the dashboard follows at the same pace for the active server. */
-export const useServerOverview = () => {
+/** Keep charts live. Settings pages only display system details such as the OS and uptime. */
+export const useServerOverview = (mode: 'live' | 'summary' = 'live') => {
   const { activeId } = useActiveServer();
   return useQuery({
     queryKey: qk.scoped(activeId, qk.serverOverview),
     queryFn: () => serverAwareApi<HostOverview>(activeId, '/server/overview', { capability: 'server.overview' }),
-    refetchInterval: 5_000,
+    refetchInterval: mode === 'summary' ? 60_000 : 5_000,
     retry: 1,
   });
 };

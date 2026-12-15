@@ -74,17 +74,23 @@ async function primaryIpAndDomain(): Promise<{ ip: string | null; domain: string
   return { ip, domain };
 }
 
+/** Activity, Docker and VM routes only need the boot time, not a hardware scan. */
+export async function readUptime(): Promise<Pick<HostSystem, 'uptimeSeconds' | 'bootedAt'>> {
+  const uptime = await read('/proc/uptime');
+  const uptimeSeconds = Math.round(Number(uptime?.split(' ')[0] ?? 0));
+  return { uptimeSeconds, bootedAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString() };
+}
+
 export async function collectSystem(): Promise<HostSystem> {
   const [os, hostname, kernel, kernelBuild, uptime, platform, net] = await Promise.all([
     detectOs(),
     read(host('/etc/hostname')).then(async (h) => h || (await read('/proc/sys/kernel/hostname')) || 'localhost'),
     read('/proc/sys/kernel/osrelease'),
     read('/proc/sys/kernel/version'),
-    read('/proc/uptime'),
+    readUptime(),
     detectPlatform(),
     primaryIpAndDomain(),
   ]);
-  const uptimeSeconds = Math.round(Number(uptime?.split(' ')[0] ?? 0));
   const arch = (await run('uname', ['-m']))?.trim() || (process.arch === 'x64' ? 'x86_64' : process.arch);
   return {
     hostname: hostname.split('.')[0]!,
@@ -93,8 +99,7 @@ export async function collectSystem(): Promise<HostSystem> {
     kernel: kernel ?? 'unknown',
     kernelBuild: kernelBuild ?? '',
     arch,
-    uptimeSeconds,
-    bootedAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString(),
+    ...uptime,
     primaryIp: net.ip,
     domain: net.domain,
   };

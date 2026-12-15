@@ -1,7 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 import { access, stat } from 'node:fs/promises';
 import type { ComputeEnforcementCapabilities } from '@servix/types';
-import { dockerStatus } from '../../collectors/docker.js';
+import { dockerGet } from '../../collectors/docker.js';
 import { env } from '../../env.js';
 import { read, run } from '../../fs-util.js';
 import { hostCmd } from '../../host-cmd.js';
@@ -14,8 +14,8 @@ export interface HostCgroupLimits {
   memoryLimitBytes: number | null;
 }
 
-/** Detect cgroups v2 unified hierarchy, available controllers, systemd, PSI, Docker, KVM/libvirt, and optional Incus. */
-export async function detectComputeCapabilities(): Promise<ComputeEnforcementCapabilities> {
+/** Resolve the hierarchy without probing Docker, hypervisors or storage on each protection tick. */
+export async function detectCgroupHierarchy() {
   const unsupportedReasons: string[] = [];
 
   const v2ControllersRaw = await read('/sys/fs/cgroup/cgroup.controllers');
@@ -68,6 +68,12 @@ export async function detectComputeCapabilities(): Promise<ComputeEnforcementCap
     );
   }
 
+  return { cgroupsVersion, systemdDir, systemdVersion, cgroupHierarchy, sliceName, delegatedControllers, unsupportedReasons };
+}
+
+/** Detect cgroups v2 unified hierarchy, available controllers, systemd, PSI, Docker, KVM/libvirt, and optional Incus. */
+export async function detectComputeCapabilities(): Promise<ComputeEnforcementCapabilities> {
+  const { cgroupsVersion, systemdDir, systemdVersion, cgroupHierarchy, sliceName, delegatedControllers, unsupportedReasons } = await detectCgroupHierarchy();
   const hasCtrl = (c: string) => cgroupsVersion === 'v2' && delegatedControllers.includes(c);
   const cpuQuotaSupported = hasCtrl('cpu');
   const cpuWeightSupported = hasCtrl('cpu');
@@ -91,15 +97,18 @@ export async function detectComputeCapabilities(): Promise<ComputeEnforcementCap
   const psiSupported = psiCpu && psiMem && psiIo;
   if (!psiSupported) unsupportedReasons.push('psi_unavailable');
 
-  const docker = await dockerStatus();
-  let dockerCgroupDriver: string | null = null;
-  if (docker.running) {
+  // The default Engine socket already returns the driver. Keep the host CLI
+  // fallback for custom sockets and older daemons without this field.
+  const docker = await dockerGet<{ CgroupDriver?: string }>('/info');
+  const dockerAvailable = Boolean(docker);
+  let dockerCgroupDriver = env.dockerSocket === '/var/run/docker.sock' ? docker?.CgroupDriver || null : null;
+  if (dockerAvailable && !dockerCgroupDriver) {
     const dInfo = await hostCmd(['docker', 'info', '--format', '{{.CgroupDriver}}'], 3_000);
     if (dInfo.code === 0 && dInfo.out.trim()) {
       dockerCgroupDriver = dInfo.out.trim();
     }
   }
-  const dockerIsolationSupported = docker.running && cgroupsVersion === 'v2';
+  const dockerIsolationSupported = dockerAvailable && cgroupsVersion === 'v2';
 
   const kvmAvailable = (await exists('/dev/kvm')) || (await exists(`${env.hostRoot}/dev/kvm`));
   const libvirtAvailable =
@@ -144,7 +153,7 @@ export async function detectComputeCapabilities(): Promise<ComputeEnforcementCap
     storageQuotaSupported,
     networkBandwidthSupported: false,
     restrictedHostSupported,
-    dockerAvailable: docker.running,
+    dockerAvailable,
     dockerCgroupDriver,
     dockerIsolationSupported,
     kvmAvailable,

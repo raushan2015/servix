@@ -6,17 +6,12 @@ import type {
   ComputeNodeHardwareInventory,
   ComputeStoragePoolInventory,
 } from '@servix/types';
-import { cpuStatic, currentFrequency } from '../../collectors/cpu.js';
-import { collectGpus } from '../../collectors/gpu.js';
-import { readMeminfo } from '../../collectors/memory.js';
-import { counters, defaultInterface, link } from '../../collectors/network.js';
-import { cpuTemperature, readSensors } from '../../collectors/sensors.js';
-import { collectSystem, loadAverage } from '../../collectors/system.js';
+import { cpuStatic } from '../../collectors/cpu.js';
 import { env } from '../../env.js';
 import { host, read, readNum } from '../../fs-util.js';
 import type { Overview } from '../../overview.js';
 import type { Sampler } from '../../sampler.js';
-import { detectComputeCapabilities, readHostCgroupLimits } from '../capabilities/detect.js';
+import { detectComputeCapabilities, readHostCgroupLimits, type HostCgroupLimits } from '../capabilities/detect.js';
 
 export interface PsiSample {
   someAvg10: number | null;
@@ -51,6 +46,18 @@ function countCpusetList(spec: string | null): number | null {
     }
   }
   return total > 0 ? total : null;
+}
+
+export function effectiveCpuMillicores(logicalCpus: number, limits: HostCgroupLimits): number {
+  const affinity = countCpusetList(limits.affinityCpus);
+  const capacity = Math.min(logicalCpus, affinity ?? logicalCpus) * 1000;
+  return Math.min(capacity, limits.quotaMillicores ?? capacity);
+}
+
+/** Re-read topology and limits so CPU hotplug and quota changes are visible on the next tick. */
+export async function readCpuCapacity(): Promise<number> {
+  const [cpu, limits] = await Promise.all([cpuStatic(), readHostCgroupLimits()]);
+  return effectiveCpuMillicores(cpu.threads || 1, limits);
 }
 
 const SKIP_FS = new Set([
@@ -277,55 +284,30 @@ export class ComputeInventoryCollector {
   }): Promise<ComputeNodeHardwareInventory> {
     const missingMetrics: string[] = [];
 
-    const [
-      system,
-      cpuInfo,
-      freq,
-      load,
-      sensors,
-      mem,
-      capabilities,
-      cgroupLimits,
-      psiCpu,
-      psiMem,
-      psiIo,
-      rawGpus,
-      iface,
-      hostOverview,
-      diskSample,
-      runnableTasks,
-    ] = await Promise.all([
-      collectSystem(),
+    // The overview already sampled sensors, GPUs, memory, network and OS. Re-read
+    // CPU topology because the overview caches the thread count until refresh.
+    const [cpuInfo, capabilities, cgroupLimits, psiCpu, psiMem, psiIo, hostOverview, diskSample, runnableTasks] = await Promise.all([
       cpuStatic(),
-      currentFrequency(),
-      loadAverage(),
-      readSensors(),
-      readMeminfo(),
       detectComputeCapabilities(),
       readHostCgroupLimits(),
       readPsi('/proc/pressure/cpu'),
       readPsi('/proc/pressure/memory'),
       readPsi('/proc/pressure/io'),
-      collectGpus().catch(() => []),
-      defaultInterface(),
       this.overview.build(),
       this.sampleDiskStats(),
       this.sampleRunnableTasks(),
     ]);
 
-    const cpuTemp = cpuTemperature(sensors.temps);
+    const { system, memory: mem, network, gpus: rawGpus = [] } = hostOverview;
+    const { temperatureC: cpuTemp, frequencyMhz: freq, load } = hostOverview.cpu;
     if (cpuTemp == null) missingMetrics.push('cpu_temperature');
     if (freq == null) missingMetrics.push('cpu_frequency');
     if (psiCpu.someAvg10 == null) missingMetrics.push('psi_cpu');
     if (psiMem.someAvg10 == null) missingMetrics.push('psi_memory');
     if (psiIo.someAvg10 == null) missingMetrics.push('psi_io');
 
-    const cpusetCount = countCpusetList(cgroupLimits.affinityCpus);
     const logicalCpus = cpuInfo.threads || 1;
-    const cpusetCapMillicores = cpusetCount != null ? Math.min(logicalCpus, cpusetCount) * 1000 : logicalCpus * 1000;
-    const effectiveMillicores = cgroupLimits.quotaMillicores != null
-      ? Math.min(cpusetCapMillicores, cgroupLimits.quotaMillicores)
-      : cpusetCapMillicores;
+    const effectiveMillicores = effectiveCpuMillicores(logicalCpus, cgroupLimits);
 
     const cgroupDir =
       opts?.sharedCgroupDir ??
@@ -377,12 +359,10 @@ export class ComputeInventoryCollector {
     });
     void opts?.approvedGpuIds;
 
-    const linkInfo = iface ? await link(iface.name) : null;
-    const netCounters = iface ? await counters(iface.name) : null;
-    const linkSpeedBytesPerSec = linkInfo?.speedMbps ? (linkInfo.speedMbps * 1_000_000) / 8 : null;
+    const linkSpeedBytesPerSec = network.speedMbps ? (network.speedMbps * 1_000_000) / 8 : null;
     const netUtilPct =
       linkSpeedBytesPerSec && linkSpeedBytesPerSec > 0
-        ? Math.min(100, Math.round(((this.sampler.rxRate + this.sampler.txRate) / linkSpeedBytesPerSec) * 1000) / 10)
+        ? Math.min(100, Math.round(((network.rxRate + network.txRate) / linkSpeedBytesPerSec) * 1000) / 10)
         : null;
 
     const manufacturer = hostOverview.board.manufacturer ?? null;
@@ -431,7 +411,7 @@ export class ComputeInventoryCollector {
         usedBytes: Math.max(0, effectiveTotalMem - Math.min(mem.available, effectiveTotalMem)),
         existingLimitBytes: cgroupLimits.memoryLimitBytes,
         swapTotalBytes: mem.swapTotal,
-        swapUsedBytes: Math.max(0, mem.swapTotal - mem.swapFree),
+        swapUsedBytes: mem.swapUsed,
         sharedUsageBytes: shared.memoryBytes,
         psiSomeAvg10: psiMem.someAvg10,
         psiFullAvg10: psiMem.fullAvg10,
@@ -441,10 +421,10 @@ export class ComputeInventoryCollector {
       gpus,
       io: ioInventory,
       network: {
-        iface: iface?.name ?? null,
-        linkSpeedMbps: linkInfo?.speedMbps ?? null,
-        rxBps: netCounters ? Math.round(this.sampler.rxRate) : null,
-        txBps: netCounters ? Math.round(this.sampler.txRate) : null,
+        iface: network.iface,
+        linkSpeedMbps: network.speedMbps,
+        rxBps: network.iface ? Math.round(network.rxRate) : null,
+        txBps: network.iface ? Math.round(network.txRate) : null,
         utilizationPct: netUtilPct,
         bandwidthEnforcementSupported: false,
       },

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HistoryWindow } from '@servix/types';
 import { collectActivity } from './collectors/activity.js';
+import { readUptime } from './collectors/system.js';
 import { env } from './env.js';
 import type { ContainerExtras } from './docker/container-extras.js';
 import { dockerCreateOptions } from './docker/create-options.js';
@@ -114,7 +115,7 @@ export function routes(deps: {
   computeProtection: ComputeProtectionEngine;
 }): Routes {
   const { overview, history, sampler, containers, vms, computeInventory, computeCgroups, computeExecutor, computeProtection } = deps;
-  const booted = async () => new Date((await overview.build()).system.bootedAt);
+  const booted = async () => new Date((await readUptime()).bootedAt);
   /** VM endpoints other than the summary need libvirt. */
   const libvirt = async () => {
     const s = await libvirtStatus();

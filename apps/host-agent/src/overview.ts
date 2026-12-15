@@ -25,11 +25,18 @@ export class Overview {
   private memModules: { type: string | null; installed: number | null } = { type: null, installed: null };
   private readonly smartCache = new Map<string, SmartInfo>();
   private smartAt = 0;
+  private inFlight?: Promise<HostOverview>;
 
   constructor(private readonly sampler: Sampler) {}
 
   /** Re-detect hardware and re-read SMART (Refresh Metrics). */
   async refresh() {
+    await this.loadHardware();
+    // An explicit refresh must not join a scan using the old hardware facts.
+    this.inFlight = undefined;
+  }
+
+  private async loadHardware() {
     [this.cpuInfo, this.board, this.memModules] = await Promise.all([cpuStatic(), collectBoard(), memoryModules()]);
     await this.refreshSmart();
   }
@@ -40,8 +47,18 @@ export class Overview {
     this.smartAt = Date.now();
   }
 
-  async build(): Promise<HostOverview> {
-    if (!this.cpuInfo) await this.refresh();
+  /** Concurrent dashboard and picker requests share one scan. Never reuse a completed sample. */
+  build(): Promise<HostOverview> {
+    if (this.inFlight) return this.inFlight;
+    const scan = this.collect().finally(() => {
+      if (this.inFlight === scan) this.inFlight = undefined;
+    });
+    this.inFlight = scan;
+    return scan;
+  }
+
+  private async collect(): Promise<HostOverview> {
+    if (!this.cpuInfo) await this.loadHardware();
     if (Date.now() - this.smartAt > 5 * 60_000) void this.refreshSmart();
     const [system, memory, sensors, freq, load, disks, docker, iface, dns, gpus] = await Promise.all([
       collectSystem(),

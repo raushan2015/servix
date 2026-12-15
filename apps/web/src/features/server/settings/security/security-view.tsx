@@ -74,7 +74,7 @@ export function SecurityView() {
   const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
   const canManage = localManage && can('security:manage');
   const sec = useSecurity();
-  const os = useServerOverview().data?.system.osName.split(' ')[0];
+  const os = useServerOverview('summary').data?.system.osName.split(' ')[0];
   const s = sec.data;
   const fb = useFeedback();
   const [dialog, setDialog] = useState<Dialog>(null);

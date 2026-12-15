@@ -15,7 +15,7 @@ import { ComputeCgroupManager } from '../cgroups/cgroup-manager.js';
 import { ComputeWorkloadRegistry, type ManagedWorkloadExecutor } from '../runtime/registry.js';
 import type { WorkloadSpec } from '../runtime/driver.js';
 import { allocationKey, assertManagedDirectory, isSafeStorageRoot, pathAbsent, removeIsolatedWorkspace } from '../isolation/workspace.js';
-import { ComputeInventoryCollector, readPsi } from '../inventory/collect.js';
+import { ComputeInventoryCollector, readCpuCapacity, readPsi } from '../inventory/collect.js';
 
 export interface LocalProtectionPolicyConfig {
   installationId: string;
@@ -532,11 +532,8 @@ export class ComputeProtectionEngine {
         if (stats) this.oomEventsObserved = stats.memoryOomKillEvents;
       }
 
-      // Refresh host effective CPU capacity lazily
-      const inv = await this.inventory.collect({ approvedStoragePaths: this.policy.approvedStoragePaths }).catch(() => null);
-      if (inv) {
-        this.effectiveHostCpuMillicores = Math.max(1000, inv.cpu.effectiveMillicores);
-      }
+      const capacity = await readCpuCapacity().catch(() => null);
+      if (capacity != null) this.effectiveHostCpuMillicores = Math.max(1000, capacity);
 
       const mem = await readMeminfo();
       const [psiCpu, psiMem, psiIo] = await Promise.all([

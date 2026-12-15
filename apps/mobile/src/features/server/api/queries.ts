@@ -1,6 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 import type { HistoryWindow, HostActivityItem, HostHistory, HostOverview } from '@servix/types';
 import { useQuery } from '@tanstack/react-query';
+import { useIsFocused } from 'expo-router';
 import { useOptionalCurrentServer } from '@/features/servers/server-context';
 import { qk } from '@/lib/query-keys';
 import { peerAwareServerApi, scopedServerId } from '@/lib/server-aware-api';
@@ -8,26 +9,28 @@ import { peerAwareServerApi, scopedServerId } from '@/lib/server-aware-api';
 function usePeerScope(serverId: string) {
   const ctx = useOptionalCurrentServer();
   const peerId = ctx?.serverId === serverId ? ctx.activePeerId : null;
-  return { peerId, scopeId: scopedServerId(serverId, peerId) };
+  // Stack navigation keeps previous screens mounted behind the current one.
+  const focused = useIsFocused();
+  return { peerId, scopeId: scopedServerId(serverId, peerId), enabled: focused && Boolean(serverId) };
 }
 
-/** The agent samples every 5 s; the dashboard follows at the same pace. */
-export const useServerOverview = (serverId: string) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+/** Keep charts live. Settings pages only display system details such as the OS and uptime. */
+export const useServerOverview = (serverId: string, mode: 'live' | 'summary' = 'live') => {
+  const { peerId, scopeId, enabled } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).serverOverview,
     queryFn: () =>
       peerAwareServerApi<HostOverview>(serverId, peerId, '/server/overview', {
         capability: 'server.overview',
       }),
-    refetchInterval: peerId ? 15_000 : 5_000,
+    refetchInterval: mode === 'summary' ? 60_000 : peerId ? 15_000 : 5_000,
     retry: 1,
-    enabled: Boolean(serverId),
+    enabled,
   });
 };
 
 export const useServerHistory = (serverId: string, window: HistoryWindow) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, enabled } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).serverHistory(window),
     queryFn: () =>
@@ -38,12 +41,12 @@ export const useServerHistory = (serverId: string, window: HistoryWindow) => {
     refetchInterval: peerId ? 30_000 : window === '1h' ? 5_000 : 60_000,
     // Preserve previous chart data only when the time window changes on the same server scope.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey?.[0] === scopeId ? prev : undefined),
-    enabled: Boolean(serverId),
+    enabled,
   });
 };
 
 export const useServerActivity = (serverId: string, limit = 15) => {
-  const { peerId, scopeId } = usePeerScope(serverId);
+  const { peerId, scopeId, enabled } = usePeerScope(serverId);
   return useQuery({
     queryKey: qk(scopeId).serverActivity(limit),
     queryFn: () =>
@@ -52,6 +55,6 @@ export const useServerActivity = (serverId: string, limit = 15) => {
         limit,
       }),
     refetchInterval: 30_000,
-    enabled: Boolean(serverId),
+    enabled,
   });
 };

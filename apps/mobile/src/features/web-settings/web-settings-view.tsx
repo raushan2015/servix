@@ -261,7 +261,7 @@ export function WebSettingsView() {
   const router = useRouter();
   const { server, serverId, activePeer } = useCurrentServer();
   const meQuery = useMe(serverId);
-  const overviewQuery = useServerOverview(serverId);
+  const overviewQuery = useServerOverview(serverId, 'summary');
   const [search, setSearch] = useState('');
 
   const filteredPages = useMemo(() => {

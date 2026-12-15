@@ -26,7 +26,7 @@ export function DnsView() {
   const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
   const canManage = localManage && can('network:manage');
   const fb = useFeedback();
-  const os = useServerOverview().data?.system.osName ?? 'server';
+  const os = useServerOverview('summary').data?.system.osName ?? 'server';
   const tone = dns?.status === 'Offline' ? 'red' : dns?.status === 'Degraded' ? 'amber' : 'green';
   const up = dns?.servers.filter((s) => s.reachable).length ?? 0;
 

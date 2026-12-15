@@ -5,7 +5,7 @@ import { pathAbsent } from '../isolation/workspace.js';
 import type { ComputeAppliedEnforcementStatus, ComputeEnforcementCapabilities } from '@servix/types';
 import { read, readNum } from '../../fs-util.js';
 import { hostCmd } from '../../host-cmd.js';
-import { detectComputeCapabilities } from '../capabilities/detect.js';
+import { detectCgroupHierarchy, detectComputeCapabilities } from '../capabilities/detect.js';
 
 export interface PolicyLimitsInput {
   enabled: boolean;
@@ -144,7 +144,7 @@ export class ComputeCgroupManager {
 
   /** Actual cgroup directory path on disk for the active hierarchy. */
   async resolveParentCgroupDir(caps?: ComputeEnforcementCapabilities): Promise<string | null> {
-    const c = caps ?? (await detectComputeCapabilities());
+    const c = caps ?? (await detectCgroupHierarchy());
     if (c.cgroupsVersion !== 'v2') return null;
     if (c.cgroupHierarchy === 'systemd_slice') {
       // systemd maps `servix-compute.slice` under `/sys/fs/cgroup/servix.slice/servix-compute.slice`.

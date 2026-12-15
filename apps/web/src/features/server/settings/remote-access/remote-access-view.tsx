@@ -71,7 +71,7 @@ export function RemoteAccessView() {
   const canManage = localManage && can('security:manage');
   const ra = useRemoteAccess();
   const net = useNetworkOverview();
-  const os = useServerOverview().data?.system.osName.split(' ')[0];
+  const os = useServerOverview('summary').data?.system.osName.split(' ')[0];
   const o = ra.data;
   const fb = useFeedback();
   const [dialog, setDialog] = useState<Dialog>(null);

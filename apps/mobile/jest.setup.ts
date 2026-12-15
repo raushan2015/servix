@@ -110,6 +110,7 @@ jest.mock('@react-native-community/netinfo', () => ({
 }));
 
 jest.mock('expo-router', () => ({
+  useIsFocused: jest.fn(() => true),
   useRouter: () => ({
     push: jest.fn(),
     replace: jest.fn(),

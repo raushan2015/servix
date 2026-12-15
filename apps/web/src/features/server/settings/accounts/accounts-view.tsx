@@ -63,7 +63,7 @@ export function AccountsView() {
   const localManage = useMe().data?.permissions.includes('server:manage') ?? false;
   const canManage = localManage && can('accounts:manage');
   const acc = useAccounts();
-  const os = useServerOverview().data?.system.osName.split(' ')[0];
+  const os = useServerOverview('summary').data?.system.osName.split(' ')[0];
   const a = acc.data;
   const fetching = acc.isFetching;
   const fb = useFeedback();

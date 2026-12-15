@@ -64,7 +64,7 @@ function ServicesViewContent({ activeId, isRemote }: { activeId: string; isRemot
     (!isRemote || hasScope('services:manage'));
   const svc = useServices();
   const o = svc.data;
-  const os = useServerOverview().data?.system.osName.split(' ')[0];
+  const os = useServerOverview('summary').data?.system.osName.split(' ')[0];
   const fb = useFeedback();
   const [picked, setPicked] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
