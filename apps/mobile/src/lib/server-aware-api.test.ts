@@ -70,6 +70,30 @@ describe('peerAwareServerApi', () => {
     });
   });
 
+  it.each(['drain', 'reclaim'])('targets the selected Compute provider for %s', async drainAction => {
+    const offConfirm = onMobileRemoteConfirmRequest(({ request, resolve }) => {
+      expect(request.installationId).toBe('inst-peer-2');
+      resolve();
+    });
+    const input = { resourceSharingEnabled: false, drainAction };
+    mockedServerApi.mockResolvedValueOnce({ status: 'completed', data: { resourceSharingEnabled: false } });
+    try {
+      const response = await peerAwareServerApi('srv-1', 'peer-2', '/compute/sharing', {
+        method: 'PUT', body: JSON.stringify(input),
+      });
+      expect(response).toEqual({ resourceSharingEnabled: false });
+      expect(mockedServerApi).toHaveBeenCalledTimes(1);
+      const [server, path, init] = mockedServerApi.mock.calls[0]!;
+      expect(server).toBe('srv-1');
+      expect(path).toBe('/connect/peers/peer-2/operations/put.compute.sharing');
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        body: input, confirmation: { installationId: 'inst-peer-2', targetResource: '/compute/sharing' },
+      });
+    } finally {
+      offConfirm();
+    }
+  });
+
   it('never falls back to local serverApi when an operation is unsupported for remote execution', async () => {
     await expect(
       peerAwareServerApi('srv-1', 'peer-2', '/arbitrary/unregistered/path', { method: 'POST' }),

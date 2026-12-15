@@ -1,3 +1,4 @@
+import { canConsumeRemote } from '../../scheduler/shared/remote-consumption.js';
 import { Injectable } from '@nestjs/common';
 import type { ComputeCapacityAdvertisement, ComputeOverloadDimension } from '@servix/types';
 import { PrismaService } from '../../../../core/database/prisma.service.js';
@@ -44,7 +45,8 @@ export class HandlePeerComputeCapacityCommand {
           take: 256,
         }),
       ]);
-      const oldestWait = stealableQueued[0]
+      const canClaim = schedCfg?.workStealingEnabled && canConsumeRemote(schedCfg, ctx.peer.peerInstallationId);
+      const oldestWait = canClaim && stealableQueued[0]
         ? Math.max(0, Math.round((Date.now() - stealableQueued[0].createdAt.getTime()) / 1000))
         : 0;
       cooperationStatus = {
@@ -52,10 +54,7 @@ export class HandlePeerComputeCapacityCommand {
           schedCfg?.currentOverloadState === 'overloaded' ||
           schedCfg?.currentOverloadState === 'requesting_assistance',
         overloadDimensions: [] as ComputeOverloadDimension[],
-        stealableQueuedCount:
-          schedCfg && schedCfg.workStealingEnabled && schedCfg.consumptionEnabled && schedCfg.mode !== 'disabled'
-            ? stealableQueued.length
-            : 0,
+        stealableQueuedCount: canClaim ? stealableQueued.length : 0,
         oldestQueueWaitSec: oldestWait,
       };
     }

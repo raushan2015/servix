@@ -9,6 +9,7 @@ import type {
   ComputeWorkloadView,
 } from '@servix/types';
 import { useState } from 'react';
+import { useServerApi } from '@/lib/use-server-api';
 import { useMe } from '@/features/profile/api/queries';
 import { t, tk } from '@/lib/i18n';
 import { useCancelComputeWorkload } from '../api/actions/use-cancel-workload';
@@ -35,13 +36,14 @@ const CATEGORIES: { id: ComputeWorkloadCategory; labelKey: string }[] = [
 ];
 
 export function ComputeWorkloadsView() {
+  const { can, isRemote } = useServerApi();
   const me = useMe().data;
-  const canSubmit = me?.permissions.includes('compute:workloads:submit') ?? false;
-  const canCancel = me?.permissions.includes('compute:workloads:cancel') ?? false;
+  const canSubmit = me?.permissions.includes('compute:workloads:submit') && can('compute:workloads:submit');
+  const canCancel = me?.permissions.includes('compute:workloads:cancel') && can('compute:workloads:cancel');
   const workloadsQ = useComputeWorkloads(100);
   const batchesQ = useComputeBatches(20);
   const pullsQ = useComputeImagePulls();
-  const poolQ = useComputePool();
+  const poolQ = useComputePool(!isRemote);
   const submitMut = useSubmitComputeWorkload();
   const submitBatchMut = useSubmitComputeBatch();
   const dryRunMut = useDryRunScheduler();
@@ -160,7 +162,7 @@ export function ComputeWorkloadsView() {
 
   const workloads = workloadsQ.data ?? [];
   const batches = batchesQ.data ?? [];
-  const nodes = poolQ.data?.nodes ?? [];
+  const nodes = isRemote ? [] : poolQ.data?.nodes ?? [];
   const selected = detailQ.data ?? workloads.find((w) => w.id === selectedId) ?? null;
 
   return (
@@ -429,12 +431,12 @@ export function ComputeWorkloadsView() {
                 {selected.outputManifest.map((o) => (
                   <div key={o.relativePath} className="mt-[0.2rem] flex items-center justify-between gap-[0.4rem] font-mono text-[0.72rem] text-ink-3">
                     <span>{o.relativePath} ({formatBytes(o.sizeBytes)}) · {o.sha256.slice(0, 12)}…</span>
-                    <a
+                    {!isRemote && <a
                       href={`/api/v1/compute/workloads/${encodeURIComponent(selected.id)}/artifacts/${encodeURIComponent(o.sha256)}/download`}
                       className="text-brand-2 hover:underline"
                     >
                       {t('Download')}
-                    </a>
+                    </a>}
                   </div>
                 ))}
               </div>

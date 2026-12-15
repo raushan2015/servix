@@ -1138,7 +1138,7 @@ export interface ComputeWorkloadPlanView {
   estimatedTransferBytes?: number;
   estimatedImprovementPct: number | null;
   predictionConfidence: ComputeNetworkConfidence;
-  executionMode?: 'distributed_isolated' | 'local_reference_verification';
+  executionMode?: 'distributed_isolated' | 'local_reference_verification' | 'local_isolated';
   measuredLocalBaselineMs?: number | null;
   measuredDistributedMs?: number | null;
   actualDurationMs: number | null;
@@ -1342,6 +1342,8 @@ export const COMPUTE_MIGRATION_STATES = [
   'verifying_destination',
   'switching',
   'cleanup_source',
+  'rollback_pending',
+  'cancel_pending',
   'completed',
   'rolled_back',
   'failed',

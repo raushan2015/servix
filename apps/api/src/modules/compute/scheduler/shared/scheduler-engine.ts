@@ -399,11 +399,11 @@ export function scoreCandidateNodes(
         reject('Scheduling mode is disabled');
         continue;
       }
-      if (item.automaticSchedulingEnabled === false && !isExplicitManualPlacement && req.trigger !== 'plan') {
+      if ((item.automaticSchedulingEnabled === false || item.mode === 'manual') && !isExplicitManualPlacement) {
         reject('Automatic scheduling control is disabled');
         continue;
       }
-      if (item.mode !== 'manual' && !item.consumptionEnabled) {
+      if (!item.consumptionEnabled) {
         reject('Remote resource consumption is disabled on origin');
         continue;
       }

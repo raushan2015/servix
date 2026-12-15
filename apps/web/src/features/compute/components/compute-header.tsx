@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/form/confirm-dialog';
 import { PageHeader } from '@/components/page/page-header';
 import { useActiveServer } from '@/features/connect/active-server-context';
 import { ServerRoleBadge } from '@/features/connect/components/remote-banner';
+import { useServerApi } from '@/lib/use-server-api';
 import { useMe } from '@/features/profile/api/queries';
 import { t, tk } from '@/lib/i18n';
 import { useEmergencyStopCompute } from '../api/actions/use-emergency-stop';
@@ -41,9 +42,10 @@ export function ComputeHeader({
 }) {
   const pathname = usePathname();
   const { activeServer, isRemote } = useActiveServer();
+  const { can } = useServerApi();
   const me = useMe().data;
-  const canEmergencyStop = me?.permissions.includes('compute:emergency:stop') ?? false;
-  const canManageSched = me?.permissions.includes('compute:scheduler:manage') ?? false;
+  const canEmergencyStop = me?.permissions.includes('compute:emergency:stop') && can('compute:emergency:stop');
+  const canManageSched = me?.permissions.includes('compute:scheduler:manage') && can('compute:scheduler:manage');
   const stopMut = useEmergencyStopCompute();
   const schedQ = useComputeSchedulerConfig(!poolWide);
   const toggleMut = useToggleResourceSharing();

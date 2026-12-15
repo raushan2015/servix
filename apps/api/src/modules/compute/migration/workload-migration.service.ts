@@ -1,3 +1,4 @@
+import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import type { ComputeMigration } from '@servix/database';
 import { Injectable } from '@nestjs/common';
 import {
@@ -52,17 +53,42 @@ export class ComputeWorkloadMigrationService {
     this.orchestrator.registerPeriodicTickHook(orgId => this.reconcileInterrupted(orgId));
   }
 
-  private lastRecovery = 0;
-
   private async reconcileInterrupted(orgId: string) {
-    if (Date.now() - this.lastRecovery < 30_000) return;
-    this.lastRecovery = Date.now();
+    const now = Date.now();
     const interrupted = await this.prisma.computeMigration.findMany({
-      where: { organizationId: orgId, updatedAt: { lt: new Date(Date.now() - 300_000) },
-        state: { in: ['reserving', 'transferring', 'verifying_destination', 'switching', 'cleanup_source'] } },
+      where: { organizationId: orgId, OR: [
+        { updatedAt: { lt: new Date(now - 300_000) },
+          state: { in: ['reserving', 'transferring', 'verifying_destination', 'switching', 'cleanup_source'] } },
+        { updatedAt: { lt: new Date(now - 30_000) }, state: { in: ['rollback_pending', 'cancel_pending'] } },
+      ] },
       orderBy: { updatedAt: 'asc' }, take: 20,
     });
-    for (const row of interrupted) await this.failMigration(row, 'Migration controller interrupted');
+    for (const row of interrupted) {
+      if (row.state !== 'rollback_pending' && row.state !== 'cancel_pending') {
+        await this.failMigration(row, 'Migration controller interrupted');
+        continue;
+      }
+      // One controller retries each cleanup. The timestamp also backs off after a lost reply.
+      const claimed = await this.prisma.computeMigration.updateMany({
+        where: { id: row.id, organizationId: orgId, state: row.state, updatedAt: row.updatedAt },
+        data: { updatedAt: new Date() },
+      });
+      if (claimed.count) await this.finishCleanup(row, row.state);
+    }
+  }
+
+  private async finishCleanup(row: ComputeMigration, pending: 'rollback_pending' | 'cancel_pending') {
+    if (!await this.cleanupReplacement(row.organizationId, row)) return pending;
+    const state = pending === 'rollback_pending' ? 'rolled_back' : 'cancelled';
+    const finished = await this.prisma.computeMigration.updateMany({
+      where: { id: row.id, organizationId: row.organizationId, state: pending },
+      data: { state, completedAt: new Date() },
+    });
+    if (finished.count) this.bus.emit('compute.migration_completed', {
+      orgId: row.organizationId, actor: currentActor(), migrationId: row.id, strategy: row.strategy,
+      state, durationMs: row.startedAt ? Date.now() - row.startedAt.getTime() : null,
+    });
+    return state;
   }
 
   private async cleanupReplacement(orgId: string, row: {
@@ -96,15 +122,12 @@ export class ComputeWorkloadMigrationService {
     // acknowledgement must never let the old controller destroy the new owner.
     const claimed = await this.prisma.computeMigration.updateMany({
       where: { id, organizationId, state, updatedAt },
-      data: { state: 'failed', completedAt: new Date(), error: reason + (preSwitch
-        ? ' | Replacement cleanup unconfirmed' : ' | Ownership switched, verify source cleanup') },
+      data: preSwitch
+        ? { state: 'rollback_pending', completedAt: null, error: reason }
+        : { state: 'failed', completedAt: new Date(), error: reason + ' | Ownership switched, verify source cleanup' },
     });
     if (!claimed.count) return null;
-    if (!preSwitch || !await this.cleanupReplacement(organizationId, row)) return 'failed';
-    await this.prisma.computeMigration.update({
-      where: { id, organizationId, state: 'failed' }, data: { state: 'rolled_back', error: reason },
-    });
-    return 'rolled_back';
+    return preSwitch ? this.finishCleanup(row, 'rollback_pending') : 'failed';
   }
 
   /**
@@ -129,6 +152,7 @@ export class ComputeWorkloadMigrationService {
     const prerequisites: Record<string, boolean> = {
       resourceSharingEnabled: cfg.resourceSharingEnabled,
       migrationEnabled: cfg.migrationEnabled,
+      destinationAllowed: canConsumeRemote(cfg, peer.peerInstallationId, false),
       peerOnline: Boolean(destNode && destNode.connectionState === 'online' && !destNode.stale),
       destinationContributing: Boolean(destNode?.contributionEnabled && destNode.capacity?.eligible),
       destinationProtectedOk: Boolean(destNode && ['normal', 'recovering'].includes(destNode.protectionState)),
@@ -136,6 +160,7 @@ export class ComputeWorkloadMigrationService {
 
     if (!cfg.resourceSharingEnabled) reasons.push('Master resource sharing switch is OFF');
     if (!cfg.migrationEnabled) reasons.push('Workload migration sub-control is OFF');
+    if (!prerequisites.destinationAllowed) reasons.push('Origin policy does not permit using this destination');
     if (!prerequisites.peerOnline) reasons.push('Destination peer is offline or stale');
     if (!prerequisites.destinationContributing) reasons.push('Destination peer is not contributing eligible capacity');
     if (!prerequisites.destinationProtectedOk) reasons.push('Destination node protection state blocks new migrations');
@@ -486,7 +511,7 @@ export class ComputeWorkloadMigrationService {
 
         while (Date.now() < verifyDeadline) {
           const curMig = await this.prisma.computeMigration.findUnique({ where: { id: migration.id }, select: { state: true } });
-          if (curMig?.state === 'cancelled') {
+          if (curMig?.state !== 'verifying_destination') {
             throw conflict('MIGRATION_CANCELLED', 'Migration cancelled during destination verification');
           }
 
@@ -674,7 +699,7 @@ export class ComputeWorkloadMigrationService {
       const msg = err instanceof Error ? err.message : String(err);
       const current = await this.prisma.computeMigration.findUniqueOrThrow({ where: { id: migration.id } });
       const nextState = await this.failMigration(current, msg);
-      if (!nextState) return this.getMigration(orgId, migration.id);
+      if (nextState !== 'failed') return this.getMigration(orgId, migration.id);
       this.bus.emit('compute.migration_completed', {
         orgId,
         actor: currentActor(),
@@ -776,22 +801,15 @@ export class ComputeWorkloadMigrationService {
   async cancelMigration(orgId: string, migrationId: string): Promise<ComputeMigrationView> {
     const row = await this.prisma.computeMigration.findFirst({ where: { id: migrationId, organizationId: orgId } });
     if (!row) throw notFound('Compute migration');
-    if (['switching', 'cleanup_source', 'completed', 'rolled_back', 'failed', 'cancelled', 'preflight_failed'].includes(row.state)) {
-      return this.getMigration(orgId, row.id);
-    }
     const cancelled = await this.prisma.computeMigration.updateMany({
-      where: { id: row.id, state: { notIn: ['switching', 'cleanup_source', 'completed', 'rolled_back', 'failed', 'cancelled', 'preflight_failed'] } },
-      data: { state: 'cancelled', error: 'Cancelled by administrator prior to switch', completedAt: new Date() },
+      where: { id: row.id, organizationId: orgId,
+        state: { in: ['planned', 'preflight_passed', 'reserving', 'transferring', 'verifying_destination'] } },
+      data: { state: 'cancel_pending', error: 'Cancelled by administrator prior to switch', completedAt: null },
     });
     if (cancelled.count) {
       // The replacement may have committed between the first read and the fence.
       const current = await this.prisma.computeMigration.findUniqueOrThrow({ where: { id: migrationId, organizationId: orgId } });
-      if (!await this.cleanupReplacement(orgId, current)) {
-        await this.prisma.computeMigration.update({
-          where: { id: migrationId, organizationId: orgId, state: 'cancelled' },
-          data: { error: 'Cancelled before switch, replacement cleanup unconfirmed' },
-        });
-      }
+      await this.finishCleanup(current, 'cancel_pending');
     }
     return this.getMigration(orgId, row.id);
   }

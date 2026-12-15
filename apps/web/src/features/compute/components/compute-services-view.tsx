@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useServerApi } from '@/lib/use-server-api';
 import { useMe } from '@/features/profile/api/queries';
 import { t } from '@/lib/i18n';
 import {
@@ -14,9 +15,10 @@ import { formatBytes } from '../compute-format';
 import { ComputeHeader } from './compute-header';
 
 export function ComputeServicesView() {
+  const { can } = useServerApi();
   const me = useMe().data;
-  const canManage = me?.permissions.includes('compute:services:manage') ?? false;
-  const canRoute = me?.permissions.includes('compute:services:route') ?? false;
+  const canManage = me?.permissions.includes('compute:services:manage') && can('compute:services:manage');
+  const canRoute = me?.permissions.includes('compute:services:route') && can('compute:services:route');
   const servicesQ = useComputeServices();
   const regMut = useRegisterComputeService();
   const updateMut = useUpdateComputeService();

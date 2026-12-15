@@ -1,3 +1,4 @@
+import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { ComputeReservationView, ComputeRegisteredServiceView, ComputeServiceReplicaView } from '@servix/types';
@@ -186,7 +187,7 @@ export class ComputeServiceReplicationService implements OnModuleInit {
       const draining = svc.replicas.filter((r) => r.state === 'draining').length;
       const capacity = Math.max(0, svc.maxReplicas - draining);
       if (targetPeerId && (activeLocal.length !== 1 || activeLocal[0]?.state !== 'healthy' ||
-          activeLocal.length + activeRemote.length >= capacity || !cfg.resourceSharingEnabled ||
+          activeLocal.length + activeRemote.length >= capacity || !canConsumeRemote(cfg, undefined, false) ||
           !cfg.serviceReplicationEnabled || activeRemote.some((r) => r.state !== 'healthy'))) {
         throw conflict('SERVICE_RELOCATION_BLOCKED', 'No safe service relocation slot');
       }
@@ -195,7 +196,7 @@ export class ComputeServiceReplicationService implements OnModuleInit {
         (input.demandCpuPct != null && input.demandCpuPct >= svc.scaleOutCpuPct) ||
         (input.requestBacklog != null && input.requestBacklog > 0);
 
-      const sharing = cfg.resourceSharingEnabled && cfg.serviceReplicationEnabled;
+      const sharing = canConsumeRemote(cfg, undefined, false) && cfg.serviceReplicationEnabled;
       const requested = input.desiredRemoteReplicas ?? activeRemote.length + (highDemand ? 1 : 0);
       const desiredRemote = sharing ? Math.max(0, Math.min(requested, capacity - activeLocal.length)) : 0;
       const retainedHealthy = activeRemote.slice(activeRemote.length - Math.min(desiredRemote, activeRemote.length))
@@ -221,11 +222,11 @@ export class ComputeServiceReplicationService implements OnModuleInit {
         return this.getService(orgId, svc.id);
       }
 
-      if (desiredRemote > activeRemote.length && cfg.resourceSharingEnabled && cfg.serviceReplicationEnabled) {
+      if (desiredRemote > activeRemote.length && sharing) {
         const needed = Math.min(desiredRemote - activeRemote.length, capacity - activeLocal.length - activeRemote.length - missing);
         const eligiblePeers = pool.nodes.filter(
           (n) =>
-            !n.isLocal && (!targetPeerId || n.peerId === targetPeerId) &&
+            !n.isLocal && (!targetPeerId || n.peerId === targetPeerId) && canConsumeRemote(cfg, n.installationId, false) &&
             n.connectionState === 'online' &&
             !n.stale &&
             n.contributionEnabled &&
@@ -268,7 +269,7 @@ export class ComputeServiceReplicationService implements OnModuleInit {
       if (peerId) {
         await tx.$executeRaw`SELECT id FROM compute_scheduler_config WHERE "organizationId" = ${orgId} FOR SHARE`;
         const cfg = await tx.computeSchedulerConfig.findUnique({ where: { organizationId: orgId } });
-        if (!cfg?.resourceSharingEnabled || !cfg.serviceReplicationEnabled ||
+        if (!cfg || !canConsumeRemote(cfg, installationId, false) || !cfg.serviceReplicationEnabled ||
             (service.allowedDestinations.length && !service.allowedDestinations.includes(installationId))) {
           throw conflict('SERVICE_UNAVAILABLE', 'Peer is no longer eligible for replication');
         }
@@ -728,7 +729,7 @@ export class ComputeServiceReplicationService implements OnModuleInit {
       }
       for (const pending of svc.replicas.filter((r) => r.state === 'starting')) {
         if (!svc.enabled || !pending.leaseExpiresAt || pending.leaseExpiresAt.getTime() <= nowMs ||
-            (!pending.isLocal && (!cfg.resourceSharingEnabled || !cfg.serviceReplicationEnabled))) {
+            (!pending.isLocal && (!canConsumeRemote(cfg, pending.installationId, false) || !cfg.serviceReplicationEnabled))) {
           await this.drainAndStopReplica(orgId, pending.id, 'reclaim').catch((err) => this.log.warn(String(err)));
         }
       }
@@ -745,6 +746,12 @@ export class ComputeServiceReplicationService implements OnModuleInit {
       const cpu = new Map<string, number>();
       let peakCpuPct = 0;
       for (const rep of activeReplicas) {
+        if (!rep.isLocal && (!canConsumeRemote(cfg, rep.installationId, false) || !cfg.serviceReplicationEnabled ||
+            (svc.allowedDestinations.length && !svc.allowedDestinations.includes(rep.installationId)))) {
+          await this.drainAndStopReplica(orgId, rep.id, 'drain').catch((err) => this.log.warn(String(err)));
+          tableDirty = true;
+          continue;
+        }
         // The origin holds a replica record, while the provider owns the reservation.
         if (rep.reservationId && (!rep.leaseExpiresAt || rep.leaseExpiresAt.getTime() - nowMs < 180_000)) {
           try {
@@ -861,7 +868,7 @@ export class ComputeServiceReplicationService implements OnModuleInit {
       const lats = activeReplicas.filter((r) => healthyIds.has(r.id)).map((r) => r.avgLatencyMs).filter((x): x is number => x != null);
       const meanLat = lats.length ? lats.reduce((a, b) => a + b, 0) / lats.length : 0;
 
-      const needsRemoteDrain = (!svc.enabled || !cfg.resourceSharingEnabled || !cfg.serviceReplicationEnabled) && activeRemote.length > 0;
+      const needsRemoteDrain = (!svc.enabled || !canConsumeRemote(cfg, undefined, false) || !cfg.serviceReplicationEnabled) && activeRemote.length > 0;
       const starting = svc.replicas.filter((r) => r.state === 'starting').length;
       const needsRestore = svc.enabled && healthyIds.size + starting < svc.minReplicas;
       const highDemand = peakCpuPct >= svc.scaleOutCpuPct || (rps > 0 && meanLat > svc.targetLatencyMs) ||
@@ -886,7 +893,7 @@ export class ComputeServiceReplicationService implements OnModuleInit {
         tableDirty = true;
       } else if (
         highDemand &&
-        cfg.resourceSharingEnabled &&
+        canConsumeRemote(cfg) &&
         cfg.serviceReplicationEnabled &&
         activeLocal.length + activeRemote.length < svc.maxReplicas &&
         nowMs - lastScaledAtMs >= svc.scaleOutCooldownSec * 1000

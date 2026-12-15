@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { RequestContextStore } from '../context/request-context.js';
 import type { Redis } from 'ioredis';
 import type { RequestLogLine } from '@servix/types';
 
@@ -12,13 +13,21 @@ const LOG_KEY = 'metrics:http:recent';
 /** A share link's token is the key to the file: it is not written into logs or the list of recent requests. */
 export const withoutShareToken = (url: string) => url.replace(/(\/public\/files\/)[A-Za-z0-9_-]+/, '$1…');
 
-export function httpMetricsMiddleware(redis: Redis) {
+export function httpMetricsMiddleware(redis: Redis, sample?: (path: string, status: number, ms: number) => void) {
   return (req: Request, res: Response, next: NextFunction) => {
+    const context = RequestContextStore.get();
     const start = process.hrtime.bigint();
     res.on('finish', () => {
       const ms = Number(process.hrtime.bigint() - start) / 1e6;
       const key = HOUR_KEY(new Date());
       const line: RequestLogLine = { at: new Date().toISOString(), method: req.method, path: withoutShareToken(req.originalUrl.split('?')[0]!).slice(0, 120), status: res.statusCode, ms: Math.round(ms) };
+      // Only local, signed-in control reads. Exclude streams, ingress, peer
+      // traffic, transfers and administrative operations with variable duration.
+      if (context?.userId && !context.delegatedFromPeerId && req.method === 'GET' &&
+          (res.statusCode === 200 || res.statusCode >= 500) &&
+          /^\/api\/v1\/compute\/(services|workloads|batches|scheduler|policy)$/.test(line.path)) {
+        sample?.(line.path, line.status, ms);
+      }
       void redis
         .multi()
         .hincrby(key, 'count', 1)

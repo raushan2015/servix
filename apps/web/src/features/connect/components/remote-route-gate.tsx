@@ -2,7 +2,7 @@
 
 import type { ConnectScope } from '@servix/types';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { t } from '@/lib/i18n';
 import { useActiveServer } from '../active-server-context';
 import { RemoteUnsupportedState } from './remote-banner';
@@ -55,6 +55,12 @@ const EXACT_ROUTE_RULES: Record<string, RemoteRouteRule> = {
   '/skills': { scope: 'ai:agents', requiresRemoteAdmin: true, label: () => t('Skills') },
   '/compute': { requiresRemoteAdmin: false, label: () => t('Compute Overview') },
   '/compute/nodes': { requiresRemoteAdmin: false, label: () => t('Compute Nodes') },
+  '/compute/workloads': { scope: 'compute:workloads:read', requiresRemoteAdmin: true, label: () => t('Workloads') },
+  '/compute/planner': { scope: 'compute:workloads:read', requiresRemoteAdmin: true, label: () => t('Planner') },
+  '/compute/services': { scope: 'compute:workloads:read', requiresRemoteAdmin: true, label: () => t('Services') },
+  '/compute/migrations': { scope: 'compute:migrations:read', requiresRemoteAdmin: true, label: () => t('Migrations') },
+  '/compute/scheduler': { scope: 'compute:assistance:monitor', requiresRemoteAdmin: true, label: () => t('Scheduler') },
+  '/compute/cooperation': { scope: 'compute:assistance:monitor', requiresRemoteAdmin: true, label: () => t('Cooperation') },
   '/compute/policies': { scope: 'compute:policy:read', requiresRemoteAdmin: true, label: () => t('Compute Resource Policies') },
   '/compute/protection': { scope: 'compute:protection:read', requiresRemoteAdmin: true, label: () => t('Compute Protection') },
   '/compute/allocations': { scope: 'compute:reservations:read', requiresRemoteAdmin: true, label: () => t('Compute Allocations') },
@@ -97,9 +103,13 @@ function unsupportedFeatureLabel(pathname: string): string {
  */
 export function RemoteRouteGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { isRemote, activeServer, hasScope } = useActiveServer();
+  const { activeId, isRemote, activeServer, hasScope } = useActiveServer();
 
-  if (!isRemote) return <>{children}</>;
+  // Switching targets must discard any open confirmations and unsaved Compute forms.
+  const content = pathname === '/compute' || pathname.startsWith('/compute/')
+    ? <Fragment key={activeId}>{children}</Fragment>
+    : <>{children}</>;
+  if (!isRemote) return content;
 
   const rule = matchRouteRule(pathname);
   if (!rule) {
@@ -119,5 +129,5 @@ export function RemoteRouteGate({ children }: { children: ReactNode }) {
       />
     );
   }
-  return <>{children}</>;
+  return content;
 }

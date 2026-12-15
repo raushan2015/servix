@@ -140,6 +140,26 @@ export class ComputeProtectionEngine {
   private readonly statePath: string;
   private stateWrite = Promise.resolve();
   private sharingPending = false;
+  private latencyHoldUntil = 0;
+  private reclaiming?: Promise<number>;
+
+  private reclaimContributions() {
+    if (!this.reclaiming) {
+      this.reclaiming = this.registry.terminateShared('protection').finally(() => { this.reclaiming = undefined; });
+    }
+    return this.reclaiming;
+  }
+
+  async reportLocalLatency() {
+    if (!this.policy.enabled || this.policy.emergencyStopActive) return { terminatedCount: 0 };
+    const now = Date.now();
+    const first = now >= this.latencyHoldUntil;
+    this.latencyHoldUntil = now + Math.max(5, this.policy.recoveryStabilizationSec) * 1000;
+    if (first) this.recordEvent('protection_restricted', this.state, this.getSnapshot().state,
+      'Repeated local response latency or errors suspended contribution', { until: this.latencyHoldUntil });
+    const terminatedCount = await this.reclaimContributions();
+    return { terminatedCount };
+  }
   private effectiveHostCpuMillicores = 1000;
   private sharingState: { resourceSharingEnabled: boolean; configRevision: number; synced: boolean } = {
     resourceSharingEnabled: false,
@@ -307,7 +327,7 @@ export class ComputeProtectionEngine {
       return false;
     }
     if (spec.selfOrigin !== true) {
-      if (this.sharingPending) return false;
+      if (this.sharingPending || this.latencyHoldUntil > Date.now()) return false;
       if (
         spec.expectedConfigRevision != null &&
         (!this.sharingState.resourceSharingEnabled || spec.expectedConfigRevision !== this.sharingState.configRevision)
@@ -550,6 +570,11 @@ export class ComputeProtectionEngine {
         return this.getSnapshot();
       }
 
+      // Retry late starts and incomplete stops without touching locally owned services.
+      if (this.latencyHoldUntil > Date.now()) {
+        await this.reclaimContributions().catch(() => undefined);
+      }
+
       const modeMult =
         this.policy.protectionMode === 'aggressive'
           ? 0.75
@@ -566,13 +591,13 @@ export class ComputeProtectionEngine {
       const memPsiCrit = this.policy.memoryPressureThresholdPct * modeMult;
       const ioPsiCrit = this.policy.ioPressureThresholdPct * modeMult;
 
-      const isCritical =
-        this.unhealthyServices.length > 0 ||
+      const criticalPressure =
         availMem < memCritBytes ||
         prodCpuPct >= cpuCritThreshold ||
         (this.memoryPressureAvg10 ?? 0) >= memPsiCrit ||
         (this.cpuPressureAvg10 ?? 0) >= cpuPsiCrit * 1.5;
 
+      const isCritical = criticalPressure || this.unhealthyServices.length > 0;
       const isThrottling =
         !isCritical &&
         (prodCpuPct >= cpuWarnThreshold ||
@@ -591,7 +616,10 @@ export class ComputeProtectionEngine {
         this.recoveringUntilMs = null;
         this.throttleActive = false;
         this.currentSharedCpuBudgetMillicores = 0;
-        const killed = await this.registry.terminateAll('protection');
+        // An unavailable service probe alone must not stop the owner's own tasks.
+        const killed = criticalPressure
+          ? await this.registry.terminateAll('protection')
+          : await this.reclaimContributions();
         if (prevState !== 'critical') {
           this.recordEvent(
             'protection_critical',
@@ -608,11 +636,11 @@ export class ComputeProtectionEngine {
         // Dynamically compute remaining CPU budget after production demand + reserved headroom
         const headroomM = Math.round((this.effectiveHostCpuMillicores * this.policy.minCpuHeadroomPct) / 100);
         const prodM = Math.round((this.effectiveHostCpuMillicores * prodCpuPct) / 100);
-        const dynamicBudget = Math.max(
-          100,
-          Math.min(this.policy.maxCpuMillicores, this.effectiveHostCpuMillicores - prodM - headroomM),
+        const dynamicBudget = Math.min(
+          this.policy.maxCpuMillicores,
+          Math.max(50, this.effectiveHostCpuMillicores - prodM - headroomM),
         );
-        if (Math.abs(dynamicBudget - this.currentSharedCpuBudgetMillicores) >= 100) {
+        if (dynamicBudget !== this.currentSharedCpuBudgetMillicores) {
           if (!await this.cgroups.adjustParentCpuQuota(dynamicBudget).catch(() => false)) {
             this.state = 'restricted';
             this.throttleActive = false;
@@ -671,17 +699,12 @@ export class ComputeProtectionEngine {
 
   private async checkCriticalServices(services: string[]): Promise<string[]> {
     if (!services.length) return [];
-    const unhealthy: string[] = [];
-    for (const svc of services.slice(0, 12)) {
-      if (!/^[A-Za-z0-9_.@-]+$/.test(svc)) continue;
-      const res = await hostCmd(['systemctl', 'is-active', svc], 2_000).catch(() => ({ code: 1, out: '', err: '' }));
-      const out = res.out.trim();
-      // Only flag unhealthy when systemd is present and explicitly reports inactive/failed (avoid false positives if service doesn't exist in dev container)
-      if (res.code !== 0 && (out === 'inactive' || out === 'failed' || out === 'deactivating')) {
-        unhealthy.push(svc);
-      }
-    }
-    return unhealthy;
+    if (services.length > 32 || services.some(svc => !/^[A-Za-z0-9_.@-]{1,128}$/.test(svc))) return services;
+    // systemctl returns success when ANY unit is active. Check each output line.
+    const result = await hostCmd(['systemctl', 'is-active', '--', ...services], 2_000).catch(() => null);
+    const states = result?.out.trim().split(/\r?\n/);
+    if (!states || states.length !== services.length) return services;
+    return services.filter((_, i) => !['active', 'reloading', 'refreshing'].includes(states[i]!));
   }
 
   private recordEvent(
@@ -704,17 +727,19 @@ export class ComputeProtectionEngine {
   }
 
   getSnapshot(): LocalProtectionSnapshot {
+    const suspended = this.latencyHoldUntil > Date.now() && this.policy.enabled &&
+      !this.policy.emergencyStopActive && this.state !== 'critical';
     return {
       installationId: this.policy.installationId,
-      state: this.state,
+      state: suspended ? 'restricted' : this.state,
       evaluatedAt: this.evaluatedAt,
       autonomousMode: true,
       productionCpuPct: this.productionCpuPct,
       sharedCpuMillicores: this.currentSharedCpuMillicores,
-      currentSharedCpuBudgetMillicores: this.currentSharedCpuBudgetMillicores,
+      currentSharedCpuBudgetMillicores: suspended ? 0 : this.currentSharedCpuBudgetMillicores,
       productionMemoryAvailableBytes: this.productionMemoryAvailableBytes,
       sharedMemoryCurrentBytes: this.currentSharedMemoryBytes,
-      currentSharedMemoryBudgetBytes: this.policy.enabled && !this.policy.emergencyStopActive ? this.policy.maxMemoryBytes : 0,
+      currentSharedMemoryBudgetBytes: !suspended && this.policy.enabled && !this.policy.emergencyStopActive ? this.policy.maxMemoryBytes : 0,
       cpuPressureAvg10: this.cpuPressureAvg10,
       memoryPressureAvg10: this.memoryPressureAvg10,
       ioPressureAvg10: this.ioPressureAvg10,

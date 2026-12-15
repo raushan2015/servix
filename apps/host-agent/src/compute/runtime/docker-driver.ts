@@ -399,6 +399,7 @@ export class DockerWorkloadDriver implements ComputeRuntimeDriver {
           includeContent: opts?.includeContent,
           maxContentBytes: opts?.maxBytes,
           cacheRoot: job.root,
+          durable: job.spec.selfOrigin === true,
           maxCacheBytes: this.maxArtifactCacheBytes(),
         }),
       };

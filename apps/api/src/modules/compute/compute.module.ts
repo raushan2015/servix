@@ -43,6 +43,7 @@ import { ComputeAdapterRegistryService } from './adapters/adapter-registry.servi
 import { ComputeCapabilityAnalyzer } from './adapters/capability-analyzer.service.js';
 import { ComputeLogicalWorkloadService } from './planner/logical-workload.service.js';
 import { ComputePerformanceProfilerService } from './profiler/performance-profiler.service.js';
+import { LocalLatencyMonitor } from './services/local-latency-monitor.js';
 import { ComputeServiceLoadBalancerService } from './services/service-load-balancer.service.js';
 import { ComputeServiceReplicationService } from './services/service-replication.service.js';
 import { ComputeBenchmarkService } from './benchmarks/benchmark.service.js';
@@ -52,6 +53,7 @@ import { ComputeWorkloadMigrationService } from './migration/workload-migration.
   imports: [ConnectModule],
   controllers: [ComputeController, ComputePeerController],
   providers: [
+    LocalLatencyMonitor,
     ComputePolicyService,
     GetLocalInventoryQuery,
     GetComputePolicyQuery,

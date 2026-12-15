@@ -529,7 +529,7 @@ it.each([
   await service.reconcileInterrupted('org');
   expect(claim).toHaveBeenCalledWith(expect.objectContaining({
     where: { id: row.id, organizationId: 'org', state, updatedAt: row.updatedAt },
-    data: expect.objectContaining({ state: 'failed' }),
+    data: expect.objectContaining({ state: ['transferring', 'verifying_destination'].includes(state) ? 'rollback_pending' : 'failed' }),
   }));
   expect(cleanup).toHaveBeenCalledTimes(Number(reclaim));
   expect(claim).toHaveBeenCalledTimes(1);
@@ -630,3 +630,26 @@ it('settles the parent after a child is preempted with no retries left', async (
   await planner.onChildWorkloadUpdate('org', 'w');
   expect(failPlanFromPartition).toHaveBeenCalledOnce();
 });
+
+it.each([['rollback_pending', 'rolled_back'], ['cancel_pending', 'cancelled']])(
+  'resumes %s after restart and waits for verified cleanup before reporting %s', async (state, terminal) => {
+    const row = { id: 'migration', organizationId: 'org', state, updatedAt: new Date(0), newWorkloadId: 'replacement' };
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const cleanup = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const emit = vi.fn();
+    const service = Object.assign(Object.create(ComputeWorkloadMigrationService.prototype), {
+      prisma: { computeMigration: { findMany: async () => [row], updateMany } },
+      cleanupReplacement: cleanup, bus: { emit },
+    });
+    await service.reconcileInterrupted('org');
+    expect(emit).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    await service.reconcileInterrupted('org');
+    expect(cleanup).toHaveBeenCalledTimes(2);
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'migration', organizationId: 'org', state },
+      data: { state: terminal, completedAt: expect.any(Date) },
+    });
+    expect(emit).toHaveBeenCalledTimes(1);
+  },
+);

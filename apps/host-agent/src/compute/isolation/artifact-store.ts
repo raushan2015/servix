@@ -3,7 +3,7 @@ import { constants, createReadStream } from 'node:fs';
 import { link, lstat, open, readdir, rename, rm, unlink } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { assertManagedDirectory, isSafeStorageRoot, pathAbsent, secureDirectory } from './workspace.js';
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
@@ -69,6 +69,15 @@ export class ComputeArtifactStore {
       const writers = ComputeArtifactStore.writers;
       if (writers.has(partPath)) throw new Error('Artifact upload is already in progress');
       let reserved = size;
+      // Durable results use the same storage budget but are never LRU candidates.
+      const results = join(dirname(dirname(cacheDir)), 'results');
+      for (const name of await readdir(results)) {
+        if (!SHA256_HEX_RE.test(name)) continue;
+        const stat = await lstat(join(results, name));
+        if (!stat.isFile() || stat.nlink !== 1) throw new Error('Unsafe result file');
+        reserved += stat.size;
+        if (reserved > limit) throw new Error('Artifact capacity reserved for durable results');
+      }
       for (const [path, bytes] of writers) if (path.startsWith(partialDir + '/')) reserved += bytes;
       for (const name of await readdir(partialDir)) {
         const path = join(partialDir, name);
@@ -105,10 +114,13 @@ export class ComputeArtifactStore {
     });
   }
 
-  private async ensureStoreDirs(root: string): Promise<{ cacheDir: string; partialDir: string }> {
+  private async ensureStoreDirs(root: string): Promise<{ cacheDir: string; partialDir: string; results: string }> {
     if (!isSafeStorageRoot(root)) throw new Error('Unsafe storage root');
     await secureDirectory(root, 0o755);
     await assertManagedDirectory(root);
+    const results = join(root, 'results');
+    await secureDirectory(results);
+    await assertManagedDirectory(results);
     const cacheBase = join(root, 'cache');
     const cacheDir = join(cacheBase, 'sha256');
     const partialDir = join(cacheBase, 'partial');
@@ -117,13 +129,26 @@ export class ComputeArtifactStore {
     await assertManagedDirectory(cacheBase);
     await assertManagedDirectory(cacheDir);
     await assertManagedDirectory(partialDir);
-    return { cacheDir, partialDir };
+    return { cacheDir, partialDir, results };
   }
 
-  async getStatus(root: string, sha256: string, uploadId?: string, verify = false): Promise<{ cached: boolean; sizeBytes: number; partialBytes: number }> {
+  private async readPath(root: string, sha256: string, durable: boolean) {
+    const { cacheDir, results } = await this.ensureStoreDirs(root);
+    const result = join(results, sha256);
+    // Older installations retained outputs only in the cache.
+    if (durable && !await pathAbsent(result)) return result;
+    return join(cacheDir, sha256);
+  }
+
+  private async syncDirectory(path: string) {
+    const dir = await open(path, constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW);
+    try { await dir.sync(); } finally { await dir.close(); }
+  }
+
+  async getStatus(root: string, sha256: string, uploadId?: string, verify = false, durable = false): Promise<{ cached: boolean; sizeBytes: number; partialBytes: number }> {
     validateSha256(sha256);
-    const { cacheDir, partialDir } = await this.ensureStoreDirs(root);
-    const target = join(cacheDir, sha256);
+    const target = await this.readPath(root, sha256, durable);
+    const partialDir = join(root, 'cache', 'partial');
     let cached = false;
     let sizeBytes = 0;
     try {
@@ -170,8 +195,9 @@ export class ComputeArtifactStore {
     maxCacheBytes: number;
     maxUploadBytes: number;
     retainOutput?: boolean;
+    durable?: boolean;
     req: Readable;
-  }): Promise<{ sha256: string; sizeBytes: number; bytesReceived: number; complete: boolean; retained?: boolean }> {
+  }): Promise<{ sha256: string; sizeBytes: number; bytesReceived: number; complete: boolean; retained?: boolean; durable?: boolean }> {
     const sha256 = validateSha256(opts.sha256);
     const uploadId = validateUploadId(opts.uploadId);
     if (!Number.isSafeInteger(opts.offset) || opts.offset < 0 || !Number.isSafeInteger(opts.totalBytes) || opts.totalBytes < 0) {
@@ -181,16 +207,21 @@ export class ComputeArtifactStore {
         opts.offset > opts.totalBytes || !Number.isSafeInteger(opts.maxUploadBytes) || opts.totalBytes > opts.maxUploadBytes) {
       throw new Error(`Artifact size (${opts.totalBytes}) exceeds storage ceiling (${opts.maxUploadBytes})`);
     }
-    const { cacheDir, partialDir } = await this.ensureStoreDirs(opts.root);
-    const finalPath = join(cacheDir, sha256);
+    if (opts.durable && !opts.retainOutput) throw new Error('Only retained results may be durable');
+    const { cacheDir, partialDir, results } = await this.ensureStoreDirs(opts.root);
+    const finalPath = join(opts.durable ? results : cacheDir, sha256);
     if (!(await pathAbsent(finalPath))) {
       // Drain incoming stream safely and deduplicate immediately via cache hit
       const verified = await computeFileSha256(finalPath);
       if (verified.sha256 === sha256) {
         if (verified.sizeBytes !== opts.totalBytes) throw new Error('Artifact size mismatch');
         if (opts.retainOutput) await this.retain(finalPath, verified.sizeBytes);
+        if (opts.durable) {
+          await this.syncDirectory(results);
+          await this.syncDirectory(opts.root);
+        }
         opts.req.resume();
-        return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: opts.totalBytes - opts.offset, complete: true, retained: opts.retainOutput };
+        return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: opts.totalBytes - opts.offset, complete: true, retained: opts.retainOutput, durable: opts.durable };
       }
       await unlink(finalPath).catch(() => undefined);
     }
@@ -236,30 +267,40 @@ export class ComputeArtifactStore {
         throw new Error(`Artifact SHA-256 verification failed (expected ${sha256}, got ${verified.sha256})`);
       }
 
-      try {
-        await link(partPath, finalPath).catch(async (e: NodeJS.ErrnoException) => {
-          if (e.code === 'EEXIST') return;
+      if (opts.durable) {
+        // Flush content before atomically publishing the digest. Do not acknowledge
+        // completion until both the result entry and its parent directory are durable.
+        await this.retain(partPath, verified.sizeBytes);
+        await this.withAccounting(async () => {
           await rename(partPath, finalPath);
+          await this.syncDirectory(results);
+          await this.syncDirectory(opts.root);
         });
-      } finally {
-        await rm(partPath, { force: true }).catch(() => undefined);
+      } else {
+        try {
+          await link(partPath, finalPath).catch(async (e: NodeJS.ErrnoException) => {
+            if (e.code === 'EEXIST') return;
+            await rename(partPath, finalPath);
+          });
+        } finally {
+          await rm(partPath, { force: true }).catch(() => undefined);
+        }
+        if (opts.retainOutput) await this.retain(finalPath, verified.sizeBytes);
       }
-
-      if (opts.retainOutput) await this.retain(finalPath, verified.sizeBytes);
-      return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: writtenThisCall, complete: true, retained: opts.retainOutput };
+      return { sha256, sizeBytes: verified.sizeBytes, bytesReceived: writtenThisCall, complete: true, retained: opts.retainOutput, durable: opts.durable };
     } finally {
       ComputeArtifactStore.writers.delete(partPath);
     }
   }
 
   /** Stream a cached SHA-256 artifact out over an HTTP response without full-file RAM buffering. */
-  async streamDownload(root: string, sha256: string, offset: number, res: ServerResponse): Promise<void> {
+  async streamDownload(root: string, sha256: string, offset: number, res: ServerResponse, durable = false): Promise<void> {
     validateSha256(sha256);
     if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid download offset');
-    const { cacheDir } = await this.ensureStoreDirs(root);
-    const target = join(cacheDir, sha256);
+    const target = await this.readPath(root, sha256, durable);
     const st = await lstat(target);
-    if (!st.isFile() || st.nlink < 1) throw new Error('Cached artifact not found');
+    if (!st.isFile() || st.nlink !== 1) throw new Error('Cached artifact not found');
+    if (durable && (await computeFileSha256(target)).sha256 !== sha256) throw new Error('Result checksum mismatch');
     if (offset > st.size) throw new Error('Download offset past end of artifact');
 
     res.writeHead(200, {
@@ -286,7 +327,7 @@ export class ComputeArtifactStore {
   }
 
   /** Stream a file into content-addressed cache without buffering full contents in heap. */
-  async cacheLocalFileStreaming(root: string, srcPath: string, expectedSha256: string, maxCacheBytes: number): Promise<{ sizeBytes: number }> {
+  async cacheLocalFileStreaming(root: string, srcPath: string, expectedSha256: string, maxCacheBytes: number, durable = false): Promise<{ sizeBytes: number }> {
     validateSha256(expectedSha256);
     const src = await open(srcPath, constants.O_RDONLY | constants.O_NOFOLLOW);
     const uploadId = `output-${randomUUID()}`;
@@ -297,7 +338,7 @@ export class ComputeArtifactStore {
       try {
         const result = await this.uploadStream({
           root, sha256: expectedSha256, uploadId, offset: 0, totalBytes: st.size,
-          maxUploadBytes: maxCacheBytes, maxCacheBytes, req, retainOutput: true,
+          maxUploadBytes: maxCacheBytes, maxCacheBytes, req, retainOutput: true, durable,
         });
         if (!result.complete) throw new Error('Incomplete output cache write');
         return { sizeBytes: result.sizeBytes };

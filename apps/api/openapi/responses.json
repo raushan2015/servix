@@ -15783,6 +15783,8 @@
       "verifying_destination",
       "switching",
       "cleanup_source",
+      "rollback_pending",
+      "cancel_pending",
       "rolled_back"
      ]
     },
@@ -18415,7 +18417,8 @@
      "type": "string",
      "enum": [
       "distributed_isolated",
-      "local_reference_verification"
+      "local_reference_verification",
+      "local_isolated"
      ]
     },
     "measuredLocalBaselineMs": {

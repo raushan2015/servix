@@ -15705,7 +15705,7 @@ export interface components {
             strategy: "restart_relocation" | "checkpoint_relocation" | "stopped_container_relocation" | "kvm_vm_migration";
             live: boolean;
             /** @enum {string} */
-            state: "failed" | "cancelled" | "completed" | "reserving" | "transferring" | "planned" | "preflight_passed" | "preflight_failed" | "verifying_destination" | "switching" | "cleanup_source" | "rolled_back";
+            state: "failed" | "cancelled" | "completed" | "reserving" | "transferring" | "planned" | "preflight_passed" | "preflight_failed" | "verifying_destination" | "switching" | "cleanup_source" | "rollback_pending" | "cancel_pending" | "rolled_back";
             reservationId: string | null;
             newWorkloadId: string | null;
             checkpointDigest: string | null;
@@ -16295,7 +16295,7 @@ export interface components {
             estimatedImprovementPct: number | null;
             predictionConfidence: components["schemas"]["ComputeNetworkConfidence"];
             /** @enum {string} */
-            executionMode?: "distributed_isolated" | "local_reference_verification";
+            executionMode?: "distributed_isolated" | "local_reference_verification" | "local_isolated";
             measuredLocalBaselineMs?: number | null;
             measuredDistributedMs?: number | null;
             actualDurationMs: number | null;

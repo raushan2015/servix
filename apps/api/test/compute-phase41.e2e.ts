@@ -198,6 +198,7 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
           const out = await artifacts.uploadStream({
             root: storageRoot,
             sha256: url.searchParams.get('sha256') ?? '',
+            durable: url.searchParams.get('durable') === '1',
             retainOutput: url.searchParams.get('retainOutput') === '1',
             uploadId: url.searchParams.get('uploadId') ?? '',
             offset: Number(url.searchParams.get('offset') ?? 0),
@@ -213,12 +214,12 @@ async function startPhase41HostAgent(tag: string, cgroupSuffix: string): Promise
             storageRoot,
             url.searchParams.get('sha256') ?? '',
             Number(url.searchParams.get('offset') ?? 0),
-            res,
+            res, url.searchParams.get('durable') === '1',
           );
           return;
         }
         if (req.method === 'GET' && url.pathname === '/v1/compute/artifacts/status') {
-          return okJson(await artifacts.getStatus(storageRoot, url.searchParams.get('sha256') ?? '', url.searchParams.get('uploadId') ?? undefined, url.searchParams.get('verify') === '1'));
+          return okJson(await artifacts.getStatus(storageRoot, url.searchParams.get('sha256') ?? '', url.searchParams.get('uploadId') ?? undefined, url.searchParams.get('verify') === '1', url.searchParams.get('durable') === '1'));
         }
         if (req.method === 'DELETE' && url.pathname === '/v1/compute/artifacts/partial') {
           await artifacts.deletePartial(storageRoot, url.searchParams.get('uploadId') ?? '');
@@ -1042,7 +1043,7 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
       expect(streamWlDetail.body.artifacts.some((a: any) => a.transferStatus === 'complete' && a.sha256 === bigSha)).toBe(true);
 
       // Destroy only the test origin copy and require recovery before disconnecting the peer.
-      await rm(join(haA!.storageRoot, 'cache', 'sha256', resultSha));
+      await rm(join(haA!.storageRoot, 'results', resultSha));
       const repaired = await nodeA!.client.downloadRaw(`/api/v1/compute/workloads/${streamWl.body.id}/artifacts/${resultSha}/download`);
       expect(repaired.status).toBe(200);
       expect(sha256Hex(repaired.data)).toBe(resultSha);
@@ -1079,7 +1080,10 @@ describe('Servix Compute Phase 4.1 — Autonomous Cooperation, Streaming Artifac
         expect(haB!.driver.activeCount()).toBe(0);
       }, 10_000, 200);
 
-      // A must have the verified result even while B is offline.
+      // No cache or online provider remains to satisfy this request.
+      for (const ha of [haA!, haB!]) {
+        await rm(join(ha.storageRoot, 'cache', 'sha256', resultSha), { force: true });
+      }
       const dl = await nodeA!.client.downloadRaw(`/api/v1/compute/workloads/${streamWl.body.id}/artifacts/${resultSha}/download`);
       expect(dl.status).toBe(200);
       expect(sha256Hex(dl.data)).toBe(resultSha);

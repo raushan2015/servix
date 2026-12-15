@@ -226,6 +226,18 @@ describe('Servix Compute Phase 4 Overload & Cooperative Scheduler', () => {
       measuredAt: new Date().toISOString(),
     };
 
+    const manualPeer = {
+      node: remote, resourceSharingEnabled: true, mode: 'manual' as const, consumptionEnabled: true,
+      automaticSchedulingEnabled: false, allowedProviders: [], localOverloaded: true,
+      minEstimatedBenefitMs: 500, networkMetrics: measuredLan,
+    };
+    const manualRequest = { ...req, trigger: 'manual' as const, targetInstallationId: 'node-b' };
+    expect(scoreCandidateNodes(manualRequest, [manualPeer]).selected?.installationId).toBe('node-b');
+    expect(scoreCandidateNodes(manualRequest, [{ ...manualPeer, consumptionEnabled: false }]).selected).toBeNull();
+    expect(scoreCandidateNodes(req, [{ ...manualPeer, automaticSchedulingEnabled: true }]).selected).toBeNull();
+    expect(scoreCandidateNodes({ ...manualRequest, trigger: 'plan' },
+      [{ ...manualPeer, mode: 'balanced_execution' }]).selected).toBeNull();
+
     const idleRes = scoreCandidateNodes(req, [
       { node: local, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: false, minEstimatedBenefitMs: 500 },
       { node: remote, resourceSharingEnabled: true, mode: 'automatic_assistance', consumptionEnabled: true, allowedProviders: [], localOverloaded: false, minEstimatedBenefitMs: 500, networkMetrics: measuredLan },

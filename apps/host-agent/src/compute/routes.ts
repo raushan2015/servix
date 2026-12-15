@@ -61,6 +61,7 @@ export function computeRoutes(deps: {
       return deps.inventory.collect({ approvedStoragePaths });
     },
 
+    'POST /v1/compute/protection/latency': async () => deps.protection.reportLocalLatency(),
     'GET /v1/compute/protection': async () => deps.protection.getSnapshot(),
 
     'POST /v1/compute/protection/evaluate': async ({ body }) => {
@@ -196,11 +197,12 @@ export function computeRoutes(deps: {
       approvedRoot(),
       url.searchParams.get('sha256') ?? '',
       url.searchParams.get('uploadId') ?? undefined,
-      url.searchParams.get('verify') === '1',
+      url.searchParams.get('verify') === '1', url.searchParams.get('durable') === '1',
     ),
     'PUT /v1/compute/artifacts/upload': async ({ req, url }) => artifacts.uploadStream({
       root: approvedRoot(),
       sha256: url.searchParams.get('sha256') ?? '',
+      durable: url.searchParams.get('durable') === '1',
       retainOutput: url.searchParams.get('retainOutput') === '1',
       uploadId: url.searchParams.get('uploadId') ?? '',
       offset: Number(url.searchParams.get('offset') ?? 0),
@@ -214,7 +216,7 @@ export function computeRoutes(deps: {
         approvedRoot(),
         url.searchParams.get('sha256') ?? '',
         Number(url.searchParams.get('offset') ?? 0),
-        res,
+        res, url.searchParams.get('durable') === '1',
       );
       return STREAMED;
     },

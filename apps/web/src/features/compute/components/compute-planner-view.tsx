@@ -2,6 +2,7 @@
 
 import type { ComputeWorkloadPlanView } from '@servix/types';
 import { useState } from 'react';
+import { useServerApi } from '@/lib/use-server-api';
 import { useMe } from '@/features/profile/api/queries';
 import { t } from '@/lib/i18n';
 import {
@@ -21,8 +22,9 @@ import { formatBytes } from '../compute-format';
 import { ComputeHeader } from './compute-header';
 
 export function ComputePlannerView() {
+  const { can } = useServerApi();
   const me = useMe().data;
-  const canPlan = me?.permissions.includes('compute:plans:manage') ?? false;
+  const canPlan = me?.permissions.includes('compute:plans:manage') && can('compute:plans:manage');
   const adaptersQ = useComputeAdapters();
   const plansQ = useComputePlans(20);
   const compQ = useComputeComparison();
@@ -348,7 +350,7 @@ export function ComputePlannerView() {
                   </div>
                 </div>
                 <p className="mt-[0.2rem] text-ink-3">
-                  {p.executionMode ?? 'distributed_isolated'} · {t('Partitions')}: {p.partitionCount} · {t('Duration')}: {p.actualDurationMs ?? '—'} ms · {t('Transferred')}: {formatBytes(p.totalTransferredBytes)} · {t('Checksum')}: {p.outputChecksumSha256?.slice(0, 12) ?? '—'}
+                  {p.executionMode === 'local_isolated' ? t('Local') : p.executionMode === 'distributed_isolated' ? t('Remote') : p.executionMode ?? '—'} · {t('Partitions')}: {p.partitionCount} · {t('Duration')}: {p.actualDurationMs ?? '—'} ms · {t('Transferred')}: {formatBytes(p.totalTransferredBytes)} · {t('Checksum')}: {p.outputChecksumSha256?.slice(0, 12) ?? '—'}
                 </p>
                 {(p.partitions?.length ?? 0) > 0 && (
                   <div className="mt-[0.4rem] space-y-[0.15rem] border-t border-line/60 pt-[0.35rem] font-mono text-[0.7rem] text-ink-3">

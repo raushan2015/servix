@@ -2,6 +2,7 @@
 
 import type { ComputeSchedulerConfigView, ComputeSchedulingMode } from '@servix/types';
 import { useState } from 'react';
+import { useServerApi } from '@/lib/use-server-api';
 import { useMe } from '@/features/profile/api/queries';
 import { t, tk } from '@/lib/i18n';
 import { useToggleResourceSharing } from '../api/actions/use-toggle-sharing';
@@ -19,8 +20,9 @@ const MODES: { id: ComputeSchedulingMode; labelKey: string }[] = [
 ];
 
 export function ComputeSchedulerView() {
+  const { can } = useServerApi();
   const me = useMe().data;
-  const canManage = me?.permissions.includes('compute:scheduler:manage') ?? false;
+  const canManage = me?.permissions.includes('compute:scheduler:manage') && can('compute:scheduler:manage');
   const cfgQ = useComputeSchedulerConfig();
   const overloadQ = useComputeOverload();
   const updateMut = useUpdateComputeScheduler();

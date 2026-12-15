@@ -1,5 +1,5 @@
 import type { ComputeDiagnosticTemplate, ComputeProtectionState, ComputeSchedulingMode } from '@servix/types';
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { usePolicyField } from './use-policy-field';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/app-header';
@@ -107,7 +107,13 @@ function protectionTone(s: ComputeProtectionState): StatusTone {
 
 export function ComputeView() {
   const { serverId, server, activePeer, isRemotePeer } = useCurrentServer();
-  const { can } = useMobileServerApi(serverId);
+  const { can, scopeId } = useMobileServerApi(serverId);
+  // Native alerts can outlive the screen or a switch to another peer.
+  const activeScope = useRef<string | null>(scopeId);
+  useLayoutEffect(() => {
+    activeScope.current = scopeId;
+    return () => { activeScope.current = null; };
+  }, [scopeId]);
   const me = useMe(serverId).data;
   const targetName = isRemotePeer ? (activePeer?.displayName ?? t('Remote Server')) : server.name;
 
@@ -154,8 +160,9 @@ export function ComputeView() {
       toggleSharingMut.mutate({ resourceSharingEnabled: true, drainAction: 'drain' });
       return;
     }
-    const disable = (drainAction: 'drain' | 'reclaim') =>
-      toggleSharingMut.mutate({ resourceSharingEnabled: false, drainAction });
+    const disable = (drainAction: 'drain' | 'reclaim') => {
+      if (activeScope.current === scopeId) toggleSharingMut.mutate({ resourceSharingEnabled: false, drainAction });
+    };
     Alert.alert(
       t('Disable Cooperative Resource Sharing'),
       t('Stopping resource sharing rejects all new incoming peer workloads and stops outgoing offloading while preserving ordinary local execution. Reclaim active shared workloads immediately or let them finish cleanly?'),
@@ -173,7 +180,7 @@ export function ComputeView() {
   const canCancelWl = (!me || hasPermission(me, 'compute:workloads:cancel')) && can('compute:workloads:cancel');
 
   const policy = policyQ.data?.policy;
-  const policyKey = JSON.stringify([serverId, policy?.policyRevision]);
+  const policyKey = JSON.stringify([scopeId, policy?.policyRevision]);
   const [enabled, setEnabled] = usePolicyField(policyKey, policy ? policy.enabled : false);
   const [maxCpuStr, setMaxCpuStr] = usePolicyField(policyKey, policy ? String(policy.maxCpuMillicores || 1000) : '1000');
   const [maxMemMibStr, setMaxMemMibStr] = usePolicyField(policyKey, policy ? String(Math.max(256, Math.round(policy.maxMemoryBytes / (1024 * 1024)))) : '1024');
@@ -672,7 +679,7 @@ export function ComputeView() {
                     <StatusPill label={`${p.chosenPlan} (${p.state})`} tone={p.state === 'completed' ? 'success' : p.state === 'running' ? 'info' : 'warning'} />
                   </View>
                   <Text style={styles.metaText}>
-                    {p.adapterId ?? 'custom'} · {p.executionMode ?? 'distributed_isolated'} · {t('Partitions')}: {p.partitionCount} · {t('Transferred')}: {fmtBytes(p.totalTransferredBytes)} · {p.actualDurationMs ?? '—'} ms
+                    {p.adapterId ?? 'custom'} · {p.executionMode === 'local_isolated' ? t('Local') : p.executionMode === 'distributed_isolated' ? t('Remote') : p.executionMode ?? '—'} · {t('Partitions')}: {p.partitionCount} · {t('Transferred')}: {fmtBytes(p.totalTransferredBytes)} · {p.actualDurationMs ?? '—'} ms
                   </Text>
                   {(p.state === 'running' || p.state === 'planned' || p.state === 'aggregating') && canManageSched ? (
                     <View style={styles.statusRow}>
@@ -723,7 +730,7 @@ export function ComputeView() {
                     {m.sourceInstallationId.slice(0, 8)} → {m.destinationInstallationId.slice(0, 8)} · {m.targetKind} · {fmtBytes(m.stateBytesTransferred)}
                   </Text>
                   {m.error || m.reason ? <Text style={styles.metaText}>{m.error ?? m.reason}</Text> : null}
-                  {!['completed', 'failed', 'cancelled', 'rolled_back', 'preflight_failed'].includes(m.state) ? (
+                  {['planned', 'preflight_passed', 'reserving', 'transferring', 'verifying_destination'].includes(m.state) ? (
                     <View style={styles.statusRow}>
                       <Button label={t('Cancel Migration')} variant="secondary" onPress={() => cancelMigMut.mutate(m.id)} />
                     </View>

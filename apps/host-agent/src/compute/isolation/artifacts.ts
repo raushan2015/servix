@@ -186,7 +186,7 @@ export async function stageArtifacts(root: string, inputs: string, items: InputA
 export async function collectOutputManifest(
   outputs: string,
   limit: number,
-  opts?: { includeContent?: boolean; maxContentBytes?: number; cacheRoot?: string; maxCacheBytes?: number },
+  opts?: { includeContent?: boolean; maxContentBytes?: number; cacheRoot?: string; maxCacheBytes?: number; durable?: boolean },
 ) {
   const files: OutputArtifact[] = [];
   const store = opts?.cacheRoot ? new ComputeArtifactStore() : null;
@@ -231,7 +231,7 @@ export async function collectOutputManifest(
         artifact.dataBase64 = Buffer.concat(chunks).toString('base64');
       } else if (store && opts?.cacheRoot && opts?.includeContent !== undefined && sizeBytes > 0) {
         // Large outputs (or explicit cache requests) stream into disk-backed CAS instead of RAM/DB blobs
-        await store.cacheLocalFileStreaming(opts.cacheRoot, path, shaHex, opts.maxCacheBytes ?? 2 * 1024 ** 3);
+        await store.cacheLocalFileStreaming(opts.cacheRoot, path, shaHex, opts.maxCacheBytes ?? 2 * 1024 ** 3, opts.durable);
         artifact.storageRef = `agent-sha256:${shaHex}`;
       }
       files.push(artifact);

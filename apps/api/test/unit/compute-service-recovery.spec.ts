@@ -34,7 +34,7 @@ function replicas() {
     bus: { emit: vi.fn() },
     log: { warn: vi.fn() },
     scheduler: {
-      ensureConfig: async () => ({ resourceSharingEnabled: true, serviceReplicationEnabled: true }),
+      ensureConfig: async () => ({ resourceSharingEnabled: true, serviceReplicationEnabled: true, mode: 'balanced_execution', consumptionEnabled: true, automaticSchedulingEnabled: true, allowedProviders: [] }),
     },
     identityService: { ensureIdentity: async () => ({}) },
     poolQuery: { runForOrg: async () => ({ nodes: [] }) },
@@ -258,11 +258,13 @@ it('returns a known response exactly once if recording routing metrics loses its
   updates.update.mockResolvedValue({}).mockRejectedValueOnce(new Error('metrics acknowledgement lost'));
   const lb = Object.assign(Object.create(ComputeServiceLoadBalancerService.prototype), {
     prisma: controller.prisma, identityService: controller.identityService, rrCounter: 0,
+    latency: { record: vi.fn() },
     localLoopbackRequest: vi.fn(async () => ({ statusCode: 200, body: 'accepted' })),
     syncRoutingTable: vi.fn().mockResolvedValue({}),
   });
   await expect(lb.routeHttpRequest('org', 'svc', { path: '/' })).resolves.toMatchObject({ body: 'accepted' });
   expect(lb.localLoopbackRequest).toHaveBeenCalledTimes(1);
+  expect(lb.latency.record).toHaveBeenCalledTimes(1);
   expect(updates.update).toHaveBeenCalledTimes(1);
   expect(lb.syncRoutingTable).not.toHaveBeenCalled();
 });

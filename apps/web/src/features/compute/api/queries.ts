@@ -28,9 +28,10 @@ import { LIVE, qk } from '@/lib/query-keys';
 import { useServerApi } from '@/lib/use-server-api';
 
 /** Aggregate resource pool visible to the local installation (always local-origin). */
-export function useComputePool() {
+export function useComputePool(enabled = true) {
   return useQuery({
     queryKey: qk.compute.pool,
+    enabled,
     queryFn: () => api<ComputeAggregatePoolView>('/compute/pool'),
     refetchInterval: LIVE,
   });

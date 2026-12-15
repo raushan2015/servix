@@ -1,3 +1,4 @@
+import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { randomUUID } from 'node:crypto';
 import { HttpException, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { ComputeWorkload } from '@servix/database';
@@ -590,7 +591,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         const view = mapWorkload(wl);
         const targetId = opts?.targetHint ?? wl.executionInstallationId;
         const effectiveTrigger =
-          wl.isPartition && targetId ? 'plan' : (opts?.trigger ?? (overload.state === 'overloaded' ? 'overload' : 'submission'));
+          targetId ? (wl.isPartition ? 'plan' : 'manual') : (opts?.trigger ?? (overload.state === 'overloaded' ? 'overload' : 'submission'));
         const placement = await this.scheduler.selectDestination({
           orgId,
           workload: view,
@@ -2051,13 +2052,10 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
 
     const orgId = ctx.identity.organizationId;
     const cfg = await this.scheduler.ensureConfig(orgId);
-    if (!cfg.resourceSharingEnabled || !cfg.workStealingEnabled || !cfg.consumptionEnabled || cfg.mode === 'disabled') {
+    if (!cfg.workStealingEnabled || !canConsumeRemote(cfg, authenticatedPeerInstallId)) {
       return { claimed: [] };
     }
     if (input.expectedConfigRevision != null && input.expectedConfigRevision !== cfg.configRevision) {
-      return { claimed: [] };
-    }
-    if (cfg.allowedProviders.length > 0 && !cfg.allowedProviders.includes(authenticatedPeerInstallId)) {
       return { claimed: [] };
     }
 

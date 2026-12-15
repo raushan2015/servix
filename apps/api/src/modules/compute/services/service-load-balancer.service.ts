@@ -1,3 +1,4 @@
+import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -8,6 +9,7 @@ import type { ComputeRoutingStateView } from '@servix/types';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { badRequest, conflict, notFound, problem } from '../../../core/errors/problem.js';
 import { ConnectIdentityService } from '../../connect/shared/connect-identity.service.js';
+import { LocalLatencyMonitor } from './local-latency-monitor.js';
 import { PeerClientService } from '../../connect/shared/peer-client.service.js';
 
 const exec = promisify(execFile);
@@ -119,6 +121,7 @@ export class ComputeServiceLoadBalancerService {
     private readonly prisma: PrismaService,
     private readonly identityService: ConnectIdentityService,
     private readonly peerClient: PeerClientService,
+    private readonly latency: LocalLatencyMonitor,
   ) {}
 
   async syncRoutingTable(orgId: string, serviceId: string): Promise<ComputeRoutingStateView> {
@@ -129,14 +132,14 @@ export class ComputeServiceLoadBalancerService {
       }),
       this.prisma.computeSchedulerConfig.findUnique({
         where: { organizationId: orgId },
-        select: { routingBackend: true, resourceSharingEnabled: true, serviceLoadBalancingEnabled: true },
       }),
     ]);
     if (!svc) throw notFound('Registered compute service');
 
     const now = new Date();
-    const allowRemote = cfg?.resourceSharingEnabled && cfg.serviceLoadBalancingEnabled;
-    const routingReplicas = svc.replicas.map(r => svc.enabled && (r.isLocal || allowRemote) &&
+    const allowRemote = (id: string) => cfg?.serviceLoadBalancingEnabled && cfg.serviceReplicationEnabled &&
+      canConsumeRemote(cfg, id, false) && (!svc.allowedDestinations.length || svc.allowedDestinations.includes(id));
+    const routingReplicas = svc.replicas.map(r => svc.enabled && (r.isLocal || allowRemote(r.installationId)) &&
       r.leaseExpiresAt && r.leaseExpiresAt > now && r.weight > 0 ? r : { ...r, weight: 0, healthStatus: 'unhealthy' });
     const healthyEndpoints = routingReplicas
       .filter((r) => r.state === 'healthy' && r.healthStatus === 'healthy')
@@ -253,9 +256,9 @@ export class ComputeServiceLoadBalancerService {
     if (!svc) throw notFound('Registered compute service');
     if (!svc.enabled) throw conflict('SERVICE_DISABLED', 'Service is disabled');
 
-    const allowRemoteRouting = Boolean(cfg?.resourceSharingEnabled && cfg?.serviceLoadBalancingEnabled);
     const candidates: SelectableEndpoint[] = svc.replicas
-      .filter((r) => (r.isLocal || allowRemoteRouting) && r.leaseExpiresAt && r.leaseExpiresAt > new Date())
+      .filter((r) => (r.isLocal || (cfg?.serviceLoadBalancingEnabled && cfg.serviceReplicationEnabled &&
+        canConsumeRemote(cfg, r.installationId, false) && (!svc.allowedDestinations.length || svc.allowedDestinations.includes(r.installationId)))) && r.leaseExpiresAt && r.leaseExpiresAt > new Date())
       .map((r) => ({
         replicaId: r.id,
         installationId: r.installationId,
@@ -329,6 +332,7 @@ export class ComputeServiceLoadBalancerService {
         }
 
         const latencyMs = Math.max(1, Math.round(performance.now() - started));
+        if (chosen.isLocal) this.latency.record(serviceId, statusCode, latencyMs, svc.targetLatencyMs);
         const newAvg =
           chosen.avgLatencyMs == null ? latencyMs : Math.round((chosen.avgLatencyMs * 0.7 + latencyMs * 0.3) * 10) / 10;
         const isErr = statusCode >= 500;
@@ -354,6 +358,7 @@ export class ComputeServiceLoadBalancerService {
           body: respBody,
         };
       } catch (err) {
+        if (chosen.isLocal) this.latency.record(serviceId, 503, 0, svc.targetLatencyMs);
         await this.prisma.computeServiceReplica.update({
           where: { id: chosen.replicaId },
           data: {

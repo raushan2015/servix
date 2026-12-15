@@ -1,3 +1,4 @@
+import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type {
@@ -169,10 +170,8 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
 
     const sharingAllowSplit =
       input.distributionStrategy !== 'local_only' && input.dataLocality !== 'strict_local' &&
-      cfg.resourceSharingEnabled &&
+      canConsumeRemote(cfg) &&
       cfg.partitioningEnabled &&
-      cfg.consumptionEnabled &&
-      cfg.mode !== 'disabled' &&
       analysis.capabilities.includes('remotely_executable');
     const partitionable = analysis.capabilities.includes('partitionable') && cfg.partitioningEnabled;
 
@@ -192,7 +191,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
     const netByInstall = new Map<string, ReturnType<ComputeNetworkMonitorService['getPeerMetrics']>>();
     await Promise.allSettled(
       peers
-        .filter((p) => sharingAllowSplit && p.availabilityStatus === 'online')
+        .filter((p) => sharingAllowSplit && canConsumeRemote(cfg, p.peerInstallationId) && p.availabilityStatus === 'online')
         .map(async (p) => {
           const cur = this.networkMonitor.getPeerMetrics(p);
           if (cur.networkConfidence === 'unknown' || cur.networkConfidence === 'estimated') {
@@ -209,7 +208,7 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
         const confidence = resolveNetworkConfidence(net) as NetworkConfidence;
         const cpu = Math.min(input.cpuMillicores, Math.max(500, n.inventory?.cpu.effectiveMillicores ?? 1000));
         const feasible =
-          sharingAllowSplit &&
+          sharingAllowSplit && canConsumeRemote(cfg, n.installationId) &&
           n.connectionState === 'online' &&
           !n.stale &&
           n.contributionEnabled &&
@@ -1680,7 +1679,11 @@ export class ComputeLogicalWorkloadService implements OnModuleInit {
       adapterVersion: r.adapterVersion,
       operation: r.operation,
       chosenPlan: r.chosenPlan as ComputeExecutionPlanKind,
-      executionMode: (r.executionMode as 'distributed_isolated' | 'local_reference_verification') ?? 'distributed_isolated',
+      // The stored execution mode selects the runner, not where it actually ran.
+      executionMode: r.executionMode === 'local_reference_verification' ? 'local_reference_verification'
+        : r.measuredDistributedMs != null ? 'distributed_isolated'
+        : r.measuredLocalBaselineMs != null || r.chosenPlan === 'local_only' ? 'local_isolated'
+        : undefined,
       partitionStrategy: r.partitionStrategy as ComputePartitionStrategyKind,
       aggregationStrategy: r.aggregationStrategy as ComputeAggregationStrategyKind,
       compatible: r.compatible,

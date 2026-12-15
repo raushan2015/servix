@@ -1,3 +1,4 @@
+import * as host from '../src/host-cmd.js';
 import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,6 +61,59 @@ describe('managed workload protection', () => {
     bootstrap.mockRestore();
     return engine;
   }
+
+  it('checks every configured critical service in one call and preserves local work if health is uncertain', async () => {
+    const docker = fakeExecutor('docker', 'local', 'incoming');
+    const handles = docker.listActive;
+    docker.listActive = () => handles().map(h => ({ ...h, selfOrigin: h.allocationId === 'local' }));
+    const engine = await makeEngine(new ComputeWorkloadRegistry([docker]));
+    const services = Array.from({ length: 32 }, (_, i) => 'app-' + i + '.service');
+    Object.assign(engine, { policy: { ...Reflect.get(engine, 'policy'), enabled: true, criticalServices: services } });
+    const systemctl = vi.spyOn(host, 'hostCmd').mockResolvedValue({
+      code: 0, out: 'active\n'.repeat(31) + 'failed\n', err: '',
+    });
+    const healthy = { productionCpuPct: 10, availableMemoryBytes: 32 * 1024 ** 3,
+      cpuPressureAvg10: 0, memoryPressureAvg10: 0, ioPressureAvg10: 0 };
+    expect(await engine.evaluateOnce(healthy)).toMatchObject({ state: 'critical', unhealthyServices: [services[31]] });
+    expect(systemctl).toHaveBeenCalledWith(['systemctl', 'is-active', '--', ...services], 2000);
+    expect(docker.listActive().map(h => h.allocationId)).toEqual(['local']);
+    systemctl.mockResolvedValue({ code: 1, out: '', err: 'unavailable' });
+    expect(await engine.evaluateOnce(healthy)).toMatchObject({ criticalServicesHealthy: false });
+  });
+
+  it('reclaims foreign jobs on local application latency and retains the guard during healthy CPU samples', async () => {
+    const docker = fakeExecutor('docker', 'local', 'incoming');
+    const handles = docker.listActive;
+    docker.listActive = () => handles().map(h => ({ ...h, selfOrigin: h.allocationId === 'local' }));
+    const engine = await makeEngine(new ComputeWorkloadRegistry([docker]));
+    Object.assign(engine, {
+      policy: { ...Reflect.get(engine, 'policy'), enabled: true, maxCpuMillicores: 500, maxStorageBytes: 1000,
+        maxMemoryBytes: 1000, maxPids: 60, recoveryStabilizationSec: 15 },
+      state: 'normal', lastAppliedEnforcement: { verified: true },
+    });
+    await engine.syncSharingState({ resourceSharingEnabled: true, configRevision: 2 });
+    const spec = { selfOrigin: false, cpuMillicores: 100, memoryBytes: 100, maxStorageBytes: 200, pidsLimit: 10 };
+    expect(engine.allowsWorkload(spec as never)).toBe(true);
+    await engine.reportLocalLatency();
+    expect(docker.listActive().map(h => h.allocationId)).toEqual(['local']);
+    await engine.evaluateOnce({ productionCpuPct: 10, availableMemoryBytes: 8 * 1024 ** 3,
+      cpuPressureAvg10: 0, memoryPressureAvg10: 0, ioPressureAvg10: 0 });
+    expect(engine.getSnapshot().state).toBe('restricted');
+    expect(engine.allowsWorkload(spec as never)).toBe(false);
+    expect(engine.allowsWorkload({ ...spec, selfOrigin: true } as never)).toBe(true);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16_000);
+    expect(engine.allowsWorkload(spec as never)).toBe(true);
+  });
+
+  it('never raises a small parent quota when pressure requires throttling', async () => {
+    const engine = await makeEngine(new ComputeWorkloadRegistry([]));
+    Object.assign(engine, { state: 'normal', currentSharedCpuBudgetMillicores: 500,
+      policy: { ...Reflect.get(engine, 'policy'), enabled: true, maxCpuMillicores: 50, minCpuHeadroomPct: 25 } });
+    const adjust = vi.spyOn(cgroups, 'adjustParentCpuQuota').mockResolvedValue(true);
+    await engine.evaluateOnce({ productionCpuPct: 75, availableMemoryBytes: 8 * 1024 ** 3,
+      cpuPressureAvg10: 0, memoryPressureAvg10: 0, ioPressureAvg10: 0 });
+    expect(adjust).toHaveBeenCalledWith(50);
+  });
 
   it('reclaims only contributed work and rejects stale sharing revisions', async () => {
     const docker = fakeExecutor('docker', 'local', 'incoming');

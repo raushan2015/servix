@@ -428,7 +428,7 @@ export class ComputeArtifactTransferService {
 
   private async ensureOriginCopy(orgId: string, producer: string | null, sha256: string, size: number) {
     const status = await this.hostAgent.get<{ cached: boolean; sizeBytes: number }>(
-      `/v1/compute/artifacts/status?sha256=${encodeURIComponent(sha256)}&verify=1`,
+      `/v1/compute/artifacts/status?sha256=${encodeURIComponent(sha256)}&verify=1&durable=1`,
     );
     if (status.cached && status.sizeBytes === size) return;
     const peer = producer && await this.prisma.connectPeer.findFirst({
@@ -466,7 +466,7 @@ export class ComputeArtifactTransferService {
     }
     if (art.storageRef?.startsWith('origin-cas:') || !identity || !execId || execId === identity.installationId) {
       toRes.setHeader('content-disposition', `attachment; filename="${art.relativePath.split('/').pop() || 'artifact.bin'}"`);
-      await this.hostAgent.download(`/v1/compute/artifacts/download?sha256=${encodeURIComponent(sha256)}&offset=0`, toRes);
+      await this.hostAgent.download(`/v1/compute/artifacts/download?sha256=${encodeURIComponent(sha256)}&durable=1&offset=0`, toRes);
       return;
     }
 
@@ -488,13 +488,13 @@ export class ComputeArtifactTransferService {
       this.prisma.connectPeer.findFirstOrThrow({ where: { id: peerId, organizationId: orgId, trustStatus: 'trusted' } }),
     ]);
     const qs = new URLSearchParams({
-      sha256, retainOutput: '1', uploadId: `result-${randomUUID()}`, offset: '0', totalBytes: String(size), maxBytes: String(size),
+      sha256, retainOutput: '1', durable: '1', uploadId: `result-${randomUUID()}`, offset: '0', totalBytes: String(size), maxBytes: String(size),
     });
     await this.readPeerOutput(identity, peer, sha256, size, async (stream) => {
-      const saved = await this.hostAgent.streamPut<{ complete: boolean; retained: boolean; sha256: string; sizeBytes: number }>(
+      const saved = await this.hostAgent.streamPut<{ complete: boolean; retained: boolean; durable: boolean; sha256: string; sizeBytes: number }>(
         `/v1/compute/artifacts/upload?${qs.toString()}`, stream, String(size),
       );
-      if (!saved.complete || !saved.retained || saved.sha256 !== sha256 || saved.sizeBytes !== size) {
+      if (!saved.complete || !saved.retained || !saved.durable || saved.sha256 !== sha256 || saved.sizeBytes !== size) {
         throw new Error('Origin did not confirm the verified output');
       }
     });
@@ -634,7 +634,7 @@ export class ComputeArtifactTransferService {
       await this.ensureOriginCopy(orgId, execId, sha256, Number(art.sizeBytes));
     }
     if (art.storageRef?.startsWith('origin-cas:') || !identity || !execId || execId === identity.installationId) {
-      const stream = await this.hostAgent.streamGet(`/v1/compute/artifacts/download?sha256=${encodeURIComponent(sha256)}&offset=0`);
+      const stream = await this.hostAgent.streamGet(`/v1/compute/artifacts/download?sha256=${encodeURIComponent(sha256)}&durable=1&offset=0`);
       for await (const c of stream) {
         const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
         total += buf.length;

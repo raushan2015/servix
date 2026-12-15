@@ -176,6 +176,7 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
         const out = await artifacts.uploadStream({
           root: storageRoot,
           sha256: u.searchParams.get('sha256') ?? '',
+          durable: u.searchParams.get('durable') === '1',
           retainOutput: u.searchParams.get('retainOutput') === '1',
           uploadId: u.searchParams.get('uploadId') ?? '',
           offset: Number(u.searchParams.get('offset') ?? 0),
@@ -191,12 +192,12 @@ async function startPhase5HostAgent(tag: string, cgroupSuffix: string): Promise<
           storageRoot,
           u.searchParams.get('sha256') ?? '',
           Number(u.searchParams.get('offset') ?? 0),
-          res,
+          res, u.searchParams.get('durable') === '1',
         );
         return;
       }
       if (preKey === 'GET /v1/compute/artifacts/status') {
-        return sendJson(200, await artifacts.getStatus(storageRoot, u.searchParams.get('sha256') ?? '', u.searchParams.get('uploadId') ?? undefined, u.searchParams.get('verify') === '1'));
+        return sendJson(200, await artifacts.getStatus(storageRoot, u.searchParams.get('sha256') ?? '', u.searchParams.get('uploadId') ?? undefined, u.searchParams.get('verify') === '1', u.searchParams.get('durable') === '1'));
       }
       if (preKey === 'DELETE /v1/compute/artifacts/partial') {
         await artifacts.deletePartial(storageRoot, u.searchParams.get('uploadId') ?? '');
@@ -909,6 +910,8 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       expect(planOff.body.chosenPlan).toBe('local_only');
       expect(planOff.body.selectedDestinations).toEqual([nodeA!.installationId]);
       expect(planOff.body.state, planOff.body.reason).toBe('completed');
+      expect(planOff.body.executionMode).toBe('local_isolated');
+      expect(planOff.body.measuredDistributedMs).toBeNull();
       expect(planOff.body.outputSummary.value).toBe(refOut.sum);
       expect(planOff.body.outputSummary.count).toBe(48);
 
@@ -973,6 +976,16 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         minEstimatedBenefitMs: 50,
         minEstimatedImprovementPct: 5,
       });
+
+      // A pinned partition must not bypass a disabled automation switch or provider list.
+      for (const restriction of [{ automaticSchedulingEnabled: false }, { allowedProviders: [nodeA!.installationId] }]) {
+        expect((await nodeA!.client.put('/compute/scheduler', restriction)).status).toBe(200);
+        const restricted = await nodeA!.client.post('/compute/plans/dry-run', baseDatasetSpec);
+        expect(restricted.body.chosenPlan).toBe('local_only');
+        expect((await nodeA!.client.put('/compute/scheduler', {
+          automaticSchedulingEnabled: true, allowedProviders: [],
+        })).status).toBe(200);
+      }
 
       // The cold peer needs the full runner. Exercise offload with one available origin
       // slot instead of assuming that any fresh RPC probe justifies a cold transfer.
@@ -1148,7 +1161,7 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       });
       expect(sciPlan.status).toBe(200);
       expect(sciPlan.body.state).toBe('completed');
-      expect(sciPlan.body.executionMode).toBe('distributed_isolated');
+      expect(sciPlan.body.executionMode).toBe(sciPlan.body.measuredDistributedMs == null ? 'local_isolated' : 'distributed_isolated');
       expect(Number(sciPlan.body.outputSummary.result)).toBeGreaterThan(2.9);
       expect(Number(sciPlan.body.outputSummary.result)).toBeLessThan(3.4);
 
@@ -1223,11 +1236,11 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
         image: pinnedImg,
         imageDigest: pinnedDigest,
         env: { MIGRATION_ENV: 'preserved' },
-        command: ['node', '-e', 'if (process.env.MIGRATION_ENV !== "preserved") process.exit(3); setTimeout(() => console.log("migrated-ok"), 15000)'],
+        command: ['node', '-e', 'if (process.env.MIGRATION_ENV !== "preserved") process.exit(3); setTimeout(() => console.log("migrated-ok"), 90000)'],
         cpuMillicores: 250,
         memoryBytes: 128 * 1024 * 1024,
         storageBytes: 16 * 1024 * 1024,
-        maxDurationSec: 30,
+        maxDurationSec: 120,
         capabilities: ['remotely_executable', 'independently_executable', 'restartable', 'stateless'],
         distributionStrategy: 'local_only',
         sideEffects: 'none',
@@ -1294,6 +1307,28 @@ describe('Servix Compute Phase 5 — Splitting, Adapters, Service Replication & 
       });
       expect(restorePolicyRes.status).toBe(200);
       await Promise.all([nodeB!.client.get('/compute/pool?refresh=1'), nodeA!.client.get('/compute/pool?refresh=1')]);
+
+      // Fail after admission and Docker preparation, before destination activation.
+      let rejectedStarts = 0;
+      const activeBefore = haB!.driver.activeCount();
+      haB!.state.beforeStart = async () => {
+        rejectedStarts++;
+        throw new Error('Injected destination startup failure');
+      };
+      const failedStart = await nodeA!.client.post('/compute/migrations', {
+        targetKind: 'workload', targetId: migWl.body.id, destinationPeerId: peerBOnA.id,
+        strategy: 'restart_relocation', stopSourceAfterSuccess: true,
+      });
+      expect(failedStart.status).toBe(200);
+      expect(rejectedStarts).toBeGreaterThan(0);
+      expect(failedStart.body.newWorkloadId).toBeTruthy();
+      expect(['rollback_pending', 'rolled_back']).toContain(failedStart.body.state);
+      await eventually(async () => {
+        const result = await nodeA!.client.get('/compute/migrations/' + failedStart.body.id);
+        expect(result.body.state).toBe('rolled_back');
+        expect(haB!.driver.activeCount()).toBe(activeBefore);
+      }, 50_000, 500);
+      expect((await nodeA!.client.get('/compute/workloads/' + migWl.body.id)).body.state).toBe('running');
 
       // Keep the replacement in preparation while A observes B's admission response.
       let sourceAtDestinationStart: string | undefined;

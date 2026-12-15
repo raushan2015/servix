@@ -2,6 +2,7 @@
 
 import type { ComputeMigrationDryRunView, ComputeMigrationStrategy } from '@servix/types';
 import { useState } from 'react';
+import { useServerApi } from '@/lib/use-server-api';
 import { useMe } from '@/features/profile/api/queries';
 import { t } from '@/lib/i18n';
 import { useCancelMigration, useDryRunMigration, useExecuteMigration } from '../api/actions/use-phase5-actions';
@@ -17,11 +18,12 @@ const STRATEGY_OPTIONS: Array<{ value: ComputeMigrationStrategy; supported: bool
 ];
 
 export function ComputeMigrationsView() {
+  const { can, isRemote } = useServerApi();
   const me = useMe().data;
-  const canManage = me?.permissions.includes('compute:migrations:manage') ?? false;
+  const canManage = me?.permissions.includes('compute:migrations:manage') && can('compute:migrations:manage');
   const migrationsQ = useComputeMigrations(50);
   const workloadsQ = useComputeWorkloads(50);
-  const poolQ = useComputePool();
+  const poolQ = useComputePool(!isRemote);
 
   const dryRunMut = useDryRunMigration();
   const execMut = useExecuteMigration();
@@ -80,7 +82,7 @@ export function ComputeMigrationsView() {
         subtitle={t('Verify compatibility and execute fenced restart-based relocation across connected peers. CRIU checkpoint, stopped-container, and live/cold VM migration remain disabled in this release.')}
       />
 
-      {canManage && (
+      {canManage && !isRemote && (
         <div className="rounded-card border border-line bg-panel p-[1rem]">
           <h2 className="text-[0.95rem] font-semibold text-white">{t('Plan or Execute Workload Migration')}</h2>
           <p className="mt-[0.2rem] text-[0.75rem] text-ink-3">
@@ -198,7 +200,7 @@ export function ComputeMigrationsView() {
                 </strong>
                 <div className="flex items-center gap-[0.45rem]">
                   <span className="font-mono text-[0.72rem] text-brand-2">{m.state}</span>
-                  {canManage && !['completed', 'failed', 'cancelled', 'rolled_back', 'preflight_failed'].includes(m.state) && (
+                  {canManage && ['planned', 'preflight_passed', 'reserving', 'transferring', 'verifying_destination'].includes(m.state) && (
                     <button
                       type="button"
                       onClick={() => cancelMut.mutate(m.id)}

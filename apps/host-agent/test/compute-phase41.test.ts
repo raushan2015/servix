@@ -77,6 +77,27 @@ describe('Servix Compute Phase 4.1 — Host Agent Artifact Store & Image Prepara
     expect((await store.getStatus(root, sha256('123456'), 'partial-1')).partialBytes).toBe(0);
   });
 
+  it('keeps durable origin results outside both caches and accounts for them after restart', async () => {
+    const put = async (value: string, durable = false) => {
+      const req = new PassThrough();
+      req.end(value);
+      return new ComputeArtifactStore().uploadStream({
+        root, req, sha256: sha256(value), uploadId: 'new-result', totalBytes: value.length,
+        offset: 0, maxCacheBytes: 8, maxUploadBytes: 8, retainOutput: durable, durable,
+      });
+    };
+    await expect(put('abcde', true)).resolves.toMatchObject({ complete: true, durable: true });
+    const path = join(root, 'results', sha256('abcde'));
+    await utimes(path, new Date(0), new Date(0));
+    await rm(join(root, 'cache'), { recursive: true });
+    await put('abc');
+    await expect(put('more')).rejects.toThrow(/capacity/);
+    const store = new ComputeArtifactStore();
+    expect((await store.getStatus(root, sha256('abcde'))).cached).toBe(false);
+    expect((await store.getStatus(root, sha256('abcde'), undefined, true, true)).cached).toBe(true);
+    await expect(put('abcde', true)).resolves.toMatchObject({ durable: true });
+  });
+
   it('reserves retained results across restarts, deduplication and eviction pressure', async () => {
     const put = (body: string, retainOutput = false) => {
       const req = new PassThrough();

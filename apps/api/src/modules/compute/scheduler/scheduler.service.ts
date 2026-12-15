@@ -1,3 +1,4 @@
+import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { Injectable } from '@nestjs/common';
 import type { ComputeSchedulerConfig } from '@servix/database';
 import type {
@@ -516,7 +517,8 @@ export class ComputeSchedulerService {
     const peers = await this.prisma.connectPeer.findMany({ where: { organizationId: opts.orgId, trustStatus: 'trusted' } });
     if (opts.refreshPeers !== false) {
       await Promise.allSettled(
-        peers.filter((p) => p.availabilityStatus === 'online').map((p) => this.networkMonitor.maybeProbePeer(identity, p)),
+        peers.filter((p) => p.availabilityStatus === 'online' && canConsumeRemote(cfg, p.peerInstallationId))
+          .map((p) => this.networkMonitor.maybeProbePeer(identity, p)),
       );
     }
     const netByInstall = new Map(peers.map((p) => [p.peerInstallationId, this.networkMonitor.getPeerMetrics(p)]));
