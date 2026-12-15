@@ -3,11 +3,11 @@ import { defineCliTool, type ParsedOutput } from '../cli-types.js';
 import { clip, json, plain, toolLine } from './parse-util.js';
 
 /**
- * The Hermes Servix was tried with (v0.23.6): what an install brings when Hermes's newest release cannot be
+ * The Hermes Servix was tried with (v1.0.4): what an install brings when Hermes's newest release cannot be
  * asked for. Otherwise an install brings that newest release — the one the card names — so a Hermes just installed
  * is not shown as out of date.
  */
-export const HERMES_COMMIT = 'a6d60eda2aa6d0bf59189a79647ca8e35600a141';
+export const HERMES_COMMIT = '3158e0779add50282a6fa69e16e4eb2a26a9a623';
 
 /** Unprivileged OS account that owns and runs the Servix-managed Hermes runtime. */
 export const HERMES_RUN_USER = 'servix-hermes';
@@ -170,7 +170,10 @@ const DIRECT_PY = [
   'from hermes_cli.stream_json import StreamJsonEmitter',
   'from persistence_assembly import open_persistence, profile_scope',
   'from run_agent import AIAgent',
-  'from tools.mcp.lifecycle import shutdown_mcp_servers',
+  'try:',
+  '    from tools.mcp.runtime import shutdown_mcp_servers',
+  'except ImportError:',
+  '    from tools.mcp.lifecycle import shutdown_mcp_servers',
   'meta = json.loads(sys.argv[2])',
   'query = sys.stdin.read()',
   'cfg = load_config() or {}',
@@ -247,7 +250,7 @@ const HEADLESS_SCRIPT = [
   `py=$(node -e 'process.stdout.write(JSON.parse(process.argv[1])[0]||"")' "$rc")`,
   `inst=$(node -e 'const j=JSON.parse(process.argv[1]);const s=j.join(" ");const k="sys.path.insert(0, ";const i=s.indexOf(k);if(i<0)process.exit(1);const q=s[i+k.length];const e=s.indexOf(q,i+k.length+1);process.stdout.write(s.slice(i+k.length+1,e))' "$rc")`,
   `base="\${HOST_HERMES_DIR:-$([ "$(uname -s)" = Darwin ] && echo /usr/local/var/servix/hermes || { [ -d /mnt/user/appdata/servix ] && [ -f /etc/unraid-version ] && echo /mnt/user/appdata/servix/hermes || echo /var/lib/servix/hermes; })}"`,
-  `if [ -d "$base/install" ] || grep -qs ${HERMES_RUN_USER} "$bin" 2>/dev/null; then`,
+  `if [ -f "$base/install/hermes_cli/main.py" ] || grep -qs ${HERMES_RUN_USER} "$bin" 2>/dev/null; then`,
   `  eh="$base/home"; sandbox=1`,
   `else`,
   `  eh="\${HOME:-/root}/.hermes"; sandbox=0`,
@@ -300,7 +303,7 @@ export default defineCliTool({
   },
   chatModels: { command: CHAT_MODELS_COMMAND },
   latest: { github: 'NousResearch/hermes-agent' },
-  update: 'grep -q "servix-hermes" "$HOME/.local/bin/hermes" 2>/dev/null && hermes update --backup --yes --channel stable',
+  update: 'hermes update --backup --yes --channel stable',
   headless: (o) => {
     const m = hermesModel(o.model);
     const meta = {

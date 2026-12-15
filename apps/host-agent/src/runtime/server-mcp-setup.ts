@@ -2,6 +2,7 @@
 import { ANTIGRAVITY_CHAT, ANTIGRAVITY_CHAT_HOOK, antigravityChatHooks, HERMES_RUN_USER, mcpCodexToml, mcpJson, SERVER_MCP, SERVER_MCP_SCRIPT, serverMcpServer, type CliToolDefinition } from '@servix/ai';
 import type { RuntimeDetection } from '@servix/types';
 import { AgentError } from '../http.js';
+import { hermesLayoutVars } from './hermes.js';
 import { hermesBaseDir, runtimeEnv } from './paths.js';
 import type { Target } from './target.js';
 
@@ -36,12 +37,11 @@ export async function prepareServerMcp(target: Target, d: RuntimeDetection, home
   const safeProfile = profile && /^[a-z0-9_-]{1,64}$/i.test(profile) ? profile : null;
   const hermesBase = hermesBaseDir(d.os.family);
   const hermesSandboxHome = `${hermesBase}/home`;
-  const hermesHostHome = `${home}/.hermes`;
   const hermesServers = [serverMcpServer(hermesSandboxHome)];
   const hermesSetup =
     tool.key === 'hermes'
       ? [
-          `if [ -d ${q(`${hermesBase}/install`)} ] || grep -qs ${HERMES_RUN_USER} "$(command -v hermes 2>/dev/null || true)" 2>/dev/null; then eff_home=${q(hermesSandboxHome)}; sandbox=1; else eff_home=${q(hermesHostHome)}; sandbox=0; fi`,
+          hermesLayoutVars(hermesBase, home),
           `mkdir -p "$eff_home/.servix"`,
           `printf '%s' '${b64(SERVER_MCP_SCRIPT)}' | base64 -d > "$eff_home/${SERVER_MCP.script}"`,
           `chmod 755 "$eff_home/${SERVER_MCP.script}"`,

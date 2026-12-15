@@ -85,9 +85,9 @@ export function parseHermesAuthList(output: string, activeProvider: string | nul
 }
 
 /** Resolves effective Hermes home (`eff_home`) and whether Servix owns the sandbox (`sandbox=1`) vs a pre-existing host install (`sandbox=0`). */
-function hermesLayoutVars(base: string, home: string, profileSlug?: string): string {
+export function hermesLayoutVars(base: string, home: string, profileSlug?: string): string {
   const probe = profileSlug ? ` || [ -d ${q(`${base}/home/profiles/${profileSlug}`)} ]` : '';
-  return `if [ -d ${q(`${base}/install`)} ]${probe} || grep -qs ${HERMES_RUN_USER} "$(command -v hermes 2>/dev/null || true)" 2>/dev/null; then eff_home=${q(`${base}/home`)}; sandbox=1; else eff_home=${q(`${home}/.hermes`)}; sandbox=0; fi`;
+  return `if [ -f ${q(`${base}/install/hermes_cli/main.py`)} ]${probe} || grep -qs ${HERMES_RUN_USER} "$(command -v hermes 2>/dev/null || true)" 2>/dev/null; then eff_home=${q(`${base}/home`)}; sandbox=1; else eff_home=${q(`${home}/.hermes`)}; sandbox=0; fi`;
 }
 
 function syncProfilesShell(base: string, home: string, modelProvider?: string, defaultModel?: string, baseUrl?: string | null): string {
@@ -117,10 +117,16 @@ export async function getHermesConfig(target: Target, d: RuntimeDetection, home:
   const script = [
     `command -v hermes >/dev/null 2>&1 || { echo "NOT_INSTALLED"; exit 0; }`,
     `ver=$(hermes --version 2>&1 | head -n 1) || { echo "BROKEN"; exit 0; }`,
-    `hermes_home=$([ -d ${q(`${base}/home`)} ] && printf %s ${q(`${base}/home`)} || printf %s ${q(`${home}/.hermes`)})`,
-    `hermes_inst=$([ -d ${q(`${base}/install`)} ] && printf %s ${q(`${base}/install`)} || printf %s ${q(`${home}/.hermes/hermes-agent`)})`,
+    hermesLayoutVars(base, home),
+    `hermes_home="$eff_home"`,
+    `if [ "$sandbox" = 1 ]; then`,
+    `  hermes_inst=${q(`${base}/install`)}`,
+    `  run_user=$(id -un ${HERMES_RUN_USER} 2>/dev/null || true)`,
+    `else`,
+    `  hermes_inst=${q(`${home}/.hermes/hermes-agent`)}`,
+    `  run_user=$(id -un)`,
+    `fi`,
     `commit=$(git -C "$hermes_inst" rev-parse --short=12 HEAD 2>/dev/null || true)`,
-    `run_user=$(id -un ${HERMES_RUN_USER} 2>/dev/null || true)`,
     `prov=$(hermes config get model.provider --json 2>/dev/null || true)`,
     `mod=$(hermes config get model.default --json 2>/dev/null || true)`,
     `burl=$(hermes config get model.base_url --json 2>/dev/null || true)`,
@@ -130,7 +136,7 @@ export async function getHermesConfig(target: Target, d: RuntimeDetection, home:
     `backups=$(find "$hermes_home/state-snapshots" "$hermes_home/backups" -maxdepth 2 -type f 2>/dev/null | wc -l | tr -d ' ')`,
     `sessions=$(node -e 'const fs=require("fs");try{const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log(Object.keys(j).length)}catch{console.log(0)}' ${q(`${base}/chat-sessions.json`)} 2>/dev/null || echo 0)`,
     `gw_info=$(node -e 'const fs=require("fs");try{const s=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const pid=Number(s.pid||0);let alive=false;if(pid>0){try{process.kill(pid,0);alive=true}catch{}}const con=alive&&s.platforms&&typeof s.platforms==="object"?Object.values(s.platforms).filter((p)=>p&&p.state==="connected").length:0;console.log((alive?"1":"0")+":"+con)}catch{console.log("0:0")}' "$hermes_home/gateway_state.json" 2>/dev/null || echo 0:0)`,
-    `node -e 'console.log(JSON.stringify({ver:process.argv[1],commit:process.argv[2]||null,runUser:process.argv[3]||null,prov:process.argv[4],mod:process.argv[5],burl:process.argv[6],auth:process.argv[7],hasGemini:process.argv[8]==="1",hasOpenAiEnv:process.argv[9]==="1",backups:Number(process.argv[10])||0,sessions:Number(process.argv[11])||0,gwRunning:(process.argv[12]||"").startsWith("1:"),gwConnected:Number((process.argv[12]||"").split(":")[1])||0}))' "$ver" "$commit" "$run_user" "$prov" "$mod" "$burl" "$auth" "$has_gemini" "$has_openai_env" "$backups" "$sessions" "$gw_info"`,
+    `node -e 'console.log(JSON.stringify({home:process.argv[13],ver:process.argv[1],commit:process.argv[2]||null,runUser:process.argv[3]||null,prov:process.argv[4],mod:process.argv[5],burl:process.argv[6],auth:process.argv[7],hasGemini:process.argv[8]==="1",hasOpenAiEnv:process.argv[9]==="1",backups:Number(process.argv[10])||0,sessions:Number(process.argv[11])||0,gwRunning:(process.argv[12]||"").startsWith("1:"),gwConnected:Number((process.argv[12]||"").split(":")[1])||0}))' "$ver" "$commit" "$run_user" "$prov" "$mod" "$burl" "$auth" "$has_gemini" "$has_openai_env" "$backups" "$sessions" "$gw_info" "$hermes_home"`,
   ].join('\n');
 
   const r = await target.exec(script, { env, timeoutMs: 30_000 });
@@ -155,6 +161,7 @@ export async function getHermesConfig(target: Target, d: RuntimeDetection, home:
   }
 
   let data: {
+    home?: string;
     ver: string;
     commit: string | null;
     runUser: string | null;
@@ -218,7 +225,7 @@ export async function getHermesConfig(target: Target, d: RuntimeDetection, home:
     commit: data.commit,
     channel: 'stable',
     runAsUser: data.runUser,
-    hermesHome,
+    hermesHome: data.home ?? hermesHome,
     activeProvider,
     defaultModel,
     baseUrl,

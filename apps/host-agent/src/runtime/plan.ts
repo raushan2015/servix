@@ -156,6 +156,12 @@ echo "HTTPS downloads fail on this system — check the CA certificates, proxy o
     }
     // Its own update command where it has one and is installed; else the install again, which brings the newest.
     const newest = method.kind === 'script' ? scriptBody(method) : npmBody(method, `${method.package}@latest`);
+    // A failed Hermes update must never replace an existing host launcher with a sandbox install.
+    if (tool.key === 'hermes' && tool.update) {
+      const script = ['set -e', 'if command -v hermes >/dev/null 2>&1; then', `  ${tool.update}`, `  ${verCmd}`, '  exit 0', 'fi', newest].join('\n');
+      steps.push({ title: `Update ${tool.name}`, script });
+      continue;
+    }
     const own = tool.update
       ? `if command -v ${tool.binary} >/dev/null 2>&1; then\n  if (${tool.update}) && ${verCmd}; then exit 0; fi\n  echo "${tool.name}'s own update did not work — installing it again"\nfi`
       : '';

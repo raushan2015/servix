@@ -25,7 +25,10 @@ describe('Orca', () => {
     expect(script).toContain('/etc/systemd/system/servix-orca.service');
     expect(script).toContain('systemctl enable servix-orca.service');
     // What the service runs keeps its own variables for the time it runs; the folder is written in at install.
-    expect(script).toContain('--pairing-address "\\$address" --no-sandbox');
+    expect(script).toContain('--pairing-address "\\$address"');
+    expect(script).toContain('/app/resources/bin/orca-ide" serve --port 6768');
+    expect(script).not.toContain('--no-sandbox');
+    expect(script).not.toContain('xvfb-run');
     expect(orca.uninstall).toContain('systemctl disable --now servix-orca.service');
     expect(orca.uninstall).toContain('"$dir/app/resources/bin/orca-ide" ]; then rm -f "$HOME/.local/bin/orca-ide"');
     expect(script).toContain('techshan-orca');
@@ -54,7 +57,7 @@ describe('Orca', () => {
     expect(cliTool('copilot-cli')!.install[1]?.kind === 'script' && cliTool('copilot-cli')!.install[1].command).toContain('PREFIX="$HOME/.local"');
     expect(cliTool('pi')!.update).toBe('pi update --self --no-approve');
     expect(cliTool('aider')!.update).toContain('uv tool install --force');
-    expect(cliTool('hermes')!.update).toContain('servix-hermes');
+    expect(cliTool('hermes')!.update).toBe('hermes update --backup --yes --channel stable');
   });
 
   it('every tool that answers in AI Chat takes the conversation on standard input, never on its command line', () => {

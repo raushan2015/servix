@@ -1,6 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 generator client {
   provider            = "prisma-client"
+  compilerBuild       = "small"
   output              = "../src/generated/prisma"
   importFileExtension = "js"
   moduleFormat        = "esm"

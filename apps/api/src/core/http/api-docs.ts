@@ -55,7 +55,7 @@ export function setupApiDocs(app: NestExpressApplication): void {
 
   try {
     // Sections start closed (a table of contents of ~40), and the filter box finds one by name.
-    SwaggerModule.setup('api/docs', app, buildApiDocument(app), { customSiteTitle: 'Servix API', swaggerOptions: { docExpansion: 'none', filter: true } });
+    SwaggerModule.setup('api/docs', app, () => buildApiDocument(app), { customSiteTitle: 'Servix API', swaggerOptions: { docExpansion: 'none', filter: true } });
   } catch (err) {
     // A schema the converter cannot handle must not keep the API from starting.
     app.get(Logger).warn(`API docs not built: ${err instanceof Error ? err.message : String(err)}`);

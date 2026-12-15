@@ -14,6 +14,8 @@ describe('Hermes Agent', () => {
     expect(argv[1]).toBe('-c');
     expect(argv[2]).toContain('HERMES_IGNORE_RULES=1');
     expect(argv[2]).toContain('skip_context_files=True');
+    expect(argv[2]).toContain('from tools.mcp.runtime import shutdown_mcp_servers');
+    expect(argv[2]).toContain('from tools.mcp.lifecycle import shutdown_mcp_servers');
     expect(argv[2]).not.toContain('--yolo');
     const meta = JSON.parse(argv[4]!);
     expect(meta).toEqual({

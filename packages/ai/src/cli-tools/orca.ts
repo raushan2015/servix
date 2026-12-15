@@ -7,22 +7,22 @@ const SERVICE_NAME = 'servix-orca';
 /** The port Orca's own documentation names for a server behind a firewall or a service. */
 const PORT = 6768;
 
-/** The libraries Orca's program (Electron) is linked against and the screen it draws on where there is none, as each package manager names them. A server without a desktop has neither. */
+/** The libraries Orca's program (Electron) is linked against, as each package manager names them. A server without a desktop has neither. */
 const LIBRARIES = `if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq || true
-  apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0 libnss3 libgbm1 libxss1 libcups2 libxkbcommon0 libatk-bridge2.0-0 libatspi2.0-0 libxcomposite1 libxdamage1 libxrandr2 || true
+  apt-get install -y -qq --no-install-recommends libgtk-3-0 libnss3 libgbm1 libxss1 libcups2 libxkbcommon0 libatk-bridge2.0-0 libatspi2.0-0 libxcomposite1 libxdamage1 libxrandr2 || true
   # Named libasound2t64 since Debian 13 and Ubuntu 24.04.
   apt-get install -y -qq --no-install-recommends libasound2t64 2>/dev/null || apt-get install -y -qq --no-install-recommends libasound2 || true
-elif command -v dnf >/dev/null 2>&1; then dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth gtk3 nss alsa-lib mesa-libgbm libXScrnSaver cups-libs libxkbcommon at-spi2-atk libXcomposite libXdamage libXrandr || true
-elif command -v yum >/dev/null 2>&1; then yum install -y xorg-x11-server-Xvfb xorg-x11-xauth gtk3 nss alsa-lib mesa-libgbm libXScrnSaver cups-libs libxkbcommon at-spi2-atk libXcomposite libXdamage libXrandr || true
-elif command -v zypper >/dev/null 2>&1; then zypper --non-interactive install xorg-x11-server-Xvfb xauth libgtk-3-0 mozilla-nss libasound2 libgbm1 libXss1 libcups2 libxkbcommon0 libatk-bridge-2_0-0 libatspi0 libXcomposite1 libXdamage1 libXrandr2 || true
-elif command -v pacman >/dev/null 2>&1; then pacman -S --noconfirm --needed xorg-server-xvfb xorg-xauth gtk3 nss alsa-lib mesa libxss libcups libxkbcommon at-spi2-core || true
+elif command -v dnf >/dev/null 2>&1; then dnf install -y gtk3 nss alsa-lib mesa-libgbm libXScrnSaver cups-libs libxkbcommon at-spi2-atk libXcomposite libXdamage libXrandr || true
+elif command -v yum >/dev/null 2>&1; then yum install -y gtk3 nss alsa-lib mesa-libgbm libXScrnSaver cups-libs libxkbcommon at-spi2-atk libXcomposite libXdamage libXrandr || true
+elif command -v zypper >/dev/null 2>&1; then zypper --non-interactive install libgtk-3-0 mozilla-nss libasound2 libgbm1 libXss1 libcups2 libxkbcommon0 libatk-bridge-2_0-0 libatspi0 libXcomposite1 libXdamage1 libXrandr2 || true
+elif command -v pacman >/dev/null 2>&1; then pacman -S --noconfirm --needed gtk3 nss alsa-lib mesa libxss libcups libxkbcommon at-spi2-core || true
 fi`;
 
 /**
- * What the service runs. Orca's server draws on a screen even when nobody looks (it is a desktop program), so it
- * gets one that exists in memory only. The address it tells the app to connect to is this server's own on Tailscale
+ * What the service runs. Orca 1.4.310 runs the server headlessly through its CLI.
+ * The address it tells the app to connect to is this server's own on Tailscale
  * when it has one, else on its network — or whatever the person wrote into the file "address". What it prints holds
  * the link a device pairs with, so the file it goes to is root's alone.
  */
@@ -38,7 +38,7 @@ address=\\$(cat "\\$dir/address" 2>/dev/null | head -n 1)
 [ -n "\\$address" ] || address=127.0.0.1
 umask 077
 cd "\\$HOME"
-exec xvfb-run -a "\\$dir/app/AppRun" serve --port ${PORT} --pairing-address "\\$address" --no-sandbox > "\\$dir/serve.log" 2>&1`;
+exec "\\$dir/app/resources/bin/orca-ide" serve --port ${PORT} --pairing-address "\\$address" > "\\$dir/serve.log" 2>&1`;
 
 /** Started with the server and started again when it ends: by systemd, or by OpenRC where that is what the system has. */
 const SERVICE = `if [ -d /run/systemd/system ]; then
@@ -119,9 +119,9 @@ curl -fL --retry 3 -sS -o orca.AppImage "https://github.com/stablyai/orca/releas
 chmod +x orca.AppImage
 ./orca.AppImage --appimage-extract >/dev/null
 rm -f orca.AppImage
-missing() { ldd squashfs-root/orca-ide 2>/dev/null | awk '/not found/ { print $1 }'; command -v xvfb-run >/dev/null 2>&1 || echo xvfb-run; }
+missing() { ldd squashfs-root/orca-ide 2>/dev/null | awk '/not found/ { print $1 }'; }
 if [ -n "$(missing)" ]; then
-  echo "Installing what Orca needs from the system: its libraries and a screen in memory (Xvfb)"
+  echo "Installing what Orca needs from the system: its libraries"
 ${LIBRARIES}
 fi
 if [ -n "$(missing)" ]; then
@@ -130,6 +130,7 @@ if [ -n "$(missing)" ]; then
   rm -rf squashfs-root
   exit 1
 fi
+squashfs-root/resources/bin/orca-ide serve --help >/dev/null
 rm -rf app.old
 if [ -d app ]; then mv app app.old; fi
 mv squashfs-root app

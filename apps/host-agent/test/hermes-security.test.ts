@@ -1,6 +1,6 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cliTool, HERMES_RUN_USER } from '@servix/ai';
@@ -11,6 +11,7 @@ import {
   deleteHermesChatSession,
   ensureHermesUserProfile,
   getHermesChatSession,
+  hermesLayoutVars,
   hermesProfileSlug,
   parseHermesAuthList,
   resetHermesSessions,
@@ -73,7 +74,39 @@ describe('Hermes managed runtime security & isolation', () => {
 
     const updatePlan = planInstall(system(), [hermes], true);
     const updateScript = updatePlan.steps.find((s) => s.title === 'Update Hermes Agent')!.script;
-    expect(updateScript).toContain('grep -q "servix-hermes" "$HOME/.local/bin/hermes" 2>/dev/null && hermes update --backup --yes --channel stable');
+    expect(updateScript).toContain('hermes update --backup --yes --channel stable');
+  });
+
+  it('preserves the host launcher when the native Hermes update fails', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'servix-hermes-update-'));
+    try {
+      const script = planInstall(system(), [cliTool('hermes')!], true).steps.find((s) => s.title === 'Update Hermes Agent')!.script;
+      writeFileSync(join(dir, 'hermes'), '#!/bin/sh\necho "$@" > "$HOME/args"\nexit 42\n', { mode: 0o755 });
+      const result = spawnSync('/bin/sh', ['-c', script], { env: { HOME: dir, PATH: dir } });
+      expect(result.status).toBe(42);
+      expect(readFileSync(join(dir, 'args'), 'utf8').trim()).toBe('update --backup --yes --channel stable');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores an empty installation directory and recognizes a managed Hermes checkout', () => {
+    const base = mkdtempSync(join(tmpdir(), 'servix-layout-'));
+    try {
+      mkdirSync(join(base, 'install/hermes_cli'), { recursive: true });
+      mkdirSync(join(base, 'home'));
+      writeFileSync(join(base, 'hermes'), '#!/bin/sh\n', { mode: 0o755 });
+      const inspect = () =>
+        execFileSync('/bin/sh', ['-c', `${hermesLayoutVars(base, '/host')}\necho "$sandbox $eff_home"`], {
+          env: { PATH: `${base}:/usr/bin:/bin` },
+          encoding: 'utf8',
+        }).trim();
+      expect(inspect()).toBe('0 /host/.hermes');
+      writeFileSync(join(base, 'install/hermes_cli/main.py'), '');
+      expect(inspect()).toBe(`1 ${base}/home`);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it('passes API keys exclusively via stdin, never in shell command strings or argv', async () => {

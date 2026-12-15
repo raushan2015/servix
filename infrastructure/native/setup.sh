@@ -801,8 +801,8 @@ service_table() {
 servix-postgres|Servix PostgreSQL|$RUN_USER|$PG_DIR|$(conf POSTGRES_BIN)/postgres -D $PG_DIR|
 servix-redis|Servix Redis|$RUN_USER|$DATA/redis|$(redis_run) $ETC/redis.conf|
 servix-agent|Servix host agent|root|$APP/apps/host-agent|$node dist/main.js|
-servix-api|Servix API|$RUN_USER|$APP/apps/api|$node dist/main.js|servix-postgres servix-redis servix-agent
-servix-worker|Servix worker|$RUN_USER|$APP/apps/worker|$node dist/main.js|servix-postgres servix-redis
+servix-api|Servix API|$RUN_USER|$APP/apps/api|$node --optimize-for-size dist/main.js|servix-postgres servix-redis servix-agent
+servix-worker|Servix worker|$RUN_USER|$APP/apps/worker|$node --optimize-for-size dist/main.js|servix-postgres servix-redis
 servix-web|Servix web panel|$WEB_USER|$APP/apps/web|$node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port $port|servix-api
 TABLE
   # Ports 80 and 443 need a privilege: granted alone under systemd; under OpenRC the proxy runs as root.

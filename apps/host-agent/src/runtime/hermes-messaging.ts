@@ -16,6 +16,7 @@ import type {
   UpdateHermesPlatformInput,
 } from '@servix/validation';
 import { AgentError } from '../http.js';
+import { hermesLayoutVars } from './hermes.js';
 import { hermesBaseDir, runtimeEnv } from './paths.js';
 import type { Target } from './target.js';
 
@@ -609,15 +610,14 @@ function resolveHermesLayoutShell(base: string, home: string): string[] {
     `rt=$(hermes --print-runtime-command --module hermes_cli.main 2>/dev/null || true)`,
     `py=$(printf '%s' "$rt" | node -e 'try{const j=JSON.parse(require("fs").readFileSync(0,"utf8"));if(Array.isArray(j)&&j[0])process.stdout.write(j[0])}catch{}')`,
     `inst=$(printf '%s' "$rt" | node -e 'try{const j=JSON.parse(require("fs").readFileSync(0,"utf8"));const s=String(j[3]||"");const i=s.indexOf("sys.path.insert(0,");if(i>=0){const seg=s.slice(i+18).trim();const ch=seg[0];const end=seg.indexOf(ch,1);if(end>1)process.stdout.write(seg.slice(1,end))}}catch{}')`,
-    `if grep -qs ${HERMES_RUN_USER} "$hermes_bin" 2>/dev/null || [ -d ${q(`${base}/install`)} ]; then`,
+    hermesLayoutVars(base, home),
+    `if [ "$sandbox" = 1 ]; then`,
     `  use_sandbox=1`,
     `  eff_base=${q(base)}`,
-    `  eff_home=${q(`${base}/home`)}`,
     `  [ -n "$inst" ] || inst=${q(`${base}/install`)}`,
     `else`,
     `  use_sandbox=0`,
     `  eff_base=${q(home)}`,
-    `  eff_home=${q(`${home}/.hermes`)}`,
     `  [ -n "$inst" ] || inst=${q(`${home}/.hermes/hermes-agent`)}`,
     `fi`,
   ];
