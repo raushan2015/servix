@@ -508,10 +508,10 @@ export class ComputeSchedulerService {
     orgId: string;
     overload?: ComputeOverloadStatusView & { dimensions: ComputeOverloadDimension[] };
     refreshPeers?: boolean;
-    persistDecision?: boolean;
+    recordTransition?: boolean;
   }) {
     const cfg = await this.ensureConfig(opts.orgId);
-    const overload = opts.overload ?? await this.evaluateOverload(opts.orgId, { recordTransition: opts.persistDecision !== false });
+    const overload = opts.overload ?? await this.evaluateOverload(opts.orgId, { recordTransition: opts.recordTransition !== false });
     const pool = await this.poolQuery.runForOrg(opts.orgId, { refreshPeers: opts.refreshPeers ?? false });
 
     const identity = await this.identityService.ensureIdentity(opts.orgId);
@@ -604,7 +604,7 @@ export class ComputeSchedulerService {
     targetInstallationId?: string | null;
     trigger: 'submission' | 'overload' | 'work_steal' | 'retry' | 'manual' | 'plan';
     refreshPeers?: boolean;
-    persistDecision?: boolean;
+    recordTransition?: boolean;
     inFlightByInstall?: Map<string, { count: number; cpu: number; mem: number }>;
   }) {
     const { cfg, overload, pool, netByInstall, penaltyByInstall, histories } =
@@ -706,24 +706,22 @@ export class ComputeSchedulerService {
           ? 'stolen'
           : 'scheduled_remote';
 
-    if (opts.persistDecision !== false) {
-      await this.prisma.computeSchedulingDecision.create({
-        data: {
-          organizationId: opts.orgId,
-          workloadId: opts.workload.id,
-          trigger: opts.trigger === 'plan' ? 'submission' : opts.trigger,
-          mode: cfg.mode,
-          selectedInstallationId: selectedNode?.installationId ?? null,
-          selectedPeerId: selectedNode?.peerId ?? null,
-          decision,
-          score: scored.selected?.score ?? null,
-          reason: scored.summaryReason,
-          candidates: JSON.parse(JSON.stringify(scored.all)),
-        },
-      });
-    }
+    // Scoring is speculative. Persist a placement only in the transaction that wins the claim.
+    const decisionData = {
+      organizationId: opts.orgId,
+      workloadId: opts.workload.id,
+      trigger: opts.trigger === 'plan' ? 'submission' : opts.trigger,
+      mode: cfg.mode,
+      selectedInstallationId: selectedNode?.installationId ?? null,
+      selectedPeerId: selectedNode?.peerId ?? null,
+      decision,
+      score: scored.selected?.score ?? null,
+      reason: scored.summaryReason,
+      candidates: JSON.parse(JSON.stringify(scored.all)),
+    };
 
     return {
+      decisionData,
       selected: selectedNode,
       selectedScore: scored.selected,
       allCandidates: scored.all,
@@ -759,7 +757,7 @@ export class ComputeSchedulerService {
       targetInstallationId: input.targetInstallationId ?? null,
       trigger: 'manual',
       refreshPeers: true,
-      persistDecision: false,
+      recordTransition: false,
     });
 
     const d = res.decision === 'stolen' ? 'scheduled_remote' : res.decision;

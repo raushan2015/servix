@@ -752,4 +752,36 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
     });
     expect(afterRevoke.status).toBe(403);
   }, 40_000);
+
+  it('does not log a second placement when another scheduler claims the queued job first', async () => {
+    const db = createPrismaClient(peer2DbUrl);
+    const lock = new pg.Client({ connectionString: peer2DbUrl });
+    await lock.connect();
+    try {
+      const { installationId } = (await peer2Owner.client.get('/connect/identity')).body;
+      const job = await db.computeWorkload.create({
+        data: {
+          organizationId: peer2Owner.orgId, ownerUserId: peer2Owner.userId, originInstallationId: installationId,
+          name: 'Concurrent scheduling', idempotencyKey: randomUUID(), state: 'queued', runtime: 'docker',
+          image: 'node:24-alpine', imageDigest: 'sha256:' + 'a'.repeat(64), cpuMillicores: 100, memoryBytes: 64n * 1024n ** 2n,
+        },
+      });
+      // The scheduler can still read the queued version while the winner holds its uncommitted claim.
+      await lock.query('BEGIN');
+      await lock.query('UPDATE compute_workload SET state = $1, "claimVersion" = 1 WHERE id = $2', ['scheduling', job.id]);
+      const rebalance = peer2Owner.client.post('/compute/scheduler/rebalance');
+      await eventually(async () => {
+        const { rows } = await lock.query('SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))');
+        expect(rows.length).toBeGreaterThan(0);
+      });
+      await lock.query('COMMIT');
+      const result = await rebalance;
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ dispatchedLocal: 0, dispatchedRemote: 0 });
+      expect(await db.computeSchedulingDecision.count({ where: { workloadId: job.id } })).toBe(0);
+    } finally {
+      await lock.end();
+      await db.$disconnect();
+    }
+  });
 });

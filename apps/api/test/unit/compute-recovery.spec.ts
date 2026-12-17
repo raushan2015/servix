@@ -214,6 +214,7 @@ it('advances past a full deferred queue page and shares one capacity snapshot pe
   const supervisor = Object.assign(Object.create(ComputeWorkloadOrchestratorService.prototype), {
     queueSkip: 0,
     peerBackoffUntil: new Map(),
+    recordDeferral: vi.fn(),
     resolveRemoteUnknownWorkloads: vi.fn().mockResolvedValue(0),
     identityService: { ensureIdentity: async () => ({ installationId: 'local' }) },
     scheduler: {
@@ -235,7 +236,43 @@ it('advances past a full deferred queue page and shares one capacity snapshot pe
   });
   for (let i = 0; i < 3; i++) await supervisor.rebalance('org', { maxDispatch: 2 });
   expect(seen).toEqual(['a', 'b', 'c', 'a', 'b']);
+  expect(supervisor.recordDeferral).toHaveBeenCalledTimes(seen.length);
   expect(placementSnapshot).toHaveBeenCalledTimes(3);
+});
+
+it.each([true, false])('records the chosen placement inside the winning claim transaction (local=%s)', async (isLocal) => {
+  const job = { id: 'job', state: 'queued', claimVersion: 1, createdAt: new Date(), updatedAt: new Date(), dependencies: [] };
+  const selected = { isLocal, installationId: isLocal ? 'local' : 'remote', peerId: isLocal ? null : 'peer' };
+  const decisionData = { workloadId: job.id, selectedInstallationId: selected.installationId };
+  const cfg = { resourceSharingEnabled: true, mode: 'automatic_assistance', configRevision: 1 };
+  const tx = {
+    $executeRaw: vi.fn(),
+    computeSchedulerConfig: { findUnique: async () => cfg },
+    computeWorkload: { findUnique: async () => job, update: vi.fn() },
+    computeSchedulingDecision: { create: vi.fn() },
+  };
+  const supervisor = Object.assign(Object.create(ComputeWorkloadOrchestratorService.prototype), {
+    peerBackoffUntil: new Map(),
+    localCapacityRetryAt: 0,
+    identityService: { ensureIdentity: async () => ({ installationId: 'local' }) },
+    scheduler: {
+      evaluateOverload: async () => ({}),
+      ensureConfig: async () => cfg,
+      placementSnapshot: async () => ({}),
+      selectDestination: async () => ({ selected, decisionData }),
+    },
+    prisma: {
+      $transaction: (claim: (client: typeof tx) => Promise<boolean>) => claim(tx),
+      computeCapacitySnapshot: { count: async () => 0 },
+      computeWorkload: { findMany: async ({ take }: { take?: number }) => take ? [job] : [] },
+    },
+    executeLocalAttempt: vi.fn().mockResolvedValue(undefined),
+    executeRemoteAttempt: vi.fn().mockResolvedValue(undefined),
+  });
+  await supervisor.rebalance('org', { targetWorkloadId: job.id });
+  expect(tx.computeWorkload.update).toHaveBeenCalledTimes(1);
+  expect(tx.computeSchedulingDecision.create).toHaveBeenCalledExactlyOnceWith({ data: decisionData });
+  expect(isLocal ? supervisor.executeLocalAttempt : supervisor.executeRemoteAttempt).toHaveBeenCalledTimes(1);
 });
 
 it('does not acknowledge migration state transfer from only an ID and strategy', async () => {

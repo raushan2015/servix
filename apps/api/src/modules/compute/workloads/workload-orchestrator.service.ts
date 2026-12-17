@@ -2,7 +2,7 @@
 import { canConsumeRemote } from '../scheduler/shared/remote-consumption.js';
 import { randomUUID } from 'node:crypto';
 import { HttpException, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import type { ComputeWorkload } from '@servix/database';
+import type { ComputeWorkload, Prisma } from '@servix/database';
 import type {
   ComputeCleanupStatus,
   ComputeWorkloadOutputArtifactView,
@@ -473,6 +473,17 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
     return { batchId: batch.id, workloadIds: submissions.map(s => s.row.id), totalTasks: submissions.length };
   }
 
+  private async recordDeferral(job: ComputeWorkload, data: Prisma.ComputeSchedulingDecisionUncheckedCreateInput) {
+    // A concurrent claim or retry invalidates a deferral from an earlier queue snapshot.
+    await this.prisma.$transaction(async (tx) => {
+      const queued = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM compute_workload WHERE id = ${job.id} AND "organizationId" = ${job.organizationId}
+          AND state = 'queued' AND "claimVersion" = ${job.claimVersion} FOR UPDATE
+      `;
+      if (queued.length) await tx.computeSchedulingDecision.create({ data });
+    });
+  }
+
   /**
    * Evaluate queue, dependencies, overload status, and assign eligible queued workloads
    * to either local execution or authorized cooperative peers.
@@ -603,6 +614,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         });
 
         if (!placement.selected) {
+          await this.recordDeferral(wl, placement.decisionData);
           deferred++;
           continue;
         }
@@ -615,7 +627,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
           const claimed = await this.prisma.$transaction(async (tx) => {
             await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${wl.id} FOR UPDATE`;
             const fresh = await tx.computeWorkload.findUnique({ where: { id: wl.id } });
-            if (!fresh || fresh.state !== 'queued') return false;
+            if (!fresh || fresh.state !== 'queued' || fresh.claimVersion !== wl.claimVersion) return false;
             assertValidWorkloadTransition(fresh.state as ComputeWorkloadState, 'preparing');
             await tx.computeWorkload.update({
               where: { id: wl.id },
@@ -626,6 +638,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
                 startedAt: fresh.startedAt ?? new Date(),
               },
             });
+            await tx.computeSchedulingDecision.create({ data: placement.decisionData });
             return true;
           });
           if (!claimed) continue;
@@ -654,7 +667,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             if (!liveCfg?.resourceSharingEnabled || liveCfg.mode === 'disabled') return false;
             await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${wl.id} FOR UPDATE`;
             const fresh = await tx.computeWorkload.findUnique({ where: { id: wl.id } });
-            if (!fresh || fresh.state !== 'queued') return false;
+            if (!fresh || fresh.state !== 'queued' || fresh.claimVersion !== wl.claimVersion) return false;
             assertValidWorkloadTransition(fresh.state as ComputeWorkloadState, 'scheduling');
             await tx.computeWorkload.update({
               where: { id: wl.id },
@@ -665,6 +678,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
                 claimVersion: { increment: 1 },
               },
             });
+            await tx.computeSchedulingDecision.create({ data: placement.decisionData });
             return true;
           });
           if (!claimed) continue;
@@ -2119,9 +2133,12 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         targetInstallationId: authenticatedPeerInstallId,
         trigger: 'work_steal',
         refreshPeers: false,
-        persistDecision: true,
       });
-      if (!placement.selected || placement.selected.installationId !== authenticatedPeerInstallId || placement.decision !== 'stolen') {
+      if (!placement.selected) {
+        await this.recordDeferral(candidate, placement.decisionData);
+        continue;
+      }
+      if (placement.selected.installationId !== authenticatedPeerInstallId || placement.decision !== 'stolen') {
         continue;
       }
 
@@ -2139,7 +2156,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
         }
         await tx.$executeRaw`SELECT id FROM compute_workload WHERE id = ${candidate.id} FOR UPDATE`;
         const fresh = await tx.computeWorkload.findUnique({ where: { id: candidate.id } });
-        if (!fresh || fresh.state !== 'queued' || (fresh.executionInstallationId && fresh.executionInstallationId !== authenticatedPeerInstallId)) {
+        if (!fresh || fresh.state !== 'queued' || fresh.claimVersion !== candidate.claimVersion || (fresh.executionInstallationId && fresh.executionInstallationId !== authenticatedPeerInstallId)) {
           return null;
         }
         await tx.computeWorkload.update({
@@ -2151,6 +2168,7 @@ export class ComputeWorkloadOrchestratorService implements OnApplicationBootstra
             claimVersion: { increment: 1 },
           },
         });
+        await tx.computeSchedulingDecision.create({ data: placement.decisionData });
         await tx.computeWorkloadEvent.create({
           data: {
             organizationId: orgId,
