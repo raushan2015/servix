@@ -771,7 +771,8 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
       await lock.query('UPDATE compute_workload SET state = $1, "claimVersion" = 1 WHERE id = $2', ['scheduling', job.id]);
       const rebalance = peer2Owner.client.post('/compute/scheduler/rebalance');
       await eventually(async () => {
-        const { rows } = await lock.query('SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))');
+        // pg_stat_activity can cache a snapshot taken before the scheduler opens its connection.
+        const { rows } = await lock.query('SELECT 1 FROM pg_locks WHERE transactionid = pg_current_xact_id()::xid AND NOT granted');
         expect(rows.length).toBeGreaterThan(0);
       });
       await lock.query('COMMIT');

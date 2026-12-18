@@ -1,6 +1,6 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 import { describe, expect, it } from 'vitest';
-import { newCompany, settle, sql } from './client.js';
+import { newCompany, sql } from './client.js';
 
 describe('settings', () => {
   it('updates the company profile and general defaults, and records both', async () => {
@@ -13,11 +13,15 @@ describe('settings', () => {
     expect(general).toEqual({ timezone: 'Asia/Kathmandu', language: 'ne', dateFormat: 'yyyy-MM-dd', weekStartsOn: 'sunday', currency: 'NPR' });
     expect((await c.req('PUT', '/api/v1/settings/general', { ...general, timezone: 'Mars/Base' })).status).toBe(400);
 
-    await settle();
-    const activity = (await c.get('/settings/activity?limit=5')).body.map((a: any) => a.detail);
-    expect(activity).toEqual(expect.arrayContaining(['Company profile changed', 'General settings changed']));
-    const audit = (await c.get('/settings/audit-logs?action=settings.')).body.data;
-    expect(audit[0]).toMatchObject({ action: 'settings.updated', actor: 'Test Owner' });
+    // Activity and audit entries are written asynchronously after the settings commit.
+    await expect.poll(async () => {
+      const activity = await c.get('/settings/activity?limit=5');
+      return activity.body.map((a: { detail: string }) => a.detail);
+    }, { timeout: 5_000 }).toEqual(expect.arrayContaining(['Company profile changed', 'General settings changed']));
+    await expect.poll(async () => {
+      const audit = await c.get('/settings/audit-logs?action=settings.');
+      return audit.body.data[0];
+    }, { timeout: 5_000 }).toMatchObject({ action: 'settings.updated', actor: 'Test Owner' });
   });
 
   it('lists members, clears the cache and exports a backup without secrets', async () => {
