@@ -2359,6 +2359,20 @@
     "$ref": "#/components/schemas/PanelInfo"
    }
   },
+  "ResourceManagerController_get": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ResourceManagerView"
+   }
+  },
+  "ResourceManagerController_update": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/ResourcePolicy"
+   }
+  },
   "ServerAccountsController_addMember": {
    "body": true,
    "contentType": "application/json",
@@ -14435,9 +14449,9 @@
       "emergency_stop",
       "normal",
       "disabled",
+      "recovering",
       "restricted",
-      "throttling",
-      "recovering"
+      "throttling"
      ]
     },
     "inventory": {
@@ -16042,9 +16056,9 @@
       "emergency_stop",
       "normal",
       "disabled",
+      "recovering",
       "restricted",
-      "throttling",
-      "recovering"
+      "throttling"
      ]
     },
     "policyRevision": {
@@ -16549,9 +16563,9 @@
       "emergency_stop",
       "normal",
       "disabled",
+      "recovering",
       "restricted",
-      "throttling",
-      "recovering"
+      "throttling"
      ],
      "nullable": true
     },
@@ -16562,9 +16576,9 @@
       "emergency_stop",
       "normal",
       "disabled",
+      "recovering",
       "restricted",
-      "throttling",
-      "recovering"
+      "throttling"
      ],
      "nullable": true
     },
@@ -16624,9 +16638,9 @@
       "emergency_stop",
       "normal",
       "disabled",
+      "recovering",
       "restricted",
-      "throttling",
-      "recovering"
+      "throttling"
      ]
     },
     "evaluatedAt": {
@@ -28121,6 +28135,241 @@
     "path",
     "status",
     "ms"
+   ]
+  },
+  "ResourceManagerView": {
+   "type": "object",
+   "properties": {
+    "policy": {
+     "$ref": "#/components/schemas/ResourcePolicy"
+    },
+    "sample": {
+     "allOf": [
+      {
+       "$ref": "#/components/schemas/ResourceSample"
+      }
+     ],
+     "nullable": true
+    },
+    "pressure": {
+     "type": "string",
+     "enum": [
+      "critical",
+      "unknown",
+      "normal",
+      "busy",
+      "recovering"
+     ]
+    },
+    "quiet": {
+     "type": "boolean"
+    },
+    "processes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "pid": {
+        "type": "number"
+       },
+       "name": {
+        "type": "string"
+       },
+       "cpuPct": {
+        "type": "number"
+       },
+       "rss": {
+        "type": "number"
+       }
+      },
+      "required": [
+       "pid",
+       "name",
+       "cpuPct",
+       "rss"
+      ]
+     }
+    },
+    "units": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "limited": {
+        "type": "boolean"
+       },
+       "available": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "name",
+       "limited",
+       "available"
+      ]
+     }
+    },
+    "apps": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "port": {
+        "type": "number"
+       },
+       "sleeping": {
+        "type": "boolean"
+       },
+       "listening": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "port",
+       "sleeping",
+       "listening"
+      ]
+     }
+    },
+    "issues": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "events": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "at": {
+        "type": "string"
+       },
+       "action": {
+        "type": "string",
+        "enum": [
+         "limit",
+         "restore",
+         "sleep",
+         "wake",
+         "defer"
+        ]
+       },
+       "target": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "at",
+       "action",
+       "target"
+      ]
+     }
+    }
+   },
+   "required": [
+    "policy",
+    "sample",
+    "pressure",
+    "quiet",
+    "processes",
+    "units",
+    "apps",
+    "issues",
+    "events"
+   ]
+  },
+  "ResourcePolicy": {
+   "type": "object",
+   "properties": {
+    "revision": {
+     "type": "number"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "cpuThresholdPct": {
+     "type": "number"
+    },
+    "reserveMiB": {
+     "type": "number"
+    },
+    "backgroundCpuPct": {
+     "type": "number"
+    },
+    "backgroundMemoryMiB": {
+     "type": "number"
+    },
+    "idleMinutes": {
+     "type": "number"
+    },
+    "deferTagged": {
+     "type": "boolean"
+    },
+    "units": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "apps": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "revision",
+    "enabled",
+    "cpuThresholdPct",
+    "reserveMiB",
+    "backgroundCpuPct",
+    "backgroundMemoryMiB",
+    "idleMinutes",
+    "deferTagged",
+    "units",
+    "apps"
+   ]
+  },
+  "ResourceSample": {
+   "type": "object",
+   "properties": {
+    "cpuPct": {
+     "type": "number"
+    },
+    "availableMiB": {
+     "type": "number"
+    },
+    "ioPressure": {
+     "type": "number",
+     "nullable": true
+    },
+    "memoryPressure": {
+     "type": "number",
+     "nullable": true
+    },
+    "sampledAt": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "cpuPct",
+    "availableMiB",
+    "ioPressure",
+    "memoryPressure",
+    "sampledAt"
    ]
   },
   "ResourceUsageSparkline": {

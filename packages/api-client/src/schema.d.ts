@@ -586,6 +586,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/resource-manager": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read local pressure, resource consumers and managed background workloads
+         * @description Needs the permission `server:read`.
+         */
+        get: operations["ResourceManagerController_get"];
+        put?: never;
+        /**
+         * Set local resource limits, quiet scheduling and development app sleep policy
+         * @description Needs the permission `server:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`).
+         */
+        post: operations["ResourceManagerController_update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server/docker/summary": {
         parameters: {
             query?: never;
@@ -15410,7 +15434,7 @@ export interface components {
             /** @enum {string} */
             contributionMode: "fixed" | "disabled" | "dynamic" | "scheduled";
             /** @enum {string} */
-            protectionState: "critical" | "emergency_stop" | "normal" | "disabled" | "restricted" | "throttling" | "recovering";
+            protectionState: "critical" | "emergency_stop" | "normal" | "disabled" | "recovering" | "restricted" | "throttling";
             inventory: components["schemas"]["ComputeNodeHardwareInventory"];
             capacity: components["schemas"]["ComputeCapacityBreakdown"];
             supportedRuntimes: ("kvm_libvirt" | "docker" | "restricted_host")[];
@@ -15761,7 +15785,7 @@ export interface components {
             /** @enum {string} */
             contributionMode: "fixed" | "disabled" | "dynamic" | "scheduled";
             /** @enum {string} */
-            protectionState: "critical" | "emergency_stop" | "normal" | "disabled" | "restricted" | "throttling" | "recovering";
+            protectionState: "critical" | "emergency_stop" | "normal" | "disabled" | "recovering" | "restricted" | "throttling";
             policyRevision: number;
             snapshotSequence: number;
             lastUpdatedAt: string | null;
@@ -15860,9 +15884,9 @@ export interface components {
             installationId: string;
             kind: string;
             /** @enum {string|null} */
-            previousState: "critical" | "emergency_stop" | "normal" | "disabled" | "restricted" | "throttling" | "recovering" | null;
+            previousState: "critical" | "emergency_stop" | "normal" | "disabled" | "recovering" | "restricted" | "throttling" | null;
             /** @enum {string|null} */
-            nextState: "critical" | "emergency_stop" | "normal" | "disabled" | "restricted" | "throttling" | "recovering" | null;
+            nextState: "critical" | "emergency_stop" | "normal" | "disabled" | "recovering" | "restricted" | "throttling" | null;
             detail: string;
             metrics: {
                 [key: string]: unknown;
@@ -15876,7 +15900,7 @@ export interface components {
         ComputeProtectionStatusView: {
             installationId: string;
             /** @enum {string} */
-            state: "critical" | "emergency_stop" | "normal" | "disabled" | "restricted" | "throttling" | "recovering";
+            state: "critical" | "emergency_stop" | "normal" | "disabled" | "recovering" | "restricted" | "throttling";
             evaluatedAt: string;
             hostAgentReachable: boolean;
             autonomousMode: boolean;
@@ -18744,6 +18768,57 @@ export interface components {
             path: string;
             status: number;
             ms: number;
+        };
+        ResourceManagerView: {
+            policy: components["schemas"]["ResourcePolicy"];
+            sample: components["schemas"]["ResourceSample"] | null;
+            /** @enum {string} */
+            pressure: "critical" | "unknown" | "normal" | "busy" | "recovering";
+            quiet: boolean;
+            processes: {
+                pid: number;
+                name: string;
+                cpuPct: number;
+                rss: number;
+            }[];
+            units: {
+                name: string;
+                limited: boolean;
+                available: boolean;
+            }[];
+            apps: {
+                id: string;
+                name: string;
+                port: number;
+                sleeping: boolean;
+                listening: boolean;
+            }[];
+            issues: string[];
+            events: {
+                at: string;
+                /** @enum {string} */
+                action: "limit" | "restore" | "sleep" | "wake" | "defer";
+                target: string;
+            }[];
+        };
+        ResourcePolicy: {
+            revision: number;
+            enabled: boolean;
+            cpuThresholdPct: number;
+            reserveMiB: number;
+            backgroundCpuPct: number;
+            backgroundMemoryMiB: number;
+            idleMinutes: number;
+            deferTagged: boolean;
+            units: string[];
+            apps: string[];
+        };
+        ResourceSample: {
+            cpuPct: number;
+            availableMiB: number;
+            ioPressure: number | null;
+            memoryPressure: number | null;
+            sampledAt: string;
         };
         ResourceUsageSparkline: {
             cpu: number[];
@@ -23409,6 +23484,202 @@ export interface operations {
                 };
             };
             /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ResourceManagerController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceManagerView"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/forbidden",
+                     *       "title": "Forbidden",
+                     *       "status": 403,
+                     *       "detail": "Your role does not allow this action (server:manage)",
+                     *       "code": "FORBIDDEN",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `RATE_LIMITED`: too many requests, try again shortly */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Too many requests — slow down and try again shortly",
+                     *       "code": "RATE_LIMITED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ResourceManagerController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    enabled: boolean;
+                    cpuThresholdPct: number;
+                    reserveMiB: number;
+                    backgroundCpuPct: number;
+                    backgroundMemoryMiB: number;
+                    idleMinutes: number;
+                    deferTagged: boolean;
+                    units: string[];
+                    apps: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourcePolicy"];
+                };
+            };
+            /** @description `VALIDATION_FAILED`: the input was refused; `errors` says which fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/validation-failed",
+                     *       "title": "Bad Request",
+                     *       "status": 400,
+                     *       "detail": "Letters, digits, . _ - (max 63)",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "errors": {
+                     *         "formErrors": [],
+                     *         "fieldErrors": {
+                     *           "name": [
+                     *             "Letters, digits, . _ - (max 63)"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://techshan.ai/problems/unauthenticated",
+                     *       "title": "Unauthorized",
+                     *       "status": 401,
+                     *       "detail": "Sign in to continue",
+                     *       "code": "UNAUTHENTICATED",
+                     *       "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -1,4 +1,5 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
+import { ResourceManagerPanel } from './resource-manager-panel';
 import type { ComputeDiagnosticTemplate, ComputeProtectionState, ComputeSchedulingMode } from '@servix/types';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { usePolicyField } from './use-policy-field';
@@ -412,6 +413,7 @@ export function ComputeView() {
 
         {tab === 'protection' ? (
           <Section title={t('Production Protection — {name}', { name: targetName })}>
+            {!isRemotePeer && me && hasPermission(me, 'server:read') ? <ResourceManagerPanel key={serverId} serverId={serverId} editable={hasPermission(me, 'server:manage')} /> : null}
             {protQ.data ? (
               <Card>
                 <View style={styles.rowBetween}>

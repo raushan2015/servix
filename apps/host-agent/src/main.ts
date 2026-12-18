@@ -9,6 +9,7 @@ import { ContainerStats } from './docker/stats.js';
 import { env } from './env.js';
 import { History } from './history.js';
 import { AgentError, readJson, send, STREAMED } from './http.js';
+import { ResourceManager } from './resources/manager.js';
 import { routes } from './routes.js';
 import { server as thisServer } from './runtime/detect.js';
 import { stopOrphanedRuns } from './runtime/runs.js';
@@ -102,6 +103,8 @@ computeRegistry.register(new KvmWorkloadDriver(
 ));
 await computeProtection.init().catch((e: unknown) => log('compute protection init failed', { err: String(e) }));
 computeProtection.startLoop(5_000);
+const resources = new ResourceManager(env.stateDir + '/resource-manager', sampler, containers);
+await resources.start();
 const table = routes({
   overview,
   history,
@@ -113,6 +116,7 @@ const table = routes({
   computeExecutor,
   computeProtection,
 });
+Object.assign(table, resources.routes());
 
 const server = createServer((req, res) => {
   void (async () => {
@@ -146,7 +150,7 @@ attachContainerShell(server, authorized);
 await mkdir(dirname(env.socket), { recursive: true });
 await rm(env.socket, { force: true });
 const stopUpsMonitor = startUpsMonitor();
-const stopAutomationTriggers = startOneTimeTriggerScheduler();
+const stopAutomationTriggers = startOneTimeTriggerScheduler(undefined, name => resources.defer(name));
 startBackupScheduler();
 startDatabaseCopyScheduler();
 startSnapshotScheduler();
@@ -177,6 +181,7 @@ async function shutdown(signal: string) {
   computeProtection.stopLoop();
   stopUpsMonitor();
   stopAutomationTriggers();
+  await resources.stop();
   clearInterval(tick);
   clearInterval(alertTick);
   clearInterval(persist);

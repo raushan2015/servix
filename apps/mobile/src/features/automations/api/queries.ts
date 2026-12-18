@@ -64,6 +64,7 @@ export interface SaveAutomationInput {
   language: AutomationLanguage;
   source: string;
   trigger: AutomationTrigger;
+  tags?: string[];
   runAs?: string;
   publish?: boolean;
   note?: string;
@@ -91,6 +92,7 @@ export function useSaveAutomation(serverId: string) {
         language: input.language,
         source: input.source,
         trigger: input.trigger,
+        tags: input.tags,
       };
       if (input.runAs) {
         payload.policy = { runAs: input.runAs };

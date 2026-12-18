@@ -11,6 +11,7 @@ export default async function ComputeProtectionPage() {
   const sq = new ServerQueries();
   await sq.prefetch([
     [qk.compute.protection, '/compute/protection'],
+    [qk.compute.resources, '/server/resource-manager'],
     [qk.compute.policy, '/compute/policy'],
   ]);
   return (

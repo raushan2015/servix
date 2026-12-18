@@ -3607,6 +3607,264 @@
         "description": "Needs the permission `server:read`. An API key needs full access."
       }
     },
+    "/api/v1/server/resource-manager": {
+      "get": {
+        "operationId": "ResourceManagerController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceManagerView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read local pressure, resource consumers and managed background workloads",
+        "tags": [
+          "My Server"
+        ],
+        "description": "Needs the permission `server:read`."
+      },
+      "post": {
+        "operationId": "ResourceManagerController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483646
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "cpuThresholdPct": {
+                    "type": "integer",
+                    "minimum": 50,
+                    "maximum": 98
+                  },
+                  "reserveMiB": {
+                    "type": "integer",
+                    "minimum": 256,
+                    "maximum": 1048576
+                  },
+                  "backgroundCpuPct": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 400
+                  },
+                  "backgroundMemoryMiB": {
+                    "type": "integer",
+                    "minimum": 256,
+                    "maximum": 1048576
+                  },
+                  "idleMinutes": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 1440
+                  },
+                  "deferTagged": {
+                    "type": "boolean"
+                  },
+                  "units": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^(?:(?:actions\\.runner\\.|servix-batch-)[A-Za-z0-9_.-]+|gitlab-runner)\\.service$",
+                      "example": "servix-batch-tests.service"
+                    }
+                  },
+                  "apps": {
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    }
+                  }
+                },
+                "required": [
+                  "revision",
+                  "enabled",
+                  "cpuThresholdPct",
+                  "reserveMiB",
+                  "backgroundCpuPct",
+                  "backgroundMemoryMiB",
+                  "idleMinutes",
+                  "deferTagged",
+                  "units",
+                  "apps"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourcePolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`: the input was refused; `errors` says which fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/validation-failed",
+                  "title": "Bad Request",
+                  "status": 400,
+                  "detail": "Letters, digits, . _ - (max 63)",
+                  "code": "VALIDATION_FAILED",
+                  "errors": {
+                    "formErrors": [],
+                    "fieldErrors": {
+                      "name": [
+                        "Letters, digits, . _ - (max 63)"
+                      ]
+                    }
+                  },
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: no sign-in or API key; `INVALID_API_KEY`: the key is unknown or expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/unauthenticated",
+                  "title": "Unauthorized",
+                  "status": 401,
+                  "detail": "Sign in to continue",
+                  "code": "UNAUTHENTICATED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN`: your role does not allow it; `AREA_NOT_ALLOWED`: this part of the server was not given to your account; `API_KEY_READ_ONLY`: the key only reads; `STEP_UP_REQUIRED`: confirm your password first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/forbidden",
+                  "title": "Forbidden",
+                  "status": 403,
+                  "detail": "Your role does not allow this action (server:manage)",
+                  "code": "FORBIDDEN",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: too many requests, try again shortly",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "https://techshan.ai/problems/rate-limited",
+                  "title": "Too Many Requests",
+                  "status": 429,
+                  "detail": "Too many requests — slow down and try again shortly",
+                  "code": "RATE_LIMITED",
+                  "requestId": "3ef7f50b-4894-4299-9f2e-0f8ba774b507"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set local resource limits, quiet scheduling and development app sleep policy",
+        "tags": [
+          "My Server"
+        ],
+        "description": "Needs the permission `server:manage`. An API key needs full access. Needs step-up: your password confirmed in the last 3 hours (`POST /api/v1/me/step-up`)."
+      }
+    },
     "/api/v1/server/docker/summary": {
       "get": {
         "operationId": "ServerDockerController_summary",
@@ -103844,9 +104102,9 @@
               "emergency_stop",
               "normal",
               "disabled",
+              "recovering",
               "restricted",
-              "throttling",
-              "recovering"
+              "throttling"
             ]
           },
           "inventory": {
@@ -105451,9 +105709,9 @@
               "emergency_stop",
               "normal",
               "disabled",
+              "recovering",
               "restricted",
-              "throttling",
-              "recovering"
+              "throttling"
             ]
           },
           "policyRevision": {
@@ -105958,9 +106216,9 @@
               "emergency_stop",
               "normal",
               "disabled",
+              "recovering",
               "restricted",
-              "throttling",
-              "recovering"
+              "throttling"
             ],
             "nullable": true
           },
@@ -105971,9 +106229,9 @@
               "emergency_stop",
               "normal",
               "disabled",
+              "recovering",
               "restricted",
-              "throttling",
-              "recovering"
+              "throttling"
             ],
             "nullable": true
           },
@@ -106033,9 +106291,9 @@
               "emergency_stop",
               "normal",
               "disabled",
+              "recovering",
               "restricted",
-              "throttling",
-              "recovering"
+              "throttling"
             ]
           },
           "evaluatedAt": {
@@ -117530,6 +117788,241 @@
           "path",
           "status",
           "ms"
+        ]
+      },
+      "ResourceManagerView": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/ResourcePolicy"
+          },
+          "sample": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceSample"
+              }
+            ],
+            "nullable": true
+          },
+          "pressure": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "unknown",
+              "normal",
+              "busy",
+              "recovering"
+            ]
+          },
+          "quiet": {
+            "type": "boolean"
+          },
+          "processes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "cpuPct": {
+                  "type": "number"
+                },
+                "rss": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "pid",
+                "name",
+                "cpuPct",
+                "rss"
+              ]
+            }
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "limited": {
+                  "type": "boolean"
+                },
+                "available": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "limited",
+                "available"
+              ]
+            }
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "number"
+                },
+                "sleeping": {
+                  "type": "boolean"
+                },
+                "listening": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "port",
+                "sleeping",
+                "listening"
+              ]
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "limit",
+                    "restore",
+                    "sleep",
+                    "wake",
+                    "defer"
+                  ]
+                },
+                "target": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "at",
+                "action",
+                "target"
+              ]
+            }
+          }
+        },
+        "required": [
+          "policy",
+          "sample",
+          "pressure",
+          "quiet",
+          "processes",
+          "units",
+          "apps",
+          "issues",
+          "events"
+        ]
+      },
+      "ResourcePolicy": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "number"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "cpuThresholdPct": {
+            "type": "number"
+          },
+          "reserveMiB": {
+            "type": "number"
+          },
+          "backgroundCpuPct": {
+            "type": "number"
+          },
+          "backgroundMemoryMiB": {
+            "type": "number"
+          },
+          "idleMinutes": {
+            "type": "number"
+          },
+          "deferTagged": {
+            "type": "boolean"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "cpuThresholdPct",
+          "reserveMiB",
+          "backgroundCpuPct",
+          "backgroundMemoryMiB",
+          "idleMinutes",
+          "deferTagged",
+          "units",
+          "apps"
+        ]
+      },
+      "ResourceSample": {
+        "type": "object",
+        "properties": {
+          "cpuPct": {
+            "type": "number"
+          },
+          "availableMiB": {
+            "type": "number"
+          },
+          "ioPressure": {
+            "type": "number",
+            "nullable": true
+          },
+          "memoryPressure": {
+            "type": "number",
+            "nullable": true
+          },
+          "sampledAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cpuPct",
+          "availableMiB",
+          "ioPressure",
+          "memoryPressure",
+          "sampledAt"
         ]
       },
       "ResourceUsageSparkline": {

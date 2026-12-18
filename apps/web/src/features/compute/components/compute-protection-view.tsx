@@ -1,6 +1,8 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
+import { ResourceManagerPanel } from './resource-manager-panel';
+import { useServerApi } from '@/lib/use-server-api';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { t } from '@/lib/i18n';
@@ -13,6 +15,7 @@ import { ComputeHeader } from './compute-header';
 
 export function ComputeProtectionView() {
   const me = useMe().data;
+  const { isRemote } = useServerApi();
   const canManage = me?.permissions.includes('compute:protection:manage') ?? false;
   const canPolicy = me?.permissions.includes('compute:policy:manage') ?? false;
 
@@ -31,6 +34,8 @@ export function ComputeProtectionView() {
         title={t('Production Protection')}
         subtitle={t('Autonomous destination-host production protection, Linux PSI stall monitoring, dynamic throttling, and emergency stop.')}
       />
+
+      {!isRemote && me?.permissions.includes('server:read') && <ResourceManagerPanel editable={me.permissions.includes('server:manage')} />}
 
       {prot && meta && (
         <>

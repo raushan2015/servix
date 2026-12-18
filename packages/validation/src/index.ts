@@ -24,3 +24,4 @@ export * from './server-dns.js';
 export * from './server-ups.js';
 export * from './connect.js';
 export * from './compute.js';
+export * from './resource-manager.js';

@@ -548,6 +548,8 @@ function AutomationsWorkspace() {
 
                   {subTab === 'schedule' && (
                     <ScheduleTab
+                      lowTraffic={form.tags.includes('low-traffic')}
+                      onLowTrafficChange={on => updateForm({ tags: on ? [...form.tags, 'low-traffic'] : form.tags.filter(tag => tag !== 'low-traffic') })}
                       trigger={form.trigger}
                       policy={form.policy}
                       capabilities={capabilitiesQuery.data}

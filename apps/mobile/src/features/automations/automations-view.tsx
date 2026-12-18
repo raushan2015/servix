@@ -88,7 +88,9 @@ interface EditorState {
   category: AutomationCategory;
   language: AutomationLanguage;
   source: string;
-  triggerType: 'manual' | 'cron';
+  triggerType: 'manual' | 'cron' | 'one_time';
+  runAt: string;
+  tags: string[];
   expression: string;
   enabled: boolean;
   runAs?: string;
@@ -101,6 +103,8 @@ const EMPTY_EDITOR: EditorState = {
   language: 'bash',
   source: DEFAULT_SCRIPT,
   triggerType: 'manual',
+  runAt: '',
+  tags: [],
   expression: '0 3 * * *',
   enabled: false,
 };
@@ -174,6 +178,8 @@ export function AutomationsView() {
   const openTemplateEditor = (tpl: AutomationTemplate) => {
     const hasSchedule = Boolean(tpl.recommendedSchedule?.trim());
     setEditor({
+      runAt: '',
+      tags: [],
       name: tpl.name,
       description: tpl.description,
       category: tpl.category,
@@ -202,7 +208,9 @@ export function AutomationsView() {
         category: detail.draft?.category ?? detail.category,
         language: detail.draft?.language ?? detail.language,
         source: src,
-        triggerType: trig.type === 'cron' ? 'cron' : 'manual',
+        triggerType: trig.type === 'one_time' || trig.type === 'cron' ? trig.type : 'manual',
+        runAt: trig.runAt ?? '',
+        tags: detail.draft?.tags ?? detail.tags,
         expression: trig.expression ?? '0 3 * * *',
         enabled: detail.enabled || trig.enabled,
         runAs: detail.draft?.policy?.runAs ?? detail.publishedPolicy?.runAs ?? detail.runAs,
@@ -232,6 +240,10 @@ export function AutomationsView() {
       setEditorError(t('Script content cannot be empty.'));
       return;
     }
+    if (editor.triggerType === 'one_time' && (!/(Z|[+-]\d\d:\d\d)$/.test(editor.runAt.trim()) || !(Date.parse(editor.runAt) > Date.now()))) {
+      setEditorError(t('Enter a future date and time with a time zone.'));
+      return;
+    }
     if (editor.triggerType === 'cron' && !trimmedExpr) {
       setEditorError(t('Enter a valid cron schedule expression.'));
       return;
@@ -247,15 +259,16 @@ export function AutomationsView() {
         category: editor.category,
         language: editor.language,
         source: editor.source,
+        tags: editor.tags,
         runAs: editor.runAs,
         publish: canPublish,
         onStage: (stage) => setSaveStage(stage),
         trigger: {
           type: editor.triggerType,
           expression: editor.triggerType === 'cron' ? trimmedExpr : null,
-          runAt: null,
+          runAt: editor.triggerType === 'one_time' ? new Date(editor.runAt).toISOString() : null,
           timezone: null,
-          enabled: editor.triggerType === 'cron' ? editor.enabled : false,
+          enabled: editor.triggerType !== 'manual' && editor.enabled,
           catchUpPolicy: 'skip',
           maxCatchUp: 1,
         },
@@ -287,7 +300,7 @@ export function AutomationsView() {
     try {
       const res = await publishMutation.mutateAsync({
         id: item.id,
-        enableSchedule: item.trigger.type === 'cron' ? item.trigger.enabled : false,
+        enableSchedule: item.trigger.type !== 'manual' ? item.trigger.enabled : false,
       });
       setFeedback({ tone: 'ok', text: t('Published "{name}".', { name: res.summary.name }) });
     } catch (err) {
@@ -511,7 +524,7 @@ export function AutomationsView() {
                         {item.language} ·{' '}
                         {item.trigger.type === 'cron' && item.trigger.expression
                           ? item.trigger.expression
-                          : t('Manual only')}
+                          : item.trigger.type === 'one_time' && item.trigger.runAt ? t('Once at {time}', { time: dateTime(item.trigger.runAt) }) : t('Manual only')}
                         {isDraft
                           ? ` · ${t('Unpublished draft')}`
                           : item.nextRun
@@ -778,8 +791,24 @@ export function AutomationsView() {
                   {t('Cron Schedule')}
                 </Text>
               </Pressable>
+              <Pressable accessibilityRole="button" style={[styles.chip, editor.triggerType === 'one_time' && styles.chipActive]}
+                onPress={() => setEditor(prev => ({ ...prev, triggerType: 'one_time', enabled: true,
+                  runAt: prev.runAt || new Date(Date.now() + 3600000).toISOString() }))}>
+                <Text style={[styles.chipText, editor.triggerType === 'one_time' && styles.chipTextActive]}>{t('One-time')}</Text>
+              </Pressable>
             </View>
           </View>
+
+          {editor.triggerType === 'one_time' ? (
+            <View style={styles.scheduleSection}>
+              <TextField label={t('Run date & time')} value={editor.runAt} autoCapitalize="none" autoCorrect={false}
+                hint="2030-06-15T03:00:00+09:00" onChangeText={runAt => setEditor(prev => ({ ...prev, runAt }))} />
+              <Switch label={t('Wait for quiet traffic when resource management is enabled')} value={editor.tags.includes('low-traffic')}
+                onValueChange={on => setEditor(prev => ({ ...prev, tags: on ? [...prev.tags, 'low-traffic'] : prev.tags.filter(tag => tag !== 'low-traffic') }))} />
+              <Switch label={t('Enable schedule on publish')} value={editor.enabled}
+                onValueChange={enabled => setEditor(prev => ({ ...prev, enabled }))} />
+            </View>
+          ) : null}
 
           {editor.triggerType === 'cron' ? (
             <View style={styles.scheduleSection}>

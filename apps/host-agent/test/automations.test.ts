@@ -596,7 +596,7 @@ describe('secrets injection & redaction, one-time triggers, and backup/restore',
         name: 'One-time Task',
         description: '',
         category: 'custom',
-        tags: [],
+        tags: ['low-traffic'],
         language: 'sh',
         source: '#!/bin/sh\necho "one-time ran"\n',
         trigger: { type: 'one_time', expression: null, runAt: dueIso, timezone: null, enabled: true, catchUpPolicy: 'skip', maxCatchUp: 1 },
@@ -620,7 +620,8 @@ describe('secrets injection & redaction, one-time triggers, and backup/restore',
       ops,
     );
 
-    const firstTick = await tickOneTimeTriggers(Date.now(), ops);
+    expect((await tickOneTimeTriggers(Date.now(), ops, () => true)).triggered).toEqual([]);
+    const firstTick = await tickOneTimeTriggers(Date.now(), ops, () => false);
     expect(firstTick.triggered).toEqual([summary.id]);
 
     // Second tick must NOT re-fire!

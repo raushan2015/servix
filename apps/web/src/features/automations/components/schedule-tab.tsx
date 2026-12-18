@@ -49,6 +49,7 @@ function computeClientNextRuns(trigger: AutomationTrigger, count = 5): string[] 
 }
 
 export function ScheduleTab({
+  lowTraffic, onLowTrafficChange,
   trigger,
   policy,
   capabilities,
@@ -60,6 +61,8 @@ export function ScheduleTab({
   policy: AutomationPolicy;
   capabilities: AutomationCapabilities | undefined;
   disabled: boolean;
+  lowTraffic: boolean;
+  onLowTrafficChange: (on: boolean) => void;
   onTriggerChange: (next: AutomationTrigger) => void;
   onPolicyChange: (next: AutomationPolicy) => void;
 }) {
@@ -177,11 +180,15 @@ export function ScheduleTab({
         {trigger.type === 'one_time' && (
           <div className="space-y-[0.4rem] border-t border-line-soft pt-[0.65rem]">
             <label className="block space-y-[0.25rem]">
+              <input type="checkbox" checked={lowTraffic} disabled={disabled} onChange={e => onLowTrafficChange(e.target.checked)} />
+              {' '}{t('Wait for quiet traffic when resource management is enabled')}
+            </label>
+            <label className="block space-y-[0.25rem]">
               <span className="text-[0.7rem] text-muted">{t('Run date & time')}</span>
               <input
                 type="datetime-local"
                 disabled={disabled}
-                value={trigger.runAt ? new Date(trigger.runAt).toISOString().slice(0, 16) : ''}
+                value={trigger.runAt ? new Date(Date.parse(trigger.runAt) - new Date(trigger.runAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
                 onChange={(e) => {
                   const v = e.target.value ? new Date(e.target.value).toISOString() : null;
                   onTriggerChange({ ...trigger, runAt: v });

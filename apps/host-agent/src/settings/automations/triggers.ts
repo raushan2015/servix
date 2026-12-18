@@ -10,6 +10,7 @@ import { startAutomationRun } from './supervisor.js';
 export async function tickOneTimeTriggers(
   nowMs = Date.now(),
   ops: AutomationHostOps = defaultHostOps,
+  defer?: (name: string) => boolean,
 ): Promise<{ triggered: string[] }> {
   const manifest = await readManifest(ops);
   const triggered: string[] = [];
@@ -21,6 +22,8 @@ export async function tickOneTimeTriggers(
     const dueMs = Date.parse(a.trigger.runAt);
     if (!Number.isFinite(dueMs) || dueMs > nowMs) return a;
 
+    // Keep the original due time until spare capacity is sustained. Never defer unrelated jobs.
+    if (a.tags.includes('low-traffic') && defer?.(a.name)) return a;
     triggered.push(a.id);
     changed = true;
     return {
@@ -49,8 +52,13 @@ export async function tickOneTimeTriggers(
   return { triggered };
 }
 
-export function startOneTimeTriggerScheduler(ops: AutomationHostOps = defaultHostOps): () => void {
-  const run = () => void tickOneTimeTriggers(Date.now(), ops).catch(() => undefined);
+export function startOneTimeTriggerScheduler(ops: AutomationHostOps = defaultHostOps, defer?: (name: string) => boolean): () => void {
+  let running = false;
+  const run = () => {
+    if (running) return;
+    running = true;
+    void tickOneTimeTriggers(Date.now(), ops, defer).catch(() => undefined).finally(() => { running = false; });
+  };
   const initial = setTimeout(run, 10_000);
   initial.unref();
   const interval = setInterval(run, 30_000);

@@ -12,6 +12,7 @@ export interface ContainerSample {
   cpu: number;
   mem: number;
   memLimit: number;
+  activeAt: number;
 }
 
 /**
@@ -19,7 +20,7 @@ export interface ContainerSample {
  * previous reading), 30 minutes of history each.
  */
 export class ContainerStats {
-  private readonly prev = new Map<string, { total: number; system: number }>();
+  private readonly prev = new Map<string, { total: number; system: number; network: number; activeAt: number; t: number }>();
   readonly history = new Map<string, ContainerSample[]>();
 
   latest(id: string): ContainerSample | undefined {
@@ -41,10 +42,15 @@ export class ContainerStats {
           const system = s.cpu_stats.system_cpu_usage ?? 0;
           const cpus = s.cpu_stats.online_cpus ?? 1;
           const p = this.prev.get(Id);
-          this.prev.set(Id, { total, system });
+          const network = Object.values(s.networks ?? {}).reduce((sum, n) => sum + n.rx_bytes + n.tx_bytes, 0);
+          const t = Date.now();
           const cpu = p && system > p.system ? ((total - p.total) / (system - p.system)) * cpus * 100 : 0;
+          // Remember activity between the manager's less frequent checks. Unknown data breaks an idle streak.
+          const activeAt = !p || !s.networks || !Object.keys(s.networks).length || p.network !== network ||
+            system <= p.system || total < p.total || t - p.t > 20000 || cpu >= 1 ? t : p.activeAt;
+          this.prev.set(Id, { total, system, network, activeAt, t });
           const cache = s.memory_stats.stats?.inactive_file ?? s.memory_stats.stats?.cache ?? 0;
-          const sample = { t: Date.now(), cpu: Math.max(0, Math.round(cpu * 10) / 10), mem: Math.max(0, (s.memory_stats.usage ?? 0) - cache), memLimit: s.memory_stats.limit ?? 0 };
+          const sample = { activeAt, t, cpu: Math.max(0, Math.round(cpu * 10) / 10), mem: Math.max(0, (s.memory_stats.usage ?? 0) - cache), memLimit: s.memory_stats.limit ?? 0 };
           const list = this.history.get(Id) ?? [];
           list.push(sample);
           if (list.length > 180) list.shift();

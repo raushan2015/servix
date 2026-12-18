@@ -42,3 +42,4 @@ export * from './panel.js';
 export * from './connect.js';
 export * from './connect-operations.js';
 export * from './compute.js';
+export type * from './resource-manager.js';
