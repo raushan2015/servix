@@ -2,7 +2,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { arch as osArch, cpus as osCpus, hostname as osHostname, platform as osPlatform, release as osRelease, totalmem, uptime } from 'node:os';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import type { SystemInfo, TechshanAccountStatus, TechshanConnectUrl } from '@servix/types';
+import type { HostOverview, SystemInfo, TechshanAccountStatus, TechshanConnectUrl } from '@servix/types';
 import { ENV, type Env } from '../../../config/env.js';
 import { APP_VERSION } from '../../../core/app-version.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
@@ -23,6 +23,7 @@ function sanitizeAccountName(rawName: string | undefined, email: string): string
 }
 
 interface StoredLink {
+  reportMetrics?: boolean;
   email: string;
   name: string;
   syncToken: string;
@@ -265,11 +266,22 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
     }
   }
 
+  // The linked owner opts in on techshan.app. Keep all disk names, paths and host details local.
+  private async healthMetrics() {
+    if (!this.agent.configured || process.env.SERVIX_DISABLE_HEALTH_REPORTING === '1') return;
+    const info = await this.agent.get<HostOverview>('/v1/overview', 3000).catch(() => null);
+    const root = info?.disks.find((disk) => disk.mountPoint === '/');
+    if (!info || !root?.capacity || root.used == null) return;
+    const metrics = { cpu: info.cpu.usagePct, memory: info.memory.usedPct, disk: 100 * root.used / root.capacity };
+    if (Object.values(metrics).every((n) => Number.isFinite(n) && n >= 0 && n <= 100)) return metrics;
+  }
+
   async syncNow(canManage: boolean): Promise<TechshanAccountStatus> {
     const link = await this.storedLink();
     if (!link) throw problem(409, 'TECHSHAN_NOT_CONNECTED', 'This panel is not linked to a techshan.app account.');
 
     const tele = await this.telemetry();
+    const metrics = this.settings.get<StoredLink>(SETTING_LINK_KEY)?.reportMetrics ? await this.healthMetrics() : undefined;
     const panelUrl = this.effectivePanelUrl(link.panelUrl);
     let res: Response;
     try {
@@ -277,15 +289,19 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          'x-servix-renew': '1',
           authorization: `Bearer ${link.syncToken}`,
         },
-        body: JSON.stringify({ panelUrl, ...tele }),
+        body: JSON.stringify({ panelUrl, ...tele, metrics }),
         signal: AbortSignal.timeout(8_000),
       });
     } catch {
       throw problem(502, 'TECHSHAN_UNREACHABLE', 'techshan.app could not be reached. Try again later.');
     }
 
+    const saved = this.settings.get<StoredLink>(SETTING_LINK_KEY);
+    // A newer check-in may have replaced the credential while this one was in flight.
+    if (!saved || this.settings.open(saved.syncToken) !== link.syncToken) return this.status(canManage);
     if (res.status === 401) {
       await this.settings.set(SETTING_LINK_KEY, null);
       throw problem(409, 'TECHSHAN_LINK_REVOKED', 'techshan.app unlinked this server. Sign in again to reconnect.');
@@ -294,8 +310,7 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
       throw problem(502, 'TECHSHAN_SYNC_FAILED', `techshan.app rejected the sync request (${res.status}).`);
     }
 
-    const body = (await res.json().catch(() => null)) as { account?: { email?: string; name?: string } } | null;
-    const saved = this.settings.get<StoredLink>(SETTING_LINK_KEY);
+    const body = (await res.json().catch(() => null)) as { syncToken?: string; reportMetrics?: boolean; account?: { email?: string; name?: string } } | null;
     if (saved) {
       const nextEmail = body?.account?.email || saved.email;
       const nextName =
@@ -304,6 +319,8 @@ export class TechshanLinkService implements OnApplicationBootstrap, OnModuleDest
           : sanitizeAccountName(saved.name, nextEmail);
       await this.settings.set(SETTING_LINK_KEY, {
         ...saved,
+        reportMetrics: body?.reportMetrics === true,
+        syncToken: body?.syncToken && /^tss_[A-Za-z0-9_-]{43}$/.test(body.syncToken) ? this.settings.seal(body.syncToken) : saved.syncToken,
         email: nextEmail,
         name: nextName,
         panelUrl,

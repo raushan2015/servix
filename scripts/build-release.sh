@@ -103,6 +103,15 @@ tar -C "$WORK" -cf - app | xz -T0 -6 > "$FILE"
 if [ -n "${RELEASE_SIGNING_KEY:-}" ]; then
   echo "==> Signing"
   (umask 077; printf '%s\n' "$RELEASE_SIGNING_KEY" > "$WORK/signing.pem")
+  # Bind the tagged bootstrap and architecture-specific bundle to the release version.
+  git -C "$ROOT" show HEAD:install.sh > "$WORK/bootstrap"
+  {
+    printf '%s\n' "$VERSION" "$ARCH"
+    sha256sum "$WORK/bootstrap" | cut -d' ' -f1
+    cut -d' ' -f1 "$FILE.sha256"
+  } > "$WORK/manifest"
+  openssl pkeyutl -sign -inkey "$WORK/signing.pem" -rawin -in "$WORK/manifest" -out "$WORK/manifest.sig"
+  openssl base64 -A -in "$WORK/manifest.sig" -out "$OUT/release-$ARCH.sig"
   openssl pkeyutl -sign -inkey "$WORK/signing.pem" -rawin -in "$FILE.sha256" | openssl base64 -A > "$FILE.sha256.sig"
   rm -f "$WORK/signing.pem"
   # Checked the way the installer of this very commit will check it: a key it does not carry would lock every server out of the release.
