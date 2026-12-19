@@ -1,6 +1,9 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
+import { useMe } from '@/features/profile/api/queries';
+import { useServerApi } from '@/lib/use-server-api';
+import { BuildsPanel } from './builds-panel';
 import { RefreshCw } from 'lucide-react';
 import { ServerRoleBadge } from '@/features/connect/components/remote-banner';
 import { t } from '@/lib/i18n';
@@ -9,6 +12,8 @@ import { formatBytes, formatMillicores, PROTECTION_STATE_META, REASON_LABELS } f
 import { ComputeHeader } from './compute-header';
 
 export function ComputeOverviewView() {
+  const { isRemote } = useServerApi();
+  const me = useMe().data;
   const poolQ = useComputePool();
   const pool = poolQ.data;
 
@@ -28,9 +33,10 @@ export function ComputeOverviewView() {
       <ComputeHeader
         poolWide
         title={t('Compute Overview')}
-        subtitle={t('Informational aggregate resource pool across this installation and directly connected authorized peers. Single workloads cannot span independent machines.')}
+        subtitle={t('Use spare server capacity for background work.')}
       />
 
+      {!isRemote && me?.role === 'owner' && me.permissions.includes('server:manage') && <BuildsPanel />}
       {pool && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-[0.6rem]">
@@ -62,6 +68,8 @@ export function ComputeOverviewView() {
             </button>
           </div>
 
+          <details className="space-y-3">
+          <summary className="cursor-pointer text-brand-2">{t('Server details')}</summary>
           <div className="grid grid-cols-1 gap-[0.75rem] md:grid-cols-2 xl:grid-cols-3">
             {kpis.map((k) => (
               <div key={k.label} className="rounded-card border border-line bg-panel p-[0.9rem]">
@@ -173,6 +181,7 @@ export function ComputeOverviewView() {
               </tbody>
             </table>
           </div>
+          </details>
         </>
       )}
     </section>

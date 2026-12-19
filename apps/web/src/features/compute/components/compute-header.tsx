@@ -50,6 +50,7 @@ export function ComputeHeader({
   const stopMut = useEmergencyStopCompute();
   const schedQ = useComputeSchedulerConfig(!poolWide);
   const toggleMut = useToggleResourceSharing();
+  const [advanced, setAdvanced] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [disableDialog, setDisableDialog] = useState(false);
 
@@ -58,7 +59,7 @@ export function ComputeHeader({
   const sharingEnabled = schedQ.data?.resourceSharingEnabled ?? false;
 
   const scopeLabel = poolWide
-    ? t('Compute Overview — All Authorized Nodes')
+    ? t('Compute Overview')
     : `${title} — ${activeServer.name}`;
 
   return (
@@ -130,7 +131,7 @@ export function ComputeHeader({
       )}
 
       <nav aria-label={t('Compute sections')} className="flex flex-wrap gap-[0.35rem] border-b border-line pb-[0.55rem]">
-        {COMPUTE_TABS.map((tab) => {
+        {COMPUTE_TABS.filter(tab => !poolWide || advanced || ['/compute', '/compute/protection', '/compute/activity'].includes(tab.href)).map((tab) => {
           const active = pathname === tab.href;
           return (
             <Link
@@ -146,6 +147,9 @@ export function ComputeHeader({
             </Link>
           );
         })}
+        {poolWide && <button type="button" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} className="px-3 text-[0.82rem] text-brand-2">
+          {advanced ? t('Show less') : t('Advanced tools')}
+        </button>}
       </nav>
 
       {disableDialog && (

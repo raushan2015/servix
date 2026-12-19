@@ -409,6 +409,30 @@
     "$ref": "#/components/schemas/ChatAttachment"
    }
   },
+  "CiController_list": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/CiRepository"
+    }
+   }
+  },
+  "CiController_status": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/CiView"
+   }
+  },
+  "CiController_update": {
+   "body": true,
+   "contentType": "application/json",
+   "schema": {
+    "$ref": "#/components/schemas/CiView"
+   }
+  },
   "ComputeController_cancelDiagnostic": {
    "body": true,
    "contentType": "application/json",
@@ -13652,6 +13676,108 @@
     "at"
    ]
   },
+  "CiRepository": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "private": {
+     "type": "boolean"
+    },
+    "previous": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "name",
+    "private",
+    "previous"
+   ]
+  },
+  "CiSettings": {
+   "type": "object",
+   "properties": {
+    "revision": {
+     "type": "number"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "repositories": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "revision",
+    "enabled",
+    "repositories"
+   ]
+  },
+  "CiView": {
+   "type": "object",
+   "properties": {
+    "settings": {
+     "$ref": "#/components/schemas/CiSettings"
+    },
+    "phase": {
+     "type": "string",
+     "enum": [
+      "running",
+      "error",
+      "preparing",
+      "off",
+      "paused",
+      "waiting",
+      "ready",
+      "finishing"
+     ]
+    },
+    "issue": {
+     "type": "string",
+     "enum": [
+      "legacy",
+      "github",
+      "policy",
+      "capacity",
+      "disk",
+      "unsupported",
+      "guest"
+     ],
+     "nullable": true
+    },
+    "legacy": {
+     "type": "boolean"
+    },
+    "cores": {
+     "type": "number"
+    },
+    "repository": {
+     "type": "string",
+     "nullable": true
+    },
+    "lastChecked": {
+     "type": "string",
+     "nullable": true
+    },
+    "needsDefaults": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "settings",
+    "phase",
+    "issue",
+    "legacy",
+    "cores",
+    "repository",
+    "lastChecked",
+    "needsDefaults"
+   ]
+  },
   "CompanyProfile": {
    "description": "The workspace's profile; the company fields only matter for kind \"company\".",
    "type": "object",
@@ -15320,9 +15446,9 @@
     "cgroupHierarchy": {
      "type": "string",
      "enum": [
+      "unsupported",
       "systemd_slice",
-      "cgroupfs_v2",
-      "unsupported"
+      "cgroupfs_v2"
      ]
     },
     "sliceName": {
@@ -15498,9 +15624,9 @@
      "enum": [
       "failed",
       "cancelled",
+      "ready",
       "pulling",
-      "verifying",
-      "ready"
+      "verifying"
      ]
     },
     "source": {

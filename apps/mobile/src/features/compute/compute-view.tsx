@@ -1,4 +1,5 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
+import { BuildsPanel } from './builds-panel';
 import { ResourceManagerPanel } from './resource-manager-panel';
 import type { ComputeDiagnosticTemplate, ComputeProtectionState, ComputeSchedulingMode } from '@servix/types';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -121,6 +122,7 @@ export function ComputeView() {
   const targetName = isRemotePeer ? (activePeer?.displayName ?? t('Remote Server')) : server.name;
 
   const [tab, setTab] = useState<ComputeTab>('overview');
+  const [advanced, setAdvanced] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
 
   const poolQ = useMobileComputePool(serverId, tab === 'overview' || tab === 'nodes');
@@ -238,7 +240,7 @@ export function ComputeView() {
 
       <View style={styles.tabRow}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabRowContent}>
-          {TABS.map((item) => {
+          {TABS.filter(item => tab !== 'overview' || advanced || ['overview', 'protection', 'activity'].includes(item.id)).map((item) => {
             const active = tab === item.id;
             return (
               <Pressable
@@ -250,6 +252,7 @@ export function ComputeView() {
               </Pressable>
             );
           })}
+          {tab === 'overview' && <Button size="sm" variant="ghost" label={advanced ? t('Show less') : t('Advanced tools')} onPress={() => setAdvanced(!advanced)} />}
         </ScrollView>
       </View>
 
@@ -257,7 +260,9 @@ export function ComputeView() {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={poolQ.isFetching} onRefresh={onRefresh} tintColor={colors.brand2} />}
       >
-        {tab === 'overview' && poolQ.data ? (
+        {tab === 'overview' && !isRemotePeer && me?.role === 'owner' && hasPermission(me, 'server:manage') && <BuildsPanel key={serverId} serverId={serverId} />}
+        {tab === 'overview' && poolQ.data && !advanced && <Text style={styles.metaText}>{t('Online nodes: {count}', { count: poolQ.data.onlineNodeCount })}</Text>}
+        {tab === 'overview' && poolQ.data && advanced ? (
           <>
             {schedQ.data ? (
               <Section title={t('Resource Sharing Control')}>

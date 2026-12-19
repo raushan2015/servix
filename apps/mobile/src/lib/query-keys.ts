@@ -94,6 +94,8 @@ export function qk(serverId: string) {
       pool: [serverId, 'compute', 'pool'] as const,
       policy: [serverId, 'compute', 'policy'] as const,
       resources: [serverId, 'compute', 'resource-manager'] as const,
+      builds: [serverId, 'compute', 'github-builds'] as const,
+      projects: [serverId, 'compute', 'github-projects'] as const,
       protection: [serverId, 'compute', 'protection'] as const,
       protectionEvents: (limit: number) => [serverId, 'compute', 'protection-events', limit] as const,
       reservations: (limit: number) => [serverId, 'compute', 'reservations', limit] as const,

@@ -76,6 +76,8 @@ Pair multiple independent Servix Linux servers into a single federated view with
 
 ### Cooperative Resource Sharing (**Servix Compute**)
 
+[GitHub builds](docs/GITHUB-BUILDS.md) lets the server owner select trusted projects from Compute Overview on web or mobile. Servix prepares a disposable machine for each matching job and adjusts resource use as your apps get busy.
+
 Optional, administrator-controlled distributed execution so connected Linux servers can safely assist one another when demand spikes:
 
 - **Disabled by Default & Local Ownership:** Every installation starts with `resourceSharingEnabled` and all sub-controls `OFF`. Production protection runs autonomously inside `apps/host-agent` to throttle shared budgets, reclaim capacity, or trigger an immediate emergency stop even if the control plane is unreachable.

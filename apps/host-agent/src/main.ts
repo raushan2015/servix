@@ -1,4 +1,5 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
+import { CiManager } from './ci/manager.js';
 import { timingSafeEqual } from 'node:crypto';
 import { chmod, chown, mkdir, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
@@ -117,6 +118,8 @@ const table = routes({
   computeProtection,
 });
 Object.assign(table, resources.routes());
+const ci = new CiManager(env.stateDir + '/github-ci', computeProtection);
+try { await ci.start(); Object.assign(table, ci.routes()); } catch { log('GitHub builds unavailable', {}); }
 
 const server = createServer((req, res) => {
   void (async () => {

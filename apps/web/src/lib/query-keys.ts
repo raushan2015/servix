@@ -233,6 +233,8 @@ export const qk = {
     peerGrants: ['compute', 'peer-grants'] as const,
     reservations: (limit = 50) => ['compute', 'reservations', limit] as const,
     resources: ['compute', 'resource-manager'] as const,
+    builds: ['compute', 'github-builds'] as const,
+    projects: ['compute', 'github-projects'] as const,
     protection: ['compute', 'protection'] as const,
     protectionEvents: (limit = 50) => ['compute', 'protection-events', limit] as const,
     diagnostics: (limit = 50) => ['compute', 'diagnostics', limit] as const,

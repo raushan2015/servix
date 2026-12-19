@@ -25,3 +25,4 @@ export * from './server-ups.js';
 export * from './connect.js';
 export * from './compute.js';
 export * from './resource-manager.js';
+export * from './ci.js';

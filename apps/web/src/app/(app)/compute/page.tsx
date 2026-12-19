@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: 'Compute Overview' };
 
 export default async function ComputeOverviewPage() {
   const sq = new ServerQueries();
-  await sq.prefetch([[qk.compute.pool, '/compute/pool?refresh=0']]);
+  await sq.prefetch([[qk.compute.builds, '/compute/github-builds'], [qk.compute.pool, '/compute/pool?refresh=0']]);
   return (
     <HydrationBoundary state={sq.state()}>
       <ComputeOverviewView />

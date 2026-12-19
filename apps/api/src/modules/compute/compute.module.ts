@@ -1,4 +1,9 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
+import { CiController } from './ci/ci.controller.js';
+import { CiLeasesService } from './ci/ci-leases.service.js';
+import { CiQuery } from './ci/queries/ci.query.js';
+import { CiRepositoriesQuery } from './ci/queries/ci-repositories.query.js';
+import { SaveCiCommand } from './ci/commands/save-ci.command.js';
 import { Module } from '@nestjs/common';
 import { ConnectModule } from '../connect/connect.module.js';
 import { GetComputeCapacityQuery } from './capacity/queries/get-capacity.query.js';
@@ -52,8 +57,9 @@ import { ComputeWorkloadMigrationService } from './migration/workload-migration.
 
 @Module({
   imports: [ConnectModule],
-  controllers: [ComputeController, ComputePeerController],
+  controllers: [CiController, ComputeController, ComputePeerController],
   providers: [
+    CiLeasesService, CiQuery, CiRepositoriesQuery, SaveCiCommand,
     LocalLatencyMonitor,
     ComputePolicyService,
     GetLocalInventoryQuery,
