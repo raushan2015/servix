@@ -28,24 +28,110 @@ curl -fsSL https://raw.githubusercontent.com/raushan2015/servix/main/install.sh 
 
 ## Screenshots
 
+These screenshots show Servix v1.3.6 on a live server. Private details are masked. Select an image to open it at full size.
+
 <table>
   <tr>
-    <td><img src="docs/images/dashboard.png" alt="Servix Server Dashboard" /></td>
-    <td><img src="docs/images/systems.png" alt="Servix Systems &amp; AI Topology" /></td>
+    <td width="50%" align="center"><a href="docs/images/dashboard.png"><img src="docs/images/dashboard.png" alt="Live CPU, memory, network and storage metrics with recent server activity" /></a><br /><strong>Server dashboard</strong></td>
+    <td width="50%" align="center"><a href="docs/images/systems.png"><img src="docs/images/systems.png" alt="Connections between AI agents, the control plane, databases and background services" /></a><br /><strong>System topology</strong></td>
   </tr>
   <tr>
-    <td align="center"><strong>Server Dashboard &amp; Live Metrics</strong></td>
-    <td align="center"><strong>Systems &amp; AI Topology</strong></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/terminal.png" alt="Servix Interactive Terminal" /></td>
-    <td><img src="docs/images/login.png" alt="Servix Sign-In" /></td>
-  </tr>
-  <tr>
-    <td align="center"><strong>Browser Terminal &amp; Quick Commands</strong></td>
-    <td align="center"><strong>Authentication &amp; Passkeys</strong></td>
+    <td width="50%" align="center"><a href="docs/images/terminal.png"><img src="docs/images/terminal.png" alt="A terminal session showing uptime, memory usage and running Servix services" /></a><br /><strong>Browser terminal</strong></td>
+    <td width="50%" align="center"><a href="docs/images/monitoring.png"><img src="docs/images/monitoring.png" alt="Charts for CPU, memory, disk and network activity" /></a><br /><strong>Monitoring and alerts</strong></td>
   </tr>
 </table>
+
+<details>
+<summary><strong>Containers, virtual machines and storage</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/docker.png"><img src="docs/images/docker.png" alt="Container status, resource usage, images and volumes" /></a><br /><strong>Docker</strong></td>
+    <td width="50%" align="center"><a href="docs/images/vms.png"><img src="docs/images/vms.png" alt="Linux virtual machines with their power states, resource usage and storage" /></a><br /><strong>Virtual machines</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/files.png"><img src="docs/images/files.png" alt="Directory tree, text editor and file preview with the Servix license open" /></a><br /><strong>File manager</strong></td>
+    <td width="50%" align="center"><a href="docs/images/storage.png"><img src="docs/images/storage.png" alt="Drive partitions, disk usage, filesystem information and SMART health" /></a><br /><strong>Storage</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/smb.png"><img src="docs/images/smb.png" alt="Shared folders, permissions, active connections and disk usage" /></a><br /><strong>SMB shares</strong></td>
+    <td width="50%" align="center"><a href="docs/images/backup.png"><img src="docs/images/backup.png" alt="Backup history, storage usage, schedules and recovery tools" /></a><br /><strong>Backup and recovery</strong></td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>Servix Connect and Compute</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/connect.png"><img src="docs/images/connect.png" alt="Paired server with its connection status and access controls" /></a><br /><strong>Servix Connect</strong></td>
+    <td width="50%" align="center"><a href="docs/images/compute.png"><img src="docs/images/compute.png" alt="GitHub builds and shared CPU, memory and storage across two servers" /></a><br /><strong>Compute overview</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/nodes.png"><img src="docs/images/nodes.png" alt="Hardware and runtime capabilities for each server" /></a><br /><strong>Compute nodes</strong></td>
+    <td width="50%" align="center"><a href="docs/images/planner.png"><img src="docs/images/planner.png" alt="Workload types and options for a placement dry run" /></a><br /><strong>Workload planner</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/workloads.png"><img src="docs/images/workloads.png" alt="Batch submission form and history of completed jobs" /></a><br /><strong>Workloads</strong></td>
+    <td width="50%" align="center"><a href="docs/images/cooperation.png"><img src="docs/images/cooperation.png" alt="Server links, assistance sessions and scheduling decisions" /></a><br /><strong>Peer assistance</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/scheduler.png"><img src="docs/images/scheduler.png" alt="Load thresholds and automatic scheduling controls" /></a><br /><strong>Cooperative scheduler</strong></td>
+    <td width="50%" align="center"><a href="docs/images/protection.png"><img src="docs/images/protection.png" alt="Resource pressure, workload safeguards and recent protection events" /></a><br /><strong>Production protection</strong></td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>AI and automation</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/chat.png"><img src="docs/images/chat.png" alt="New chat with suggested server maintenance questions" /></a><br /><strong>AI Chat</strong></td>
+    <td width="50%" align="center"><a href="docs/images/agents.png"><img src="docs/images/agents.png" alt="Agent installations, available updates and runtime controls" /></a><br /><strong>AI agents</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/skills.png"><img src="docs/images/skills.png" alt="Searchable collection of skills for installed AI agents" /></a><br /><strong>Skills</strong></td>
+    <td width="50%" align="center"><a href="docs/images/automation.png"><img src="docs/images/automation.png" alt="Built-in maintenance scripts with a preview of the backup template" /></a><br /><strong>Automation templates</strong></td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>Server administration</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/settings.png"><img src="docs/images/settings.png" alt="Operating system, time zone, boot and kernel settings" /></a><br /><strong>System settings</strong></td>
+    <td width="50%" align="center"><a href="docs/images/services.png"><img src="docs/images/services.png" alt="Service status, startup configuration and service controls" /></a><br /><strong>Services</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/tools.png"><img src="docs/images/tools.png" alt="Installed storage and file sharing utilities" /></a><br /><strong>Server tools</strong></td>
+    <td width="50%" align="center"><a href="docs/images/diagnostics.png"><img src="docs/images/diagnostics.png" alt="Server health, resource history and available system checks" /></a><br /><strong>Diagnostics</strong></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/updates.png"><img src="docs/images/updates.png" alt="Available packages, repositories and upgrade controls" /></a><br /><strong>Packages and updates</strong></td>
+    <td width="50%" align="center"><a href="docs/images/time.png"><img src="docs/images/time.png" alt="Clock offset, NTP servers and synchronization history" /></a><br /><strong>Time synchronization</strong></td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>Access and panel settings</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/images/login.png"><img src="docs/images/login.png" alt="Sign-in page with password and passkey options" /></a><br /><strong>Sign in</strong></td>
+    <td width="50%" align="center"><a href="docs/images/panel.png"><img src="docs/images/panel.png" alt="Workspace, security, appearance and maintenance settings" /></a><br /><strong>Panel settings</strong></td>
+  </tr>
+</table>
+
+</details>
 
 ---
 

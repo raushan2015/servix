@@ -162,10 +162,36 @@
 - `apps/web/src/app/apple-icon.png`
 - `apps/web/src/app/favicon.ico`
 - `apps/web/src/app/icon.png`
+- `docs/images/agents.png`
+- `docs/images/automation.png`
+- `docs/images/backup.png`
+- `docs/images/chat.png`
+- `docs/images/compute.png`
+- `docs/images/connect.png`
+- `docs/images/cooperation.png`
 - `docs/images/dashboard.png`
+- `docs/images/diagnostics.png`
+- `docs/images/docker.png`
+- `docs/images/files.png`
 - `docs/images/login.png`
+- `docs/images/monitoring.png`
+- `docs/images/nodes.png`
+- `docs/images/panel.png`
+- `docs/images/planner.png`
+- `docs/images/protection.png`
+- `docs/images/scheduler.png`
+- `docs/images/services.png`
+- `docs/images/settings.png`
+- `docs/images/skills.png`
+- `docs/images/smb.png`
+- `docs/images/storage.png`
 - `docs/images/systems.png`
 - `docs/images/terminal.png`
+- `docs/images/time.png`
+- `docs/images/tools.png`
+- `docs/images/updates.png`
+- `docs/images/vms.png`
+- `docs/images/workloads.png`
 
 ## Test fixtures
 
