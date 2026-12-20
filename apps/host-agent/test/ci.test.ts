@@ -81,6 +81,7 @@ describe('GitHub workload admission', () => {
       await call('POST /v1/ci', { orgId: 'owner', input });
       await tick();
       expect(guest.boot).not.toHaveBeenCalled();
+      expect((await demand()).request).toMatch(/^setup-/);
       await lease(await demand());
       await vi.waitFor(() => expect(active && !(manager as any).launching).toBe(true));
       expect(old).toBe(true);
@@ -89,6 +90,7 @@ describe('GitHub workload admission', () => {
       expect(old).toBe(false);
       await call('POST /v1/ci/lease', { ...await demand(), release: true });
       await tick();
+      expect((await demand()).request).not.toMatch(/^setup-/);
       await lease(await demand());
       await vi.waitFor(() => expect(active && !(manager as any).launching).toBe(true));
       expect(github.register).toHaveBeenCalledOnce();

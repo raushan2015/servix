@@ -427,6 +427,10 @@ export interface ComputeAggregatePoolView {
 }
 
 export interface ComputeReservationView {
+  /** Display only. Installation IDs remain authoritative for access and accounting. */
+  route?: { requesterRole: ConnectRoleLabel; destinationRole: ConnectRoleLabel; inferred: boolean };
+  /** A finished CI reservation alone cannot establish the GitHub job result. */
+  completion?: 'job' | 'reservation';
   id: string;
   idempotencyKey: string;
   requestingInstallationId: string;

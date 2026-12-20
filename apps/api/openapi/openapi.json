@@ -106964,6 +106964,50 @@
       "ComputeReservationView": {
         "type": "object",
         "properties": {
+          "route": {
+            "type": "object",
+            "properties": {
+              "requesterRole": {
+                "type": "string",
+                "enum": [
+                  "custom",
+                  "backup",
+                  "production",
+                  "development",
+                  "staging",
+                  "dedicated_compute"
+                ]
+              },
+              "destinationRole": {
+                "type": "string",
+                "enum": [
+                  "custom",
+                  "backup",
+                  "production",
+                  "development",
+                  "staging",
+                  "dedicated_compute"
+                ]
+              },
+              "inferred": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "requesterRole",
+              "destinationRole",
+              "inferred"
+            ],
+            "description": "Display only. Installation IDs remain authoritative for access and accounting."
+          },
+          "completion": {
+            "type": "string",
+            "enum": [
+              "job",
+              "reservation"
+            ],
+            "description": "A finished CI reservation alone cannot establish the GitHub job result."
+          },
           "id": {
             "type": "string"
           },

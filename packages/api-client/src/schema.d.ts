@@ -16025,6 +16025,19 @@ export interface components {
             updatedAt: string;
         };
         ComputeReservationView: {
+            /** @description Display only. Installation IDs remain authoritative for access and accounting. */
+            route?: {
+                /** @enum {string} */
+                requesterRole: "custom" | "backup" | "production" | "development" | "staging" | "dedicated_compute";
+                /** @enum {string} */
+                destinationRole: "custom" | "backup" | "production" | "development" | "staging" | "dedicated_compute";
+                inferred: boolean;
+            };
+            /**
+             * @description A finished CI reservation alone cannot establish the GitHub job result.
+             * @enum {string}
+             */
+            completion?: "job" | "reservation";
             id: string;
             idempotencyKey: string;
             requestingInstallationId: string;

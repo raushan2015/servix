@@ -1,6 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
+import { roleLabelText } from '@/features/connect/components/remote-banner';
 import { t } from '@/lib/i18n';
 import { useReleaseComputeReservation } from '../api/actions/use-release-reservation';
 import { useComputeReservations } from '../api/queries';
@@ -16,7 +17,7 @@ export function ComputeAllocationsView() {
     <section className="lg:col-start-2 lg:col-span-2 lg:row-start-1 flex min-h-0 flex-col gap-[0.9rem] overflow-y-auto pt-[0.35rem] pb-[1rem]">
       <ComputeHeader
         title={t('Allocations & Reservations')}
-        subtitle={t('Destination-owned atomic reservations, applied cgroup limits, lease expiration, and cleanup status. General workload submission opens in the next phase.')}
+        subtitle={t('See where jobs run, what resources they use and when they finish.')}
       />
 
       <div className="overflow-x-auto rounded-card border border-line bg-panel">
@@ -43,6 +44,9 @@ export function ComputeAllocationsView() {
             ) : (
               rows.map((r) => {
                 const canRelease = r.state === 'accepted' || r.state === 'active' || r.state === 'reconciling';
+                const source = r.requestingServerName ?? r.requestingInstallationId.slice(0, 8);
+                const destination = r.destinationServerName ?? r.destinationInstallationId.slice(0, 8);
+                const local = r.requestingInstallationId === r.destinationInstallationId;
                 return (
                   <tr key={r.id} className="hover:bg-white/[0.02]">
                     <td className="px-[0.85rem] py-[0.6rem] font-mono text-[0.74rem] text-white">
@@ -50,7 +54,14 @@ export function ComputeAllocationsView() {
                       <div className="text-[0.68rem] text-muted">{r.runtime} · {r.workloadCategory}</div>
                     </td>
                     <td className="px-[0.85rem] py-[0.6rem] text-ink">
-                      {r.requestingServerName ?? r.requestingInstallationId.slice(0, 8)} → {r.destinationServerName ?? r.destinationInstallationId.slice(0, 8)}
+                      {r.route ? (
+                        <>
+                          <div>{roleLabelText(r.route.requesterRole, null)} → {roleLabelText(r.route.destinationRole, null)}</div>
+                          <div className="text-[0.72rem] text-muted">
+                            {r.route.inferred ? t('Inferred CI route') : <>{source} → {destination}</>}
+                          </div>
+                        </>
+                      ) : local ? <>{t('Local')} · {destination}</> : <>{source} → {destination}</>}
                     </td>
                     <td className="px-[0.85rem] py-[0.6rem] text-ink">
                       <div>{formatMillicores(r.cpuMillicores)}</div>
@@ -88,6 +99,11 @@ export function ComputeAllocationsView() {
                         >
                           {t('Release / Cancel')}
                         </button>
+                      ) : r.completion ? (
+                        <div>
+                          <span className="text-[0.76rem] font-medium text-green">{t('Completed')}</span>
+                          {r.completion === 'reservation' && <div className="text-[0.72rem] text-muted">{t('Reservation only')}</div>}
+                        </div>
                       ) : (
                         <span className="text-[0.72rem] text-muted">{t('Closed')}</span>
                       )}

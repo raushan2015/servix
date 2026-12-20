@@ -709,6 +709,15 @@ describe('Servix Compute Phase 3 — Two-Installation Integration & Security E2E
     expect(confirmedDiag.body.status).toBe('passed');
     expect(confirmedDiag.body.cleanupStatus).toBe('verified');
 
+    const reservations = await peer2Owner.client.get('/compute/reservations');
+    expect(reservations.status).toBe(200);
+    expect(reservations.body).toContainEqual(expect.objectContaining({
+      id: confirmedDiag.body.reservationId, state: 'released', completion: 'job',
+    }));
+    const unused = reservations.body.find((r: { id: string }) => r.id === acceptedResv.id);
+    expect(unused.state).toBe('released');
+    expect(unused.completion).toBeUndefined();
+
     // Emergency stop blocks new reservations and cannot re-enable without explicit clear
     const estop = await peer2Owner.client.post('/compute/emergency-stop', { reason: 'E2E emergency test' });
     expect(estop.status).toBe(200);

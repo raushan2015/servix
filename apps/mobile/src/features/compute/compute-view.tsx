@@ -15,6 +15,7 @@ import { StatusPill, type StatusTone } from '@/components/status-pill';
 import { Switch } from '@/components/switch';
 import { TextField } from '@/components/text-field';
 import { hasPermission, useMe } from '@/features/profile/api/queries';
+import { formatRoleLabel } from '@/features/connect/components/remote-peer-banner';
 import { useConnectIdentity } from '@/features/connect/api/queries';
 import { useCurrentServer } from '@/features/servers/server-context';
 import { t, tk } from '@/lib/i18n';
@@ -451,20 +452,36 @@ export function ComputeView() {
             {(reservationsQ.data ?? []).length === 0 ? (
               <EmptyState title={t('No active reservations')} description={t('Bounded diagnostic allocations appear here.')} />
             ) : (
-              (reservationsQ.data ?? []).map((r) => (
-                <Card key={r.id} style={styles.cardGap}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.cardTitle}>{r.workloadCategory} ({r.runtime})</Text>
-                    <StatusPill label={r.state} tone={r.state === 'active' || r.state === 'accepted' ? 'info' : 'neutral'} />
-                  </View>
-                  <Text style={styles.metaText}>
-                    {fmtCpu(r.cpuMillicores)} · {fmtBytes(r.memoryBytes)}
-                  </Text>
-                  {(r.state === 'accepted' || r.state === 'active' || r.state === 'reconciling') ? (
-                    <Button label={t('Release / Cancel')} variant="secondary" onPress={() => releaseMut.mutate(r.id)} />
-                  ) : null}
-                </Card>
-              ))
+              (reservationsQ.data ?? []).map((r) => {
+                const source = r.requestingServerName ?? r.requestingInstallationId.slice(0, 8);
+                const destination = r.destinationServerName ?? r.destinationInstallationId.slice(0, 8);
+                const local = r.requestingInstallationId === r.destinationInstallationId;
+                return (
+                  <Card key={r.id} style={styles.cardGap}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.cardTitle}>{r.workloadCategory} ({r.runtime})</Text>
+                      <StatusPill label={r.state} tone={r.state === 'active' || r.state === 'accepted' ? 'info' : 'neutral'} />
+                    </View>
+                    {r.route && (
+                      <Text style={styles.metaText}>{formatRoleLabel(r.route.requesterRole)} → {formatRoleLabel(r.route.destinationRole)}</Text>
+                    )}
+                    <Text style={styles.metaText}>
+                      {r.route?.inferred ? t('Inferred CI route') : local ? `${t('Local')} · ${destination}` : `${source} → ${destination}`}
+                    </Text>
+                    <Text style={styles.metaText}>
+                      {fmtCpu(r.cpuMillicores)} · {fmtBytes(r.memoryBytes)}
+                    </Text>
+                    {(r.state === 'accepted' || r.state === 'active' || r.state === 'reconciling') ? (
+                      <Button label={t('Release / Cancel')} variant="secondary" onPress={() => releaseMut.mutate(r.id)} />
+                    ) : r.completion ? (
+                      <View style={styles.statusRow}>
+                        <StatusPill label={t('Completed')} tone="success" />
+                        {r.completion === 'reservation' && <Text style={styles.metaText}>{t('Reservation only')}</Text>}
+                      </View>
+                    ) : null}
+                  </Card>
+                );
+              })
             )}
           </Section>
         ) : null}

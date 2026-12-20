@@ -139,7 +139,9 @@ export class CiManager {
       if (!this.job) return;
       this.nextScan = Date.now() + Math.max(65000, config.settings.repositories.length * 2000);
     }
-    this.request = { orgId: config.orgId, request: randomUUID(), cores: this.cores };
+    // Image preparation and preflight checks reserve locally without a GitHub job.
+    const request = this.job ? randomUUID() : 'setup-' + randomUUID();
+    this.request = { orgId: config.orgId, request, cores: this.cores };
   }
 
   private async launch(cores: number) {
