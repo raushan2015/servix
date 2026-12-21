@@ -15,6 +15,6 @@ export class DownloadFileQuery {
 
   async run(path: string, inline: boolean, res: Response): Promise<void> {
     await assertMayRead(this.stepUp, path);
-    await this.agent.download(`/v1/files/download?path=${q(path)}&inline=${inline ? 1 : 0}`, res);
+    await this.agent.download(`/v1/files/download?path=${q(path)}&inline=${inline ? 1 : 0}`, res, res.req.headers.range);
   }
 }

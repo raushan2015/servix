@@ -1,5 +1,5 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
-import { Braces, File, FileCode2, FileImage, FileText, Folder, FileArchive, FileTerminal, Settings2, type LucideIcon } from 'lucide-react';
+import { Braces, File, FileCode2, FileImage, FileVideo, FileText, Folder, FileArchive, FileTerminal, Settings2, type LucideIcon } from 'lucide-react';
 import { t } from '@/lib/i18n';
 
 export function bytes(n: number): string {
@@ -19,6 +19,7 @@ export const modified = (iso: string) =>
 
 export function iconFor(kind: string, dir: boolean): [LucideIcon, string] {
   if (dir) return [Folder, 'text-amber fill-amber/30'];
+  if (/Video/.test(kind)) return [FileVideo, 'text-purple'];
   if (/Image/.test(kind)) return [FileImage, 'text-purple'];
   if (/TypeScript|JavaScript|Python|HTML|CSS/.test(kind)) return [FileCode2, 'text-brand-2'];
   if (/JSON|YAML|TOML|XML/.test(kind)) return [Braces, 'text-amber'];

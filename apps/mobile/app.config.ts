@@ -7,7 +7,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: 'servix',
   // The Expo account the app is built and updated under (EAS).
   owner: 'raushan2015',
-  version: '1.0.0',
+  version: '1.0.1',
   // JavaScript updates reach only builds of the same app version (a new native module needs a new version).
   runtimeVersion: { policy: 'appVersion' },
   updates: { url: 'https://u.expo.dev/cb91a0ff-4d32-4885-b02b-0b0e41d9b124' },

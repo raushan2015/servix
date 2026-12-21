@@ -1,7 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
-import type { FileStat } from '@servix/types';
+import { fileMediaType, type FileStat } from '@servix/types';
 import { Copy, Download, ExternalLink, FolderInput, PenLine, Share2, SquarePen, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { useActiveServer } from '@/features/connect/active-server-context';
@@ -21,7 +21,8 @@ export function FileDetails({ stat, onAction, onClose }: { stat: FileStat; onAct
   const canDelete = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:delete'));
   const [tab, setTab] = useState<'preview' | 'details' | 'versions'>('preview');
   const isFile = stat.type === 'file';
-  const text = useFileText(isFile && stat.size < 2 * 1024 * 1024 && !/Image|Archive|PDF/.test(stat.kind) ? stat.path : null);
+  const media = fileMediaType(stat);
+  const text = useFileText(isFile && !media && stat.size < 2 * 1024 * 1024 && !/Archive|PDF/.test(stat.kind) ? stat.path : null);
   const versions = useVersions(isFile ? stat.path : null);
   const [Icon, tone] = iconFor(stat.kind, !isFile);
   const btn = 'flex h-[2rem] items-center justify-center gap-[0.35rem] rounded-[0.35rem] border border-line-strong text-[0.72rem] text-ink hover:border-brand/60 disabled:opacity-40';
@@ -61,7 +62,7 @@ export function FileDetails({ stat, onAction, onClose }: { stat: FileStat; onAct
         <button type="button" className={btn} disabled={!isFile} onClick={() => onAction('download')}>
           <Download className="h-[0.8rem] w-[0.8rem]" /> {t('Download')}
         </button>
-        <button type="button" className={btn} disabled={!isFile || !stat.writable} onClick={() => onAction('edit')}>
+        <button type="button" className={btn} disabled={!isFile || !stat.writable || (!!media && stat.mime !== 'image/svg+xml')} onClick={() => onAction('edit')}>
           <SquarePen className="h-[0.8rem] w-[0.8rem]" /> {t('Edit')}
         </button>
         <button type="button" className={btn} disabled={!stat.writable || !canWrite} onClick={() => onAction('rename')}>
@@ -97,10 +98,13 @@ export function FileDetails({ stat, onAction, onClose }: { stat: FileStat; onAct
         {tab === 'preview' &&
           (!isFile ? (
             <p className="text-[0.76rem] text-ink-2">{t('Folder — double-click to open it.')}</p>
-          ) : /Image/.test(stat.kind) ? (
+          ) : media ? (
             canDownload ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={downloadUrl(stat.path, true, activeId)} alt={stat.name} className="max-w-full rounded-[0.3rem]" />
+              <button type="button" onClick={() => onAction('open')} aria-label={t('Preview {name}', { name: stat.name })} className="w-full text-sm text-brand-2">
+                {media === 'image' ? (
+                  <img src={downloadUrl(stat.path, true, activeId)} alt={stat.name} className="mx-auto max-w-full rounded-[0.3rem]" />
+                ) : t('Play video')}
+              </button>
             ) : (
               <p className="text-[0.76rem] text-ink-2">{t('Download permission required to preview.')}</p>
             )

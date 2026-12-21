@@ -1,7 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
-import type { FileContent, FileEntry } from '@servix/types';
+import { fileMediaType, type FileContent, type FileEntry } from '@servix/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -26,6 +26,7 @@ import { StorageCard } from './components/bottom/storage-card';
 import { TerminalPanel } from './components/bottom/terminal-panel';
 import { FileDetails, type DetailAction } from './components/details/file-details';
 import { DestinationDialog } from './components/dialogs/destination-dialog';
+import { MediaDialog } from './components/dialogs/media-dialog';
 import { NameDialog } from './components/dialogs/name-dialog';
 import { ShareDialog } from './components/dialogs/share-dialog';
 import { EditorPanel, type OpenFile } from './components/editor/editor-panel';
@@ -38,6 +39,7 @@ import { join, nameOf, parentOf } from './files-format';
 import { t as tr } from '@/lib/i18n';
 
 type Dialog =
+  | { kind: 'media'; path: string; type: 'image' | 'video' }
   | { kind: 'folder' | 'file' }
   | { kind: 'rename' | 'move' | 'copy' | 'delete' | 'share'; path: string }
   | null;
@@ -130,7 +132,13 @@ function FilesViewContent({ activeId, isRemote }: { activeId: string; isRemote: 
     }
     setActive(path);
   }
-  const onOpen = (e: FileEntry) => (e.type === 'dir' || (e.type === 'symlink' && e.kind === 'Folder') ? openFolder(e.path) : void openFile(e.path));
+  const onOpen = (entry: FileEntry) => {
+    if (entry.type === 'dir' || (entry.type === 'symlink' && entry.kind === 'Folder')) return openFolder(entry.path);
+    const type = fileMediaType(entry);
+    if (!type) return void openFile(entry.path);
+    if (!canDownload) return setError(tr('File read/download permission is required on this server.'));
+    setDialog({ kind: 'media', type, path: entry.path });
+  };
 
   // Sidebar Quick Actions: ?action=upload|folder|file|terminal
   const intent = params.get('action');
@@ -177,7 +185,7 @@ function FilesViewContent({ activeId, isRemote }: { activeId: string; isRemote: 
     if (!stat.data) return;
     const p = stat.data.path;
     if (a === 'open' || a === 'edit') {
-      if (stat.data.type === 'dir') openFolder(p);
+      if (a === 'open' || stat.data.type === 'dir') onOpen(stat.data);
       else void openFile(p);
     } else if (a === 'download') {
       if (!canDownload) return setError(tr('File read/download permission is required on this server.'));
@@ -239,7 +247,7 @@ function FilesViewContent({ activeId, isRemote }: { activeId: string; isRemote: 
           <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.03fr)_minmax(0,1fr)_16.3rem] gap-[0.6rem]">
             <section className="flex min-h-0 flex-col rounded-card border border-line bg-panel">
               {q.trim().length >= 2 && <p className="px-[0.6rem] pt-[0.4rem] text-[0.7rem] text-ink-2">{search.isFetching ? tr('Searching…') : tr('{length} match{v2} below {cwd}', { length: entries.length, v2: entries.length === 1 ? '' : 'es', cwd })}</p>}
-              <FileList entries={entries} view={view} selected={selected} loading={folder.isLoading} onSelect={(e) => nav({ file: e.path })} onOpen={onOpen} />
+              <FileList entries={entries} view={view} selected={selected} loading={folder.isLoading} onSelect={(e) => { nav({ file: e.path }); if (fileMediaType(e)) onOpen(e); }} onOpen={onOpen} />
             </section>
             <EditorPanel
               tabs={tabs}
@@ -280,7 +288,7 @@ function FilesViewContent({ activeId, isRemote }: { activeId: string; isRemote: 
             ) : (
               <button type="button" onClick={() => setTerminal(true)} className="rounded-card border border-dashed border-line text-[0.8rem] text-ink-2 hover:text-white">{tr('Open terminal here')}</button>
             )}
-            <PreviewPanel stat={stat.data ?? null} content={previewContent} />
+            <PreviewPanel stat={stat.data ?? null} content={previewContent} onOpen={onOpen} />
             <StorageCard storage={storage.data} />
           </div>
         </div>
@@ -298,6 +306,9 @@ function FilesViewContent({ activeId, isRemote }: { activeId: string; isRemote: 
           if (files.length) void done(uploadFiles.mutateAsync({ dir: cwd, files, confirmReplace: (n) => confirm(tr('{n} already exists. Replace it? (The old file is kept as a version.)', { n })) }));
         }}
       />
+      {shown?.kind === 'media' && canDownload && (
+        <MediaDialog path={shown.path} type={shown.type} onClose={() => setDialog(null)} />
+      )}
       {uploadFiles.isPending && <p className="fixed right-[1.5rem] bottom-[2.5rem] z-50 rounded-[0.4rem] bg-brand-deep px-[1rem] py-[0.5rem] text-[0.8rem] text-white shadow-xl">{tr('Uploading…')}</p>}
       {(shown?.kind === 'folder' || shown?.kind === 'file') && (
         <NameDialog

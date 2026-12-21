@@ -1,7 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 import { useQueryClient } from '@tanstack/react-query';
 import { copyToClipboard } from '@/lib/clipboard';
-import type { FileEntry } from '@servix/types';
+import { fileMediaType, type FileEntry } from '@servix/types';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
@@ -63,10 +63,12 @@ import { useCurrentServer } from '@/features/servers/server-context';
 import { appFetch } from '@/lib/app-fetch';
 import { bytes, dateTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { qk, qs } from '@/lib/query-keys';
+import { qk } from '@/lib/query-keys';
 import { scopedServerId } from '@/lib/server-aware-api';
 import { getServerToken } from '@/lib/servers';
 import { colors, radii, spacing } from '@/lib/theme';
+import { fileDownloadUrl } from './api/file-download-url';
+import { MediaViewer } from './media-viewer';
 import {
   useCopyEntry,
   useCreateFile,
@@ -174,6 +176,7 @@ export function FilesView() {
   const [activeEntry, setActiveEntry] = useState<FileEntry | null>(null);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [propertiesPath, setPropertiesPath] = useState<string | null>(null);
+  const [media, setMedia] = useState<{ entry: FileEntry; type: 'image' | 'video'; scopeId: string } | null>(null);
   const [editorPath, setEditorPath] = useState<string | null>(null);
   const [editedContent, setEditedContent] = useState<string | null>(null);
 
@@ -187,6 +190,7 @@ export function FilesView() {
     setActiveEntry(null);
     setContextMenuOpen(false);
     setPropertiesPath(null);
+    setMedia(null);
     setEditorPath(null);
     setEditedContent(null);
     setSearchQuery('');
@@ -334,10 +338,14 @@ export function FilesView() {
       toggleSelect(entry.path);
       return;
     }
-    if (entry.type === 'dir') {
-      navigateToPath(entry.path);
-      return;
-    }
+    openEntry(entry);
+  };
+
+  const openEntry = (entry: FileEntry) => {
+    if (entry.type === 'dir' || entry.kind === 'Folder') return navigateToPath(entry.path);
+    if (!canDownload) return showFeedback('error', t('File read/download permission is required on this server.'));
+    const type = fileMediaType(entry);
+    if (type) return setMedia({ entry, type, scopeId });
     setEditedContent(null);
     setEditorPath(entry.path);
   };
@@ -381,10 +389,7 @@ export function FilesView() {
     setDownloadingPath(entry.path);
     try {
       const token = await getServerToken(serverId);
-      const base = server.address.replace(/\/+$/, '');
-      const url = activePeerId
-        ? `${base}/api/v1/connect/peers/${encodeURIComponent(activePeerId)}/files/download${qs({ path: entry.path, inline: '0' })}`
-        : `${base}/api/v1/server/files/download${qs({ path: entry.path, inline: '0' })}`;
+      const url = fileDownloadUrl(server.address, activePeerId, entry.path);
       const fetchDownload = () =>
         appFetch(url, {
           method: 'GET',
@@ -1124,13 +1129,12 @@ export function FilesView() {
           <View style={styles.menuCard}>
             {activeEntry.type !== 'dir' && canDownload ? (
               <ListRow
-                title={t('Open / Edit')}
+                title={fileMediaType(activeEntry) ? t('Open') : t('Open / Edit')}
                 leading={<Edit3 size={17} color={colors.brand2} />}
                 borderBottom
                 onPress={() => {
                   setContextMenuOpen(false);
-                  setEditedContent(null);
-                  setEditorPath(activeEntry.path);
+                  openEntry(activeEntry);
                 }}
               />
             ) : null}
@@ -1521,6 +1525,10 @@ export function FilesView() {
           <Skeleton height={180} />
         )}
       </Sheet>
+
+      {media && media.scopeId === scopeId && canDownload && (
+        <MediaViewer name={media.entry.name} path={media.entry.path} type={media.type} onClose={() => setMedia(null)} />
+      )}
 
       {/* Text File Viewer / Editor Sheet */}
       <Sheet

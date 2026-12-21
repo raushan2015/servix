@@ -192,6 +192,8 @@ export class PeerHttpStreamService {
                 return;
               }
               for (const [hdr, outHdr] of [
+                ['x-servix-file-range', 'content-range'],
+                ['x-servix-file-accept-ranges', 'accept-ranges'],
                 ['x-servix-file-ct', 'content-type'],
                 ['x-servix-file-len', 'content-length'],
                 ['x-servix-file-disp', 'content-disposition'],
@@ -201,6 +203,8 @@ export class PeerHttpStreamService {
                 const v = res.headers[hdr];
                 if (typeof v === 'string') toRes.setHeader(outHdr, v);
               }
+              const range = res.headers['x-servix-file-range'];
+              if (typeof range === 'string') toRes.statusCode = range.startsWith('bytes */') ? 416 : 206;
               toRes.setHeader('cache-control', 'private, no-store');
               const dec = createDecryptTransform(key, 2);
               pipeline(res, dec, toRes).then(() => resolve(), reject);
@@ -315,9 +319,12 @@ export class PeerHttpStreamService {
     cleanPath: string,
     agentPath: string,
     toRes: Response,
+    range?: string,
   ): Promise<void> {
-    const agentRes = await this.agent.streamGet(agentPath);
+    const agentRes = await this.agent.streamGet(agentPath, undefined, range);
     for (const [inHdr, outHdr] of [
+      ['content-range', 'x-servix-file-range'],
+      ['accept-ranges', 'x-servix-file-accept-ranges'],
       ['content-type', 'x-servix-file-ct'],
       ['content-length', 'x-servix-file-len'],
       ['content-disposition', 'x-servix-file-disp'],

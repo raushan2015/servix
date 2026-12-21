@@ -10,6 +10,7 @@ import { PeerHttpStreamService } from '../streaming/peer-http-stream.service.js'
 export const peerFileDownloadFrameSchema = z.object({
   path: z.string().min(1).max(4096),
   inline: z.boolean().default(false),
+  range: z.string().max(64).regex(/^bytes=\d*-\d*$/i).optional(),
   originActor: z.object({
     userId: z.string().uuid(),
     email: z.string().max(320),
@@ -52,6 +53,7 @@ export class HandlePeerFileDownloadCommand {
       '/api/v1/connect/peer/files/download',
       `/v1/files/download?path=${q(input.path)}&inline=${input.inline ? 1 : 0}`,
       res,
+      input.range,
     );
   }
 }

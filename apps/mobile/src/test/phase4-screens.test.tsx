@@ -583,6 +583,27 @@ describe('Phase 4 release 1.0 screens', () => {
     expect(screen.getByText('docker-compose.yml')).toBeTruthy();
   });
 
+  it('opens images and videos in a dismissible viewer from Files', async () => {
+    const Wrapper = createTestWrapper((qc) => {
+      qc.setQueryData(qk(MOCK_SERVER.id).files.roots, []);
+      qc.setQueryData(qk(MOCK_SERVER.id).files.list('/'),
+        ['photo.JPG', 'clip.mp4'].map((name) => ({
+          name, path: `/${name}`, type: 'file', kind: 'File', size: 4096, modifiedAt: '2026-11-21T09:10:00.000Z',
+        })),
+      );
+    });
+    await render(<FilesView />, { wrapper: Wrapper });
+    await fireEvent.press(screen.getByText('photo.JPG'));
+    expect(await screen.findByTestId('file-image')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Close preview'));
+    expect(screen.queryByTestId('file-image')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('File actions for clip.mp4'));
+    await fireEvent.press(screen.getByText('Open'));
+    expect(await screen.findByTestId('file-video')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Close preview'));
+    expect(screen.queryByTestId('file-video')).toBeNull();
+  });
+
   it('renders StorageView and DriveDetailView with disk KPIs, partitions, and SMART health', async () => {
     const Wrapper = createTestWrapper((qc) => {
       qc.setQueryData(qk(MOCK_SERVER.id).storage.overview, {

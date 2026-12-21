@@ -109,16 +109,16 @@ export class HostAgentClient {
   }
 
   /** Open a streaming GET to the host agent and return the validated IncomingMessage stream. */
-  streamGet(path: string, timeoutMs = 10 * 60_000): Promise<IncomingMessage> {
+  streamGet(path: string, timeoutMs = 10 * 60_000, range?: string): Promise<IncomingMessage> {
     return new Promise((resolve, reject) => {
       let req: ReturnType<HostAgentClient['open']>;
       try {
-        req = this.open('GET', path, timeoutMs);
+        req = this.open('GET', path, timeoutMs, range ? { range } : {});
       } catch (e) {
         return reject(e);
       }
       req.on('response', (res) => {
-        if ((res.statusCode ?? 500) >= 300) return void HostAgentClient.fail(res).catch(reject);
+        if ((res.statusCode ?? 500) >= 300 && !(range && res.statusCode === 416)) return void HostAgentClient.fail(res).catch(reject);
         resolve(res);
       });
       req.on('error', () => reject(problem(503, 'HOST_AGENT_UNAVAILABLE', 'The server agent is not responding')));
@@ -127,15 +127,20 @@ export class HostAgentClient {
   }
 
   /** Stream a file from the agent to the browser, keeping its type and disposition. */
-  async download(path: string, to: Response): Promise<void> {
-    const res = await this.streamGet(path);
-    for (const h of ['content-type', 'content-length', 'content-disposition', 'x-content-type-options', 'content-security-policy']) {
+  async download(path: string, to: Response, range?: string): Promise<void> {
+    const res = await this.streamGet(path, undefined, range);
+    if (res.statusCode === 206 || res.statusCode === 416) to.statusCode = res.statusCode;
+    for (const h of ['accept-ranges', 'content-range', 'content-type', 'content-length', 'content-disposition', 'x-content-type-options', 'content-security-policy']) {
       if (res.headers[h]) to.setHeader(h, res.headers[h] as string);
     }
     to.setHeader('cache-control', 'private, no-store');
     await new Promise<void>((resolve, reject) => {
       res.on('error', reject);
       res.on('end', () => resolve());
+      to.once('close', () => {
+        res.destroy();
+        resolve();
+      });
       res.pipe(to);
     });
   }

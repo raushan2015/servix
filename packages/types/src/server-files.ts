@@ -17,6 +17,14 @@ export interface FileEntry {
   kind: string;
 }
 
+// Older servers may report just "File" for media. Keep both viewers consistent.
+export function fileMediaType(entry: FileEntry): 'image' | 'video' | null {
+  if (entry.type === 'dir' || entry.kind === 'Folder') return null;
+  if (/Image/i.test(entry.kind) || /\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|jfif|png|svg|tiff?|webp)$/i.test(entry.name)) return 'image';
+  if (/Video/i.test(entry.kind) || /\.(?:avi|m4v|mkv|mov|mp4|mpe?g|ogv|webm|3gp)$/i.test(entry.name)) return 'video';
+  return null;
+}
+
 export interface FileStat extends FileEntry {
   mode: string;
   octal: string;

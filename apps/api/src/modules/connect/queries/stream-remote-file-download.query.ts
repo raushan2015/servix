@@ -22,6 +22,7 @@ export class StreamRemoteFileDownloadQuery {
       payload: {
         path,
         inline,
+        range: res.req.headers.range,
         originActor: {
           userId: auth.userId,
           email: auth.email,

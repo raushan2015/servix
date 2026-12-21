@@ -38,6 +38,24 @@ const KIND: Record<string, [string, string]> = {
   '.gif': ['GIF Image', 'image/gif'],
   '.webp': ['WebP Image', 'image/webp'],
   '.svg': ['SVG Image', 'image/svg+xml'],
+  '.avif': ['AVIF Image', 'image/avif'],
+  '.bmp': ['BMP Image', 'image/bmp'],
+  '.ico': ['Icon Image', 'image/x-icon'],
+  '.jfif': ['JPEG Image', 'image/jpeg'],
+  '.heic': ['HEIC Image', 'image/heic'],
+  '.heif': ['HEIF Image', 'image/heif'],
+  '.tif': ['TIFF Image', 'image/tiff'],
+  '.tiff': ['TIFF Image', 'image/tiff'],
+  '.mp4': ['MP4 Video', 'video/mp4'],
+  '.m4v': ['M4V Video', 'video/mp4'],
+  '.webm': ['WebM Video', 'video/webm'],
+  '.mov': ['QuickTime Video', 'video/quicktime'],
+  '.ogv': ['Ogg Video', 'video/ogg'],
+  '.mkv': ['Matroska Video', 'video/x-matroska'],
+  '.avi': ['AVI Video', 'video/x-msvideo'],
+  '.mpeg': ['MPEG Video', 'video/mpeg'],
+  '.mpg': ['MPEG Video', 'video/mpeg'],
+  '.3gp': ['3GP Video', 'video/3gpp'],
   '.pdf': ['PDF', 'application/pdf'],
   '.zip': ['Archive', 'application/zip'],
   '.gz': ['Archive', 'application/gzip'],
@@ -164,16 +182,28 @@ export async function upload(req: IncomingMessage, dirRaw: unknown, nameRaw: unk
   return { name, path: target.path, type: 'file', size: s.size, modifiedAt: s.mtime.toISOString(), kind: kindOf(name, false) };
 }
 
-export async function download(raw: unknown, res: ServerResponse, inline: boolean): Promise<void> {
+export async function download(raw: unknown, res: ServerResponse, inline: boolean, range?: string): Promise<void> {
   const f = await resolve(raw);
   const s = await stat(f.real);
   if (!s.isFile()) throw bad('NOT_A_FILE', 'Folders cannot be downloaded yet');
-  res.writeHead(200, {
+  // Native and browser players request single byte ranges for metadata and seeking.
+  const match = range?.match(/^bytes=(\d*)-(\d*)$/i);
+  const partial = match && (match[1] || match[2]);
+  const start = !partial ? 0 : match[1] ? Number(match[1]) : Math.max(0, s.size - Number(match[2]));
+  const end = partial && match[1] && match[2] ? Math.min(Number(match[2]), s.size - 1) : s.size - 1;
+  if (partial && start > end) {
+    res.writeHead(416, { 'content-range': `bytes */${s.size}`, 'content-length': 0 });
+    res.end();
+    return;
+  }
+  res.writeHead(partial ? 206 : 200, {
+    'accept-ranges': 'bytes',
+    ...(partial ? { 'content-range': `bytes ${start}-${end}/${s.size}` } : {}),
     'content-type': mimeOf(f.path),
-    'content-length': s.size,
+    'content-length': end - start + 1,
     'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(basename(f.path))}`,
   });
-  await pipeline(createReadStream(f.real), res);
+  await pipeline(createReadStream(f.real, partial ? { start, end } : {}), res);
 }
 
 export async function makeDir(raw: unknown): Promise<void> {

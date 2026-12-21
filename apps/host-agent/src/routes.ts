@@ -291,8 +291,8 @@ export function routes(deps: {
     'GET /v1/files/read': ({ url }) => files.readText(url.searchParams.get('path')),
     'GET /v1/files/storage': ({ url }) => files.storageOf(url.searchParams.get('path')),
     'GET /v1/files/search': ({ url }) => files.search(url.searchParams.get('path'), url.searchParams.get('q')),
-    'GET /v1/files/download': async ({ url, res }) => {
-      await files.download(url.searchParams.get('path'), res, bool(url.searchParams.get('inline')));
+    'GET /v1/files/download': async ({ req, url, res }) => {
+      await files.download(url.searchParams.get('path'), res, bool(url.searchParams.get('inline')), req.headers.range);
       return STREAMED;
     },
     'PUT /v1/files/upload': ({ req, url }) => files.upload(req, url.searchParams.get('dir'), url.searchParams.get('name'), bool(url.searchParams.get('overwrite'))),

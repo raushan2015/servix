@@ -1,7 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
-import type { FileContent, FileStat } from '@servix/types';
+import { fileMediaType, type FileContent, type FileStat } from '@servix/types';
 import { useState } from 'react';
 import { useActiveServer } from '@/features/connect/active-server-context';
 import { downloadUrl } from '../../api/queries';
@@ -22,10 +22,11 @@ function JsonPreview({ text }: { text: string }) {
 }
 
 /** File / Image / Markdown / JSON preview of the selected (or edited) file — follows unsaved edits. */
-export function PreviewPanel({ stat, content }: { stat: FileStat | null; content: FileContent | { content: string; binary: boolean } | null }) {
+export function PreviewPanel({ stat, content, onOpen }: { onOpen: (entry: FileStat) => void; stat: FileStat | null; content: FileContent | { content: string; binary: boolean } | null }) {
   const { activeId, isRemote, activeServer, hasScope } = useActiveServer();
   const canDownload = !isRemote || (activeServer.supportsRemoteAdmin && hasScope('files:download'));
-  const preferred: Tab = !stat ? 'file' : /Image/.test(stat.kind) ? 'image' : stat.kind === 'Markdown' ? 'markdown' : stat.kind === 'JSON' ? 'json' : 'file';
+  const media = stat && fileMediaType(stat);
+  const preferred: Tab = !stat ? 'file' : media ? 'image' : stat.kind === 'Markdown' ? 'markdown' : stat.kind === 'JSON' ? 'json' : 'file';
   const [chosen, setChosen] = useState<Tab | null>(null);
   const tab = chosen ?? preferred;
   const text = content && !content.binary ? content.content : null;
@@ -34,10 +35,10 @@ export function PreviewPanel({ stat, content }: { stat: FileStat | null; content
       <div role="tablist" className="flex h-[2rem] shrink-0 border-b border-line px-[0.4rem]">
         {(
           [
-            ['file', 'File Preview'],
-            ['image', 'Image Preview'],
-            ['markdown', 'Markdown Preview'],
-            ['json', 'JSON Preview'],
+            ['file', t('File Preview')],
+            ['image', media === 'video' ? t('Video Preview') : t('Image Preview')],
+            ['markdown', t('Markdown Preview')],
+            ['json', t('JSON Preview')],
           ] as const
         ).map(([id, l]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setChosen(id)} className={`px-[0.5rem] text-[0.66rem] whitespace-nowrap ${tab === id ? 'bg-brand/15 text-white shadow-[inset_0_-2px_0_#2f84fc]' : 'text-ink hover:text-white'}`}>
@@ -49,12 +50,15 @@ export function PreviewPanel({ stat, content }: { stat: FileStat | null; content
         {!stat || stat.type !== 'file' ? (
           <p className="text-[0.76rem] text-ink-2">{t('Select a file to preview it.')}</p>
         ) : tab === 'image' ? (
-          /Image/.test(stat.kind) ? (
+          media ? (
             canDownload ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={downloadUrl(stat.path, true, activeId)} alt={stat.name} className="max-h-full max-w-full" />
+              <button type="button" onClick={() => onOpen(stat)} aria-label={t('Preview {name}', { name: stat.name })} className="flex h-full w-full items-center justify-center text-sm text-brand-2">
+                {media === 'image' ? (
+                  <img src={downloadUrl(stat.path, true, activeId)} alt={stat.name} className="max-h-full max-w-full" />
+                ) : t('Play video')}
+              </button>
             ) : (
-              <p className="text-[0.76rem] text-ink-2">{t('Download permission required to preview images.')}</p>
+              <p className="text-[0.76rem] text-ink-2">{t('Download permission required to preview.')}</p>
             )
           ) : (
             <p className="text-[0.76rem] text-ink-2">{t('Not an image.')}</p>
