@@ -145,6 +145,9 @@ export interface HostTask {
   finishedAt: string | null;
 }
 
+/** Pinned first session in Settings › Terminal, created on first attach. */
+export const DEFAULT_TERMINAL_SESSION = 'servix';
+
 /** One tmux session on the server (Settings › Terminal › Connections). */
 export interface TerminalSession {
   name: string;

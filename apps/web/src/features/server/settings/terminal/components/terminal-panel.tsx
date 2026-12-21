@@ -8,7 +8,7 @@ import { TerminalKeys } from '@/components/terminal/terminal-keys';
 import { wsOrigin } from '@/lib/ws-origin';
 import { openRemoteStreamUrl } from '@/lib/remote-stream';
 import { useActiveServer } from '@/features/connect/active-server-context';
-import { serverAwareApi } from '@/lib/server-aware-api';
+import { DEFAULT_TERMINAL_SESSION } from '@servix/types';
 import { passImeKeys } from '@/components/terminal/ime-keys';
 import { t as tr } from '@/lib/i18n';
 
@@ -18,15 +18,14 @@ export type TerminalHandle = { runCommand: (cmd: string) => void; typeCommand: (
 
 /** The terminal of Settings › Terminal: the server's shell, or the tmux session named in `tmux` (attached, or made). */
 export const TerminalPanel = forwardRef<TerminalHandle, { tmux?: string | null }>(({ tmux = null }, ref) => {
-  const { activeId, activeServer, isRemote } = useActiveServer();
+  const { activeId, isRemote } = useActiveServer();
   // Capture target identity at mount so a running shell is permanently bound to this server.
-  const pinnedTargetRef = useRef({ id: activeId, name: activeServer.name, isRemote });
+  const pinnedTargetRef = useRef({ id: activeId, isRemote });
   const pinned = pinnedTargetRef.current;
 
   const host = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<State>({ kind: 'connecting' });
   const [inputVal, setInputVal] = useState('');
-  const [serverName, setServerName] = useState(pinned.isRemote ? pinned.name : 'Local Server');
   /** Bumping this starts a fresh shell session. */
   const [session, setSession] = useState(0);
   const [fontSize, setFontSize] = useState(14);
@@ -35,15 +34,6 @@ export const TerminalPanel = forwardRef<TerminalHandle, { tmux?: string | null }
   const termRef = useRef<import('@xterm/xterm').Terminal | null>(null);
   const fitRef = useRef<import('@xterm/addon-fit').FitAddon | null>(null);
   const closeRef = useRef<() => void>(() => {});
-  useEffect(() => {
-    if (pinned.isRemote) {
-      setServerName(pinned.name);
-      return;
-    }
-    serverAwareApi<{ name: string }[]>(pinned.id, '/server/servers')
-      .then((d) => d[0] && setServerName(d[0].name))
-      .catch(() => undefined);
-  }, [pinned.id, pinned.isRemote, pinned.name]);
   // Font size changes apply to the live terminal; the PTY learns its new size from the resize observer.
   useEffect(() => {
     if (!termRef.current) return;
@@ -212,8 +202,8 @@ export const TerminalPanel = forwardRef<TerminalHandle, { tmux?: string | null }
         <div className="flex shrink-0 flex-nowrap items-center">
           <div className="flex flex-nowrap items-center gap-2 px-3 py-1.5 bg-black/40 rounded-t-lg border-b-2 border-brand text-sm font-medium text-white">
             <span className={`h-2 w-2 rounded-full ${state.kind === 'open' ? 'bg-green' : state.kind === 'connecting' ? 'bg-amber' : 'bg-red'}`} />
-            {tmux ? `tmux · ${tmux}` : serverName}
-            <button type="button" aria-label={tr('End session')} title={tmux ? tr('Leave the session (it keeps running)') : tr('End this session')} disabled={state.kind !== 'open'} onClick={() => closeRef.current()} className="ml-2 text-ink-3 hover:text-white disabled:opacity-40">
+            {tmux ? `tmux · ${tmux}` : DEFAULT_TERMINAL_SESSION}
+            <button type="button" aria-label={tmux ? tr('Leave the session (it keeps running)') : tr('End session')} title={tmux ? tr('Leave the session (it keeps running)') : tr('End this session')} disabled={state.kind !== 'open'} onClick={() => closeRef.current()} className="ml-2 text-ink-3 hover:text-white disabled:opacity-40">
               <X className="h-3 w-3" />
             </button>
           </div>

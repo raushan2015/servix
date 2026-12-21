@@ -1,7 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
-import type { HostTask } from '@servix/types';
+import { DEFAULT_TERMINAL_SESSION, type HostTask } from '@servix/types';
 import { HardDrive, Plus, SquareTerminal, X } from 'lucide-react';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -12,31 +12,23 @@ import { useCreateTerminalSession } from '../api/actions/use-create-terminal-ses
 import { useInstallTmux } from '../api/actions/use-install-tmux';
 import { useKillTerminalSession } from '../api/actions/use-kill-terminal-session';
 import { useActiveServer } from '@/features/connect/active-server-context';
-import { useMe } from '@/features/profile/api/queries';
 import { qk } from '@/lib/query-keys';
-import { TERMINAL_SESSIONS, useTerminalSessions } from '../api/queries';
+import { TERMINAL_SESSIONS, type useTerminalSessions } from '../api/queries';
 import { t } from '@/lib/i18n';
-
-/** 'local' is the server's own shell; 'tmux:<name>' a tmux session of the server. */
-export type TerminalTarget = 'local' | `tmux:${string}`;
 
 const ago = (iso: string) => {
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
   return s < 3600 ? t('{v1} min', { v1: Math.max(1, Math.floor(s / 60)) }) : s < 86_400 ? t('{v1} h', { v1: Math.floor(s / 3600) }) : t('{v1} d', { v1: Math.floor(s / 86_400) });
 };
 
-/**
- * The server's own shell and every tmux session on it. Add starts a new tmux session and opens it; a session goes on
- * running when the page is closed, until it is ended here or from inside (exit).
- */
-export function ConnectionsSidebar({ activeId, onSelect }: { activeId: TerminalTarget; onSelect: (id: TerminalTarget) => void }) {
-  const { activeId: activeServerId, isRemote, hasScope } = useActiveServer();
-  const me = useMe().data;
-  const canManageTerminal =
-    (me?.permissions.includes('server:manage') ?? false) && (!isRemote || hasScope('terminal:access'));
+export function ConnectionsSidebar({ sessions, activeId, onSelect }: {
+  sessions: ReturnType<typeof useTerminalSessions>;
+  activeId: string;
+  onSelect: (name: string) => void;
+}) {
+  const { activeId: activeServerId } = useActiveServer();
   const fb = useFeedback();
   const qc = useQueryClient();
-  const sessions = useTerminalSessions();
   const create = useCreateTerminalSession();
   const kill = useKillTerminalSession();
   const install = useInstallTmux();
@@ -46,7 +38,7 @@ export function ConnectionsSidebar({ activeId, onSelect }: { activeId: TerminalT
 
   const add = () =>
     create.mutateAsync(undefined).then(
-      (s) => onSelect(`tmux:${s.name}`),
+      (s) => onSelect(s.name),
       (e: Error) => fb.setError(e.message || t('The session could not be started')),
     );
   const row = (active: boolean) => `group w-full flex items-center gap-3 rounded-lg border p-3 text-left transition-colors ${active ? 'bg-brand/10 border-brand/30' : 'hover:bg-white/5 border-transparent'}`;
@@ -69,22 +61,29 @@ export function ConnectionsSidebar({ activeId, onSelect }: { activeId: TerminalT
       </div>
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
         {data && (
-          <button type="button" onClick={() => onSelect('local')} className={row(activeId === 'local')} title={t("The server's own shell: it ends when you close the page")}>
+          <button
+            type="button"
+            onClick={() => onSelect(DEFAULT_TERMINAL_SESSION)}
+            className={row(!data.tmux || activeId === DEFAULT_TERMINAL_SESSION)}
+            title={data.tmux
+              ? t('tmux session {name}: open it here', { name: DEFAULT_TERMINAL_SESSION })
+              : t("The server's own shell: it ends when you close the page")}
+          >
             <div className="rounded bg-white/5 p-2 text-brand">
               <HardDrive className="h-5 w-5" />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="truncate text-sm font-medium text-white">{data.host.name}</div>
-              <div className="truncate text-xs text-ink-3">{t('Shell')} · {data.host.fqdn}</div>
+              <div className="truncate text-sm font-medium text-white">{DEFAULT_TERMINAL_SESSION}</div>
+              <div className="truncate text-xs text-ink-3">{data.tmux ? t('tmux') : t('Shell')} · {data.host.fqdn}</div>
             </div>
             <div className="h-2 w-2 rounded-full bg-green" />
           </button>
         )}
         {data?.sessions.map((s) => {
-          const id = `tmux:${s.name}` as const;
+          if (s.name === DEFAULT_TERMINAL_SESSION) return null;
           return (
-            <div key={s.name} className={row(activeId === id)}>
-              <button type="button" onClick={() => onSelect(id)} className="flex min-w-0 flex-1 items-center gap-3 text-left" title={t('tmux session {name}: open it here', { name: s.name })}>
+            <div key={s.name} className={row(activeId === s.name)}>
+              <button type="button" onClick={() => onSelect(s.name)} className="flex min-w-0 flex-1 items-center gap-3 text-left" title={t('tmux session {name}: open it here', { name: s.name })}>
                 <div className="rounded bg-white/5 p-2 text-sky-400">
                   <SquareTerminal className="h-5 w-5" />
                 </div>
@@ -114,7 +113,6 @@ export function ConnectionsSidebar({ activeId, onSelect }: { activeId: TerminalT
             </button>
           </div>
         )}
-        {data?.tmux && !data.sessions.length && <p className="p-2 text-center text-[0.7rem] text-ink-3">{t('No tmux sessions yet — Add starts one.')}</p>}
         {!data && <p className="p-3 text-center text-xs text-ink-3">{sessions.isError ? t('The sessions could not be read.') : t('Loading…')}</p>}
       </div>
       {ending && (
@@ -124,7 +122,7 @@ export function ConnectionsSidebar({ activeId, onSelect }: { activeId: TerminalT
           confirm={t('End session')}
           onConfirm={() =>
             kill.mutateAsync(ending).then(() => {
-              if (activeId === `tmux:${ending}`) onSelect('local');
+              if (activeId === ending) onSelect(DEFAULT_TERMINAL_SESSION);
             })
           }
           onClose={() => setEnding(null)}

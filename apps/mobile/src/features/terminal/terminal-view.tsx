@@ -1,5 +1,5 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
-import type { FileEntry } from '@servix/types';
+import { DEFAULT_TERMINAL_SESSION, type FileEntry } from '@servix/types';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -63,7 +63,6 @@ import { isDemoServer } from '@/lib/demo-mode';
 import { bytes, dateTime } from '@/lib/format';
 import { t, tk } from '@/lib/i18n';
 import { qs } from '@/lib/query-keys';
-import { buildPeerStreamSocketUrl, buildTicketedSocketUrl } from '@/lib/socket-ticket';
 import { listDirectoryViaShell } from '@/lib/terminal-exec';
 import { colors, radii, spacing } from '@/lib/theme';
 import {
@@ -80,6 +79,7 @@ import {
   useTerminalSessions,
   useTerminalSnippets,
 } from './api/queries';
+import { useTmuxSession } from './use-tmux-session';
 import { QuickCommandsSheet } from './components/quick-commands-sheet';
 
 const BUILTIN_SNIPPETS = [
@@ -307,11 +307,11 @@ function buildAiTerminalSuggestion(rawPrompt: string): AiTerminalSuggestion {
   };
 }
 
-const ANSI_CSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g');
-const ANSI_OSC_RE = new RegExp(
-  `${String.fromCharCode(27)}\\][^${String.fromCharCode(7)}]*${String.fromCharCode(7)}`,
-  'g',
-);
+// tmux redraws the screen with cursor, colour, charset and title sequences.
+const ESC = String.fromCharCode(27);
+const ANSI_CSI_RE = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'g');
+const ANSI_OSC_RE = new RegExp(`${ESC}\\][^\\x07${ESC}]*(?:\\x07|${ESC}\\\\)`, 'g');
+const ANSI_MODE_RE = new RegExp(`${ESC}(?:[()][A-Za-z0-9]|[=>])`, 'g');
 
 const CUSTOM_KEY_ITEMS = [
   { label: 'Ctrl+C', key: 'CTRL_C' },
@@ -390,7 +390,13 @@ function longestCommonPrefix(values: string[]): string {
 }
 
 function stripAnsi(raw: string): string {
-  return raw.replace(ANSI_CSI_RE, '').replace(ANSI_OSC_RE, '').replace(/\r/g, '');
+  return raw
+    .replace(ANSI_OSC_RE, '')
+    .replace(ANSI_CSI_RE, '')
+    .replace(ANSI_MODE_RE, '')
+    .replace(/\r/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd();
 }
 
 export function TerminalView() {
@@ -412,7 +418,9 @@ export function TerminalView() {
   const clearHistory = useClearTerminalHistory(serverId);
   const execCommand = useExecCommand(serverId);
 
-  const [activeSession, setActiveSession] = useState<string>('local');
+  const [activeSession, setActiveSession] = useState<string>(DEFAULT_TERMINAL_SESSION);
+  const hasTmux = sessionsQuery.data?.tmux !== false;
+  const liveSession = hasTmux && !isDemoServer(serverId);
   const [cwd, setCwd] = useState<string>('/root');
   const [commandInput, setCommandInput] = useState<string>('');
   const [selection, setSelection] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
@@ -444,16 +452,12 @@ export function TerminalView() {
   const [pasteDraft, setPasteDraft] = useState('');
   const [clipboardHistory, setClipboardHistory] = useState<string[]>(() => getClipboardHistory());
 
-  const [wsState, setWsState] = useState<'connecting' | 'connected' | 'ready'>('ready');
   const [bannerCleared, setBannerCleared] = useState(false);
   const [outputLines, setOutputLines] = useState<string[]>([]);
   const [pasting, setPasting] = useState(false);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const wsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sessionLogsRef = useRef<Record<string, string[]>>({});
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
@@ -513,151 +517,45 @@ export function TerminalView() {
     ];
   }, [overview, ipAddr, server.name]);
 
-  const connectSocket = async (sessionTarget: string) => {
-    if (wsTimeoutRef.current) {
-      clearTimeout(wsTimeoutRef.current);
-      wsTimeoutRef.current = null;
-    }
-    try {
-      wsRef.current?.close();
-    } catch {
-      // ignore
-    }
-    if (typeof WebSocket === 'undefined' || isDemoServer(serverId)) {
-      setWsState('ready');
-      return;
-    }
-    try {
-      setWsState('connecting');
-      const isTmux = sessionTarget.startsWith('tmux:');
-      const query = isTmux
-        ? `/ai-agents/terminal?mode=tmux&session=${encodeURIComponent(sessionTarget.slice(5))}&cols=120&rows=34`
-        : '/ai-agents/terminal?mode=shell&cols=120&rows=34';
-      const url = activePeerId
-        ? await buildPeerStreamSocketUrl(
-            serverId,
-            activePeerId,
-            'terminal',
-            isTmux ? { mode: 'tmux', session: sessionTarget.slice(5) } : { mode: 'shell' },
-            { cols: '120', rows: '34' },
-          )
-        : await buildTicketedSocketUrl(serverId, query);
-      const ws = new WebSocket(url);
-      wsRef.current = ws;
-      wsTimeoutRef.current = setTimeout(() => {
-        if (wsRef.current === ws && ws.readyState === WebSocket.CONNECTING) {
-          try {
-            ws.close();
-          } catch {
-            // ignore
-          }
-          setWsState('ready');
-          appendOutput(t('[Live terminal socket timed out — ready for command execution]'));
-        }
-      }, 10_000);
-      ws.onopen = () => {
-        if (wsTimeoutRef.current) {
-          clearTimeout(wsTimeoutRef.current);
-          wsTimeoutRef.current = null;
-        }
-        setWsState('connected');
-      };
-      ws.onmessage = (event) => {
-        if (typeof event.data === 'string') {
-          try {
-            const parsed = JSON.parse(event.data) as { t?: string; message?: string; code?: number };
-            if (parsed.t === 'error' && parsed.message) {
-              appendOutput(`[Error] ${parsed.message}`);
-            } else if (parsed.t === 'exit') {
-              appendOutput(`[Session ended: code ${parsed.code ?? 0}]`);
-            }
-          } catch {
-            appendOutput(stripAnsi(event.data));
-          }
-        }
-      };
-      ws.onerror = () => {
-        if (wsTimeoutRef.current) {
-          clearTimeout(wsTimeoutRef.current);
-          wsTimeoutRef.current = null;
-        }
-        setWsState('ready');
-      };
-      ws.onclose = () => {
-        if (wsTimeoutRef.current) {
-          clearTimeout(wsTimeoutRef.current);
-          wsTimeoutRef.current = null;
-        }
-        setWsState('ready');
-      };
-    } catch {
-      if (wsTimeoutRef.current) {
-        clearTimeout(wsTimeoutRef.current);
-        wsTimeoutRef.current = null;
-      }
-      setWsState('ready');
-    }
-  };
-
-  useEffect(() => {
-    try {
-      wsRef.current?.close();
-    } catch {
-      // ignore
-    }
-    wsRef.current = null;
-    setWsState('ready');
-  }, [activePeerId, serverId]);
-
   useEffect(() => {
     return () => {
-      if (wsTimeoutRef.current) {
-        clearTimeout(wsTimeoutRef.current);
-      }
-      if (pasteWatchdogRef.current) {
-        clearTimeout(pasteWatchdogRef.current);
-      }
-      if (noticeTimerRef.current) {
-        clearTimeout(noticeTimerRef.current);
-      }
-      try {
-        wsRef.current?.close();
-      } catch {
-        // ignore
-      }
+      if (pasteWatchdogRef.current) clearTimeout(pasteWatchdogRef.current);
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
   }, []);
 
-  const appendOutput = (text: string) => {
+  const appendOutput = useCallback((text: string) => {
     const clean = stripAnsi(text);
-    const lines = clean.split('\n');
-    setOutputLines((prev) => [...prev.slice(-300), ...lines]);
-    setTimeout(() => {
-      scrollRef.current?.scrollToEnd({ animated: true });
-    }, 50);
-  };
+    if (!clean) return;
+    setOutputLines((prev) => [...prev, ...clean.split('\n')].slice(-300));
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+  }, []);
 
-  const switchSession = (targetSession: string) => {
-    if (targetSession === activeSession) {
-      setSessionsSheetOpen(false);
-      return;
-    }
-    sessionLogsRef.current[activeSession] = outputLines;
-    const restored = sessionLogsRef.current[targetSession] ?? [];
-    const notice = targetSession.startsWith('tmux:')
-      ? t('[Switched to tmux session: {name}]', { name: targetSession.slice(5) })
-      : t('[Switched to primary server shell]');
-    setActiveSession(targetSession);
-    setBannerCleared(targetSession.startsWith('tmux:'));
-    setOutputLines([...restored, notice]);
+  const tmux = useTmuxSession(
+    serverId,
+    activePeerId,
+    liveSession && hasPermission(meQuery.data, 'server:manage') && !sessionsQuery.isPending
+      ? activeSession
+      : null,
+    appendOutput,
+  );
+
+  const switchSession = (name: string) => {
     setSessionsSheetOpen(false);
     setSessionError(null);
-    void connectSocket(targetSession);
+    if (name === activeSession) return;
+    setActiveSession(name);
+    setOutputLines([t('[Switched to tmux session: {name}]', { name })]);
   };
 
   const runCommand = async (rawCmd?: string) => {
     const cmd = (rawCmd ?? commandInput).trim();
     if (!cmd) return;
+    // Never send a command to a separate shell while the selected tmux client is offline.
+    if (liveSession && !tmux.send(`${cmd}\r`)) {
+      updateCommandAndCaret(cmd, cmd.length);
+      return;
+    }
     setCommandInput('');
     setSelection({ start: 0, end: 0 });
     setAiFeedback(null);
@@ -665,10 +563,7 @@ export function TerminalView() {
     setLocalHistory((prev) => [cmd, ...prev.filter((item) => item !== cmd)].slice(0, 50));
     setHistoryIndex(-1);
 
-    if (activeSession.startsWith('tmux:') && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(`${cmd}\r`);
-      return;
-    }
+    if (liveSession) return;
 
     appendOutput(`root@${hostname}:${cwd === '/root' ? '~' : cwd}# ${cmd}`);
 
@@ -763,30 +658,9 @@ export function TerminalView() {
   const handleReconnect = async () => {
     if (reconnecting) return;
     setReconnecting(true);
-    setWsState('connecting');
-    setBannerCleared(false);
     setOutputLines([t('[Reconnecting SSH session to {host}…]', { host: hostname })]);
-    try {
-      wsRef.current?.close();
-    } catch {
-      // ignore
-    }
-    const minVisibleDelay = new Promise<void>((resolve) => setTimeout(resolve, 450));
-    await Promise.allSettled([
-      overviewQuery.refetch(),
-      sessionsQuery.refetch(),
-      connectSocket(activeSession),
-      minVisibleDelay,
-    ]);
-    const loginTime = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-    setOutputLines([
-      t('Last login: {time} on {host} (/bin/bash)', { time: loginTime, host: hostname }),
-    ]);
-    setWsState((prev) => (prev === 'connecting' ? 'ready' : prev));
+    if (liveSession) tmux.reconnect();
+    await Promise.allSettled([overviewQuery.refetch(), sessionsQuery.refetch()]);
     setReconnecting(false);
   };
 
@@ -903,7 +777,7 @@ export function TerminalView() {
     } catch {
       // Directory unreadable or missing — leave input unchanged
     }
-  }, [commandInput, cwd, selection.end, selection.start, serverId, updateCommandAndCaret]);
+  }, [activePeerId, appendOutput, commandInput, cwd, selection.end, selection.start, serverId, updateCommandAndCaret]);
 
   const handleTabCompleteRef = useRef(handleTabComplete);
   useEffect(() => {
@@ -1021,13 +895,15 @@ export function TerminalView() {
       return;
     }
     if (key === 'CTRL_C') {
-      appendOutput('^C');
+      if (liveSession) tmux.send('\x03');
+      else appendOutput('^C');
       updateCommandAndCaret('', 0);
       setCtrlActive(false);
       return;
     }
     if (key === 'CTRL_D') {
-      appendOutput('^D');
+      if (liveSession) tmux.send('\x04');
+      else appendOutput('^D');
       setCtrlActive(false);
       return;
     }
@@ -1106,7 +982,7 @@ export function TerminalView() {
   };
 
   const handleCopyAll = () => {
-    const fullText = [...welcomeBanner, ...outputLines].join('\n');
+    const fullText = (liveSession || bannerCleared ? outputLines : [...welcomeBanner, ...outputLines]).join('\n');
     setClipboardHistory(recordClipboardEntry(fullText));
     setTimeout(() => {
       void (async () => {
@@ -1169,7 +1045,10 @@ export function TerminalView() {
     );
   }
 
-  const tmuxSessions = sessionsQuery.data?.sessions ?? [];
+  const tmuxSessions = sessionsQuery.data?.sessions.filter((s) => s.name !== DEFAULT_TERMINAL_SESSION) ?? [];
+  const connecting = reconnecting || (liveSession && tmux.state === 'connecting');
+  const disconnected = liveSession && tmux.state === 'disconnected';
+  const runDisabled = !commandInput.trim() || execCommand.isPending || (liveSession && tmux.state !== 'connected');
 
   return (
     <KeyboardAvoidingView
@@ -1180,8 +1059,8 @@ export function TerminalView() {
         activeNav="terminal"
         title={t('Terminal')}
         subtitle={
-          activeSession.startsWith('tmux:')
-            ? `${activePeer?.displayName ?? server.name} · tmux:${activeSession.slice(5)}`
+          hasTmux
+            ? `${activePeer?.displayName ?? server.name} · tmux:${activeSession}`
             : `${activePeer?.displayName ?? server.name} (${ipAddr})`
         }
         badge={
@@ -1202,19 +1081,15 @@ export function TerminalView() {
               }}
               style={[
                 styles.sessionPillBtn,
-                activeSession.startsWith('tmux:') && styles.sessionPillBtnActive,
+                hasTmux && styles.sessionPillBtnActive,
               ]}
             >
               <Layers
                 size={13}
-                color={activeSession.startsWith('tmux:') ? colors.white : colors.brand2}
+                color={hasTmux ? colors.white : colors.brand2}
               />
               <Text style={styles.sessionPillText} numberOfLines={1}>
-                {activeSession.startsWith('tmux:')
-                  ? activeSession.slice(5)
-                  : tmuxSessions.length > 0
-                    ? `tmux (${tmuxSessions.length})`
-                    : 'tmux'}
+                {hasTmux ? activeSession : t('tmux')}
               </Text>
             </Pressable>
             <Pressable
@@ -1244,7 +1119,7 @@ export function TerminalView() {
         keyboardShouldPersistTaps="handled"
       >
         <Pressable onPress={() => inputRef.current?.focus()}>
-          {!bannerCleared
+          {!liveSession && !bannerCleared
             ? welcomeBanner.map((line, idx) => (
                 <Text key={`banner-${idx}`} style={styles.terminalBannerText}>
                   {line}
@@ -1265,18 +1140,20 @@ export function TerminalView() {
             </Text>
           ))}
 
-          <View style={styles.promptLine}>
-            <Text style={styles.promptPrefix}>
-              {`root@${hostname}:${cwd === '/root' ? '~' : cwd}# `}
-            </Text>
-            <Text style={styles.promptLiveText}>
-              {commandInput.slice(0, Math.max(0, Math.min(commandInput.length, selection.start)))}
-            </Text>
-            <View style={styles.cursorBlock} />
-            <Text style={styles.promptLiveText}>
-              {commandInput.slice(Math.max(0, Math.min(commandInput.length, selection.start)))}
-            </Text>
-          </View>
+          {!liveSession && (
+            <View style={styles.promptLine}>
+              <Text style={styles.promptPrefix}>
+                {`root@${hostname}:${cwd === '/root' ? '~' : cwd}# `}
+              </Text>
+              <Text style={styles.promptLiveText}>
+                {commandInput.slice(0, Math.max(0, Math.min(commandInput.length, selection.start)))}
+              </Text>
+              <View style={styles.cursorBlock} />
+              <Text style={styles.promptLiveText}>
+                {commandInput.slice(Math.max(0, Math.min(commandInput.length, selection.start)))}
+              </Text>
+            </View>
+          )}
         </Pressable>
       </ScrollView>
 
@@ -1286,20 +1163,22 @@ export function TerminalView() {
           <View
             style={[
               styles.connectedDot,
-              (wsState === 'connecting' || reconnecting) && { backgroundColor: colors.amber },
+              connecting && { backgroundColor: colors.amber },
+              disconnected && { backgroundColor: colors.red },
             ]}
           />
           <Text
             style={[
               styles.connectedText,
-              (wsState === 'connecting' || reconnecting) && { color: colors.amber },
+              connecting && { color: colors.amber },
+              disconnected && { color: colors.red },
             ]}
           >
-            {wsState === 'connecting' || reconnecting ? t('Connecting…') : t('Connected')}
+            {connecting ? t('Connecting…') : disconnected ? t('Disconnected') : t('Connected')}
           </Text>
           <Text style={styles.statusSep}>|</Text>
           <Lock size={11} color={colors.muted} />
-          <Text style={styles.statusMeta}>SSH · bash</Text>
+          <Text style={styles.statusMeta}>{liveSession ? t('tmux') : 'SSH · bash'}</Text>
           <Text style={styles.statusSep}>|</Text>
           <Text style={styles.statusMeta}>UTF-8</Text>
         </View>
@@ -1642,11 +1521,11 @@ export function TerminalView() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('Run command')}
-          disabled={!commandInput.trim() || execCommand.isPending}
+          disabled={runDisabled}
           onPress={() => void runCommand()}
           style={[
             styles.runCmdBtn,
-            (!commandInput.trim() || execCommand.isPending) && styles.runCmdBtnDisabled,
+            runDisabled && styles.runCmdBtnDisabled,
           ]}
         >
           {execCommand.isPending ? (
@@ -1816,7 +1695,7 @@ export function TerminalView() {
         testID="terminal-sessions-sheet"
       >
         <View style={styles.sheetStack}>
-          {sessionsQuery.data && !sessionsQuery.data.tmux ? (
+          {!hasTmux ? (
             <View style={styles.tmuxMissingBox}>
               <Text style={styles.tmuxMissingText}>
                 {t('tmux is not installed on this server yet. Install tmux to keep persistent sessions running across disconnects.')}
@@ -1861,7 +1740,7 @@ export function TerminalView() {
                   createSession.mutate(newSessionName.trim() || undefined, {
                     onSuccess: (created) => {
                       setNewSessionName('');
-                      switchSession(`tmux:${created.name}`);
+                      switchSession(created.name);
                     },
                     onError: (err) => {
                       setSessionError(
@@ -1885,25 +1764,25 @@ export function TerminalView() {
           </Text>
           <View style={styles.sheetCard}>
             <ListRow
-              title={`root@${hostname}`}
-              subtitle={t('Primary Server Shell')}
+              title={DEFAULT_TERMINAL_SESSION}
+              subtitle={hasTmux ? t('tmux') : t('Primary Server Shell')}
               borderBottom={tmuxSessions.length > 0}
-              onPress={() => switchSession('local')}
+              onPress={() => switchSession(DEFAULT_TERMINAL_SESSION)}
               leading={
-                activeSession === 'local' ? (
+                activeSession === DEFAULT_TERMINAL_SESSION ? (
                   <Check size={15} color={colors.green} strokeWidth={3} />
                 ) : (
                   <Terminal size={15} color={colors.muted} />
                 )
               }
               trailing={
-                activeSession === 'local' ? (
+                activeSession === DEFAULT_TERMINAL_SESSION ? (
                   <StatusPill label={t('Active')} tone="success" />
                 ) : null
               }
             />
             {tmuxSessions.map((sess, idx) => {
-              const isCurrent = activeSession === `tmux:${sess.name}`;
+              const isCurrent = activeSession === sess.name;
               return (
                 <ListRow
                   key={sess.name}
@@ -1913,7 +1792,7 @@ export function TerminalView() {
                     attached: sess.attached,
                   })}
                   borderBottom={idx < tmuxSessions.length - 1}
-                  onPress={() => switchSession(`tmux:${sess.name}`)}
+                  onPress={() => switchSession(sess.name)}
                   leading={
                     isCurrent ? (
                       <Check size={15} color={colors.green} strokeWidth={3} />
@@ -1931,7 +1810,7 @@ export function TerminalView() {
                           setSessionError(null);
                           killSession.mutate(sess.name, {
                             onSuccess: () => {
-                              if (isCurrent) switchSession('local');
+                              if (isCurrent) switchSession(DEFAULT_TERMINAL_SESSION);
                             },
                             onError: (err) => {
                               setSessionError(

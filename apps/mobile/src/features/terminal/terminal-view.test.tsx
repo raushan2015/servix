@@ -1,10 +1,12 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 import type { Me } from '@servix/types';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import React, { type ReactNode } from 'react';
 import { ServerProvider } from '@/features/servers/server-context';
 import { LanguageProvider } from '@/lib/i18n';
+import { buildTicketedSocketUrl } from '@/lib/socket-ticket';
+import { runTicketedShellCommand } from '@/lib/terminal-exec';
 import { qk } from '@/lib/query-keys';
 import type { SavedServer } from '@/lib/servers';
 import {
@@ -12,6 +14,10 @@ import {
   TOTAL_QUICK_COMMANDS,
 } from './components/quick-commands-sheet';
 import { TerminalView } from './terminal-view';
+
+jest.mock('@/lib/socket-ticket', () => ({
+  buildTicketedSocketUrl: jest.fn().mockResolvedValue('ws://localhost/terminal'),
+}));
 
 jest.mock('@/lib/terminal-exec', () => ({
   isDestructiveShellCommand: () => false,
@@ -68,8 +74,30 @@ const MOCK_ME_ADMIN: Me = {
 };
 
 const activeClients: QueryClient[] = [];
+const originalWebSocket = globalThis.WebSocket;
+
+class TerminalSocket {
+  static OPEN = 1;
+  static clients: TerminalSocket[] = [];
+  readyState = TerminalSocket.OPEN;
+  send = jest.fn();
+  close = jest.fn();
+  onopen?: () => void;
+  onclose?: () => void;
+  onmessage?: (event: { data: ArrayBuffer }) => void;
+
+  constructor() {
+    TerminalSocket.clients.push(this);
+  }
+}
+
+beforeEach(() => {
+  TerminalSocket.clients = [];
+  globalThis.WebSocket = TerminalSocket as unknown as typeof WebSocket;
+});
 
 afterEach(() => {
+  globalThis.WebSocket = originalWebSocket;
   while (activeClients.length) {
     activeClients.pop()?.clear();
   }
@@ -141,6 +169,57 @@ const EXPECTED_NEW_COMMANDS = [
   'tail -n 50 /var/log/syslog',
 ];
 
+describe('Persistent terminal', () => {
+  it('attaches to servix once, shows binary output and reattaches after a disconnect', async () => {
+    const Wrapper = createTestWrapper((qc) => {
+      qc.setQueryData(qk(MOCK_SERVER.id).terminal.sessions, {
+        host: { name: 'ubuntu', fqdn: 'ubuntu.local' },
+        tmux: true,
+        sessions: [{ name: 'logs', windows: 1, attached: 0 }, { name: 'servix', windows: 1, attached: 1 }],
+      });
+    });
+    await render(<TerminalView />, { wrapper: Wrapper });
+    const path = '/ai-agents/terminal?mode=tmux&session=servix&cols=120&rows=34';
+    expect(buildTicketedSocketUrl).toHaveBeenCalledWith(MOCK_SERVER.id, path);
+    expect(TerminalSocket.clients).toHaveLength(1);
+    const client = TerminalSocket.clients[0]!;
+    await act(async () => {
+      client.onopen?.();
+      client.onmessage?.({ data: new TextEncoder().encode('\x1b[?1049h\x1b(B\x1b[32mpwd\x1b[m').buffer });
+    });
+    expect(screen.getByText('pwd')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Sessions'));
+    expect(screen.getByText('Sessions (2)')).toBeTruthy();
+    expect(screen.queryByText('tmux · servix')).toBeNull();
+    await fireEvent.press(screen.getByText('tmux · logs'));
+    expect(client.close).toHaveBeenCalled();
+    expect(buildTicketedSocketUrl).toHaveBeenLastCalledWith(MOCK_SERVER.id, path.replace('servix', 'logs'));
+    await fireEvent.press(screen.getByText('Sessions'));
+    await fireEvent.press(screen.getByText('servix'));
+    expect(buildTicketedSocketUrl).toHaveBeenLastCalledWith(MOCK_SERVER.id, path);
+    await act(async () => TerminalSocket.clients.at(-1)?.onclose?.());
+    expect(screen.getByText('Disconnected')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Terminal command input'), 'pwd');
+    await fireEvent(screen.getByLabelText('Terminal command input'), 'submitEditing');
+    expect(runTicketedShellCommand).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Reconnect terminal'));
+    expect(buildTicketedSocketUrl).toHaveBeenLastCalledWith(MOCK_SERVER.id, path);
+    expect(TerminalSocket.clients).toHaveLength(4);
+  });
+
+  it('offers installation if tmux is missing', async () => {
+    const Wrapper = createTestWrapper((qc) => {
+      qc.setQueryData(qk(MOCK_SERVER.id).terminal.sessions, {
+        host: { name: 'ubuntu', fqdn: 'ubuntu.local' }, tmux: false, sessions: [],
+      });
+    });
+    await render(<TerminalView />, { wrapper: Wrapper });
+    await fireEvent.press(screen.getByText('Sessions'));
+    expect(screen.getByText('Install tmux')).toBeTruthy();
+    expect(buildTicketedSocketUrl).not.toHaveBeenCalled();
+  });
+});
+
 describe('Mobile Terminal Quick Commands parity', () => {
   it('defines all 42 commands across 6 categories matching Web', () => {
     expect(TOTAL_QUICK_COMMANDS).toBe(42);
@@ -162,6 +241,8 @@ describe('Mobile Terminal Quick Commands parity', () => {
     const Wrapper = createTestWrapper();
     await render(<TerminalView />, { wrapper: Wrapper });
 
+    const client = TerminalSocket.clients[0]!;
+    await act(async () => client.onopen?.());
     await fireEvent.press(screen.getByTestId('terminal-quick-commands-trigger'));
     expect(screen.getByTestId('terminal-quick-commands-sheet')).toBeTruthy();
     expect(screen.getByText('42/42')).toBeTruthy();
@@ -172,6 +253,7 @@ describe('Mobile Terminal Quick Commands parity', () => {
 
     await fireEvent.press(screen.getByTestId('quick-cmd-run-unraid-array'));
     expect(screen.queryByTestId('terminal-quick-commands-sheet')).toBeNull();
-    expect(screen.getByText(/cat \/proc\/mdstat/)).toBeTruthy();
+    expect(client.send).toHaveBeenCalledWith(JSON.stringify({ t: 'in', d: 'cat /proc/mdstat\r' }));
+    expect(runTicketedShellCommand).not.toHaveBeenCalled();
   });
 });

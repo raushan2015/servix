@@ -1,12 +1,14 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
+import { DEFAULT_TERMINAL_SESSION } from '@servix/types';
 import { useState, useRef } from 'react';
 import { SquareTerminal } from 'lucide-react';
 import { useActiveServer } from '@/features/connect/active-server-context';
 import { RemoteReadOnlyBanner } from '@/features/connect/components/remote-banner';
 import { SettingsHeader } from '../components/settings-header';
-import { ConnectionsSidebar, type TerminalTarget } from './components/connections-sidebar';
+import { useTerminalSessions } from './api/queries';
+import { ConnectionsSidebar } from './components/connections-sidebar';
 import { QuickCommands } from './components/quick-commands';
 import { TerminalPanel, type TerminalHandle } from './components/terminal-panel';
 import { SnippetsTab } from './components/snippets-tab';
@@ -45,7 +47,9 @@ function TerminalViewContent({
 }) {
   const [activeTab, setActiveTab] = useState<Tab>('Sessions');
   const terminalPanelRef = useRef<TerminalHandle | null>(null);
-  const [connection, setConnection] = useState<TerminalTarget>('local');
+  const sessions = useTerminalSessions();
+  const [connection, setConnection] = useState<string>(DEFAULT_TERMINAL_SESSION);
+  const tmux = sessions.data?.tmux === false ? null : connection;
 
   // Run in the terminal (switches to the Sessions tab where the shell lives). `edit`: into the input line to finish first.
   const runInTerminal = (cmd: string, edit = false) => {
@@ -68,9 +72,9 @@ function TerminalViewContent({
               })
             : t('Access and manage your server directly from the browser. Run commands, manage services, and troubleshoot issues.')
         }
-        updatedAt={Date.now()}
-        refreshing={false}
-        onRefresh={() => {}}
+        updatedAt={sessions.dataUpdatedAt}
+        refreshing={sessions.isFetching}
+        onRefresh={() => { if (canAccess) void sessions.refetch(); }}
       />
 
       {!canAccess ? (
@@ -100,8 +104,12 @@ function TerminalViewContent({
         {/* Content — every tab shows real host data */}
         {activeTab === 'Sessions' && (
           <div className="flex min-h-0 flex-1 gap-4 items-stretch max-lg:flex-col">
-            <ConnectionsSidebar activeId={connection} onSelect={setConnection} />
-            <TerminalPanel key={`${activeId}:${connection}`} ref={terminalPanelRef} tmux={connection.startsWith('tmux:') ? connection.slice(5) : null} />
+            <ConnectionsSidebar sessions={sessions} activeId={connection} onSelect={setConnection} />
+            {sessions.isPending ? (
+              <div className="flex flex-1 items-center justify-center text-ink-3">{t('Connecting to host...')}</div>
+            ) : (
+              <TerminalPanel key={`${activeId}:${tmux}`} ref={terminalPanelRef} tmux={tmux} />
+            )}
             <QuickCommands onRunCommand={runInTerminal} />
           </div>
         )}
