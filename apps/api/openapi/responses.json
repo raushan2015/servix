@@ -9621,6 +9621,11 @@
           "offline"
          ]
         },
+        "startedAt": {
+         "type": "string",
+         "format": "date-time",
+         "nullable": true
+        },
         "type": {
          "type": "string"
         },
@@ -9644,11 +9649,6 @@
          "nullable": true,
          "description": "Rolling 30-day availability, 0–100. Averaged into \"System Health\"."
         },
-        "startedAt": {
-         "type": "string",
-         "format": "date-time",
-         "nullable": true
-        },
         "lastSeenAt": {
          "type": "string",
          "format": "date-time",
@@ -9660,13 +9660,13 @@
         "name",
         "id",
         "status",
+        "startedAt",
         "type",
         "organizationId",
         "endpoint",
         "cpuPct",
         "memoryMb",
         "uptimePct",
-        "startedAt",
         "lastSeenAt"
        ]
       }
@@ -28969,8 +28969,8 @@
      "type": "string",
      "enum": [
       "password",
-      "mac",
       "ports",
+      "mac",
       "ssh",
       "firewall",
       "fail2ban",
@@ -34594,8 +34594,8 @@
     "osFamily": {
      "type": "string",
      "enum": [
-      "other",
       "arch",
+      "other",
       "void",
       "slackware",
       "ubuntu",
@@ -34834,8 +34834,8 @@
     "osFamily": {
      "type": "string",
      "enum": [
-      "other",
       "arch",
+      "other",
       "void",
       "slackware",
       "ubuntu",
@@ -35186,8 +35186,8 @@
     "osFamily": {
      "type": "string",
      "enum": [
-      "other",
       "arch",
+      "other",
       "void",
       "slackware",
       "ubuntu",

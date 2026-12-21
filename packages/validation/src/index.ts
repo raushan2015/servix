@@ -26,3 +26,4 @@ export * from './connect.js';
 export * from './compute.js';
 export * from './resource-manager.js';
 export * from './ci.js';
+export * from './container-move.js';

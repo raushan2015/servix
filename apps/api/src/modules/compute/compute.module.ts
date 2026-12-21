@@ -53,6 +53,8 @@ import { LocalLatencyMonitor } from './services/local-latency-monitor.js';
 import { ComputeServiceLoadBalancerService } from './services/service-load-balancer.service.js';
 import { ComputeServiceReplicationService } from './services/service-replication.service.js';
 import { ComputeBenchmarkService } from './benchmarks/benchmark.service.js';
+import { ContainerMoveService } from './migration/container-move.service.js';
+import { ContainerReceiverService } from './migration/container-receiver.service.js';
 import { ComputeWorkloadMigrationService } from './migration/workload-migration.service.js';
 
 @Module({
@@ -105,6 +107,8 @@ import { ComputeWorkloadMigrationService } from './migration/workload-migration.
     ComputeServiceLoadBalancerService,
     ComputeServiceReplicationService,
     ComputeBenchmarkService,
+    ContainerReceiverService,
+    ContainerMoveService,
     ComputeWorkloadMigrationService,
   ],
 })

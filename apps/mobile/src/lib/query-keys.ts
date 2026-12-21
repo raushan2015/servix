@@ -93,6 +93,7 @@ export function qk(serverId: string) {
       all: [serverId, 'compute'] as const,
       pool: [serverId, 'compute', 'pool'] as const,
       policy: [serverId, 'compute', 'policy'] as const,
+      peerGrants: [serverId, 'compute', 'peer-grants'] as const,
       resources: [serverId, 'compute', 'resource-manager'] as const,
       builds: [serverId, 'compute', 'github-builds'] as const,
       projects: [serverId, 'compute', 'github-projects'] as const,

@@ -29,6 +29,7 @@ export function useMobileUpdateComputePolicy(serverId: string) {
   return useMutation({
     mutationFn: (body: UpdateComputePolicyInput) =>
       api<ComputeContributionPolicyView>('/compute/policy', {
+        requiresStepUp: true,
         method: 'PUT',
         body: JSON.stringify(body),
         remoteActionLabel: 'Update Compute Contribution Policy',
@@ -170,6 +171,7 @@ export function useMobileToggleResourceSharing(serverId: string) {
   return useMutation({
     mutationFn: (body: ToggleResourceSharingInput) =>
       api<ComputeSchedulerConfigView>('/compute/sharing', {
+        requiresStepUp: true,
         method: 'PUT',
         body: JSON.stringify(body),
         remoteActionLabel: body.resourceSharingEnabled ? 'Enable Compute Resource Sharing' : 'Disable Compute Resource Sharing',
@@ -203,6 +205,7 @@ export function useMobileScaleComputeService(serverId: string) {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ScaleComputeServiceInput }) =>
       api<ComputeRegisteredServiceView>(`/compute/services/${encodeURIComponent(id)}/scale`, {
+        requiresStepUp: true,
         method: 'POST',
         body: JSON.stringify(input),
         remoteActionLabel: 'Scale Replicated Service',
@@ -231,11 +234,15 @@ export function useMobileExecuteMigration(serverId: string) {
   return useMutation({
     mutationFn: (input: PlanComputeMigrationInput) =>
       api<ComputeMigrationView>('/compute/migrations', {
+        requiresStepUp: true,
         method: 'POST',
         body: JSON.stringify(input),
         remoteActionLabel: 'Migrate Supported Workload',
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk(scopeId).compute.all }),
+    onSuccess: async (_, input) => {
+      if (input.targetKind === 'container') await qc.invalidateQueries({ queryKey: qk(scopeId).docker.containers });
+      await qc.invalidateQueries({ queryKey: qk(scopeId).compute.all });
+    },
   });
 }
 

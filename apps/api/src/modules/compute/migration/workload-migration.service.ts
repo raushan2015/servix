@@ -12,7 +12,9 @@ import {
   type ComputeMigrationTargetKind,
   type ComputeMigrationView,
 } from '@servix/types';
-import type { PlanComputeMigrationInput } from '@servix/validation';
+import { ContainerMoveService } from './container-move.service.js';
+import { ContainerReceiverService, storageForMove } from './container-receiver.service.js';
+import type { ContainerTransfer, PlanComputeMigrationInput } from '@servix/validation';
 import { currentActor } from '../../../core/context/request-context.js';
 import { PrismaService } from '../../../core/database/prisma.service.js';
 import { badRequest, conflict, notFound, problem } from '../../../core/errors/problem.js';
@@ -46,6 +48,8 @@ export class ComputeWorkloadMigrationService {
     private readonly peerClient: PeerClientService,
     private readonly hostAgent: HostAgentClient,
     private readonly bus: DomainEventBus,
+    private readonly containers: ContainerMoveService,
+    private readonly receiver: ContainerReceiverService,
   ) {
     this.secrets = new SecretBox(env);
   }
@@ -93,10 +97,12 @@ export class ComputeWorkloadMigrationService {
   }
 
   private async cleanupReplacement(orgId: string, row: {
+    id: string; organizationId: string; peerId: string | null;
     targetKind: string; targetId: string; newWorkloadId: string | null;
     reservationId: string | null; destinationInstallationId: string;
   }) {
     try {
+      if (row.targetKind === 'container') return await this.containers.abort(row);
       if (row.newWorkloadId) {
         const workload = await this.orchestrator.cancelWorkload(orgId, row.newWorkloadId);
         return ['cancelled', 'failed', 'completed'].includes(workload.state) &&
@@ -176,7 +182,7 @@ export class ComputeWorkloadMigrationService {
     }
     if (!isTargetSupported) {
       reasons.push(
-        `Target kind "${input.targetKind}" cannot be automatically migrated in this release (only registered Servix workloads and stateless services support restart_relocation)`,
+        `Target kind "${input.targetKind}" cannot be automatically migrated in this release (only restartable workloads, stateless services and portable Docker containers support restart_relocation)`,
       );
     }
     if (input.live) {
@@ -282,23 +288,20 @@ export class ComputeWorkloadMigrationService {
         reasons.push('Services relocate via restart_relocation');
       }
     } else if (input.targetKind === 'container') {
-      targetCompatible = false;
-      const cInfo = await this.hostAgent
-        .get<{ name: string; running: boolean; memoryBytes: number; cpuMillicores: number }>(
-          `/v1/compute/migrations/inspect-container?id=${encodeURIComponent(input.targetId)}`,
-        )
-        .catch(() => null);
-      if (!cInfo) {
-        reasons.push('Source container unavailable or protected from migration');
-      } else {
-        requiredCpu = cInfo.cpuMillicores;
-        requiredMem = cInfo.memoryBytes;
-        if (input.strategy === 'checkpoint_relocation') {
-          const criuBoth = Boolean(localNode?.inventory?.capabilities.criuAvailable && destNode?.inventory?.capabilities.criuAvailable);
-          prerequisites.criuAvailable = criuBoth;
-          if (!criuBoth) {
-            reasons.push('CRIU checkpoint-restore unavailable on source or destination');
-          }
+      if (input.strategy !== 'restart_relocation' || !input.stopSourceAfterSuccess) {
+        targetCompatible = false;
+        reasons.push('A container move must stop the source after verifying startup on the destination.');
+      } else if (targetCompatible && Object.values(prerequisites).every(Boolean)) {
+        try {
+          const info = await this.containers.check(identity, peer, input.targetId);
+          requiredCpu = info.cpuMillicores;
+          requiredMem = info.memoryBytes;
+          requiredStorage = storageForMove(info.imageBytes);
+          estTransferBytes = info.imageBytes;
+          prerequisites.containerPortable = true;
+        } catch (err) {
+          prerequisites.containerPortable = false;
+          reasons.push(err instanceof Error ? err.message : 'The container cannot be moved.');
         }
       }
     } else if (input.targetKind === 'kvm_vm') {
@@ -403,8 +406,17 @@ export class ComputeWorkloadMigrationService {
       throw badRequest('MIGRATION_INCOMPATIBLE', `${preflight.reason} (migration=${failedRec.id})`);
     }
 
-    const migration = await this.prisma.computeMigration.create({
-      data: {
+    const migration = await this.prisma.$transaction(async tx => {
+      if (input.targetKind === 'container') {
+        // Serialize competing moves from the same immutable source without holding a lock across network I/O.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${input.targetId}))`;
+        const inProgress = await tx.computeMigration.findFirst({ where: {
+          organizationId: orgId, targetKind: 'container', targetId: input.targetId,
+          state: { in: ['reserving', 'transferring', 'verifying_destination', 'switching', 'cleanup_source', 'cancel_pending', 'rollback_pending'] },
+        } });
+        if (inProgress) throw conflict('MOVE_IN_PROGRESS', 'This container is already moving.');
+      }
+      return tx.computeMigration.create({ data: {
         organizationId: orgId,
         sourceInstallationId: preflight.sourceInstallationId,
         destinationInstallationId: peer.peerInstallationId,
@@ -419,7 +431,7 @@ export class ComputeWorkloadMigrationService {
         configRevision: cfg.configRevision,
         initiatedByUserId: userId,
         startedAt: new Date(),
-      },
+      } });
     });
 
     this.bus.emit('compute.migration_started', {
@@ -436,7 +448,9 @@ export class ComputeWorkloadMigrationService {
     const identity = await this.identityService.ensureIdentity(orgId);
     let destinationReplicaId: string | null = null;
     try {
-      if (input.targetKind === 'workload' && input.strategy === 'restart_relocation') {
+      if (input.targetKind === 'container' && input.strategy === 'restart_relocation') {
+        await this.containers.execute(identity, peer, migration);
+      } else if (input.targetKind === 'workload' && input.strategy === 'restart_relocation') {
         const srcWl = await this.prisma.computeWorkload.findFirstOrThrow({
           where: { id: input.targetId, organizationId: orgId },
           include: { dependencies: { select: { dependsOnWorkloadId: true } } },
@@ -815,7 +829,10 @@ export class ComputeWorkloadMigrationService {
     return this.getMigration(orgId, row.id);
   }
 
-  async handlePeerMigrationReceive(ctx: AuthenticatedPeerContext, body: { migrationId: string; strategy: string }) {
+  async handlePeerMigrationReceive(ctx: AuthenticatedPeerContext, body: { migrationId: string; strategy: string; container?: ContainerTransfer }) {
+    if (body.strategy === 'restart_relocation' && body.container) {
+      return this.receiver.receive(ctx, body.migrationId, body.container);
+    }
     if (!ctx.peer.inboundPermissions.includes('compute:workloads:execute')) {
       throw problem(403, 'PEER_SCOPE_DENIED', 'Peer lacks compute:workloads:execute permission');
     }

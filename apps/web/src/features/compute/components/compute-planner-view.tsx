@@ -2,6 +2,7 @@
 'use client';
 
 import type { ComputeWorkloadPlanView } from '@servix/types';
+import { exampleSpec, type Example } from '../simple/task-spec';
 import { useState } from 'react';
 import { useServerApi } from '@/lib/use-server-api';
 import { useMe } from '@/features/profile/api/queries';
@@ -38,135 +39,14 @@ export function ComputePlannerView() {
   const benchMut = useRunComputeBenchmark();
 
   const [name, setName] = useState('Dataset Associative Sum');
-  const [adapterId, setAdapterId] = useState<'dataset_processing' | 'image_processing' | 'media_processing' | 'scientific_processing' | 'file_processing'>('dataset_processing');
+  const [adapterId, setAdapterId] = useState<Example>('dataset_processing');
   const [itemCount, setItemCount] = useState(24);
   const [preview, setPreview] = useState<ComputeWorkloadPlanView | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const buildPayload = (executeSynchronously: boolean) => {
-    if (adapterId === 'dataset_processing') {
-      const data = Array.from({ length: itemCount }, (_, i) => JSON.stringify({ id: i, value: i + 1 })).join('\n');
-      return {
-        name,
-        adapterId,
-        category: 'data_processing' as const,
-        operation: 'sum',
-        input: { format: 'ndjson', field: 'value', schema: ['id', 'value'], data },
-        capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'] as const,
-        distributionStrategy: 'parallel_batch' as const,
-        sideEffects: 'none' as const,
-        idempotent: true,
-        duplicateExecutionTolerant: true,
-        stateOwnership: 'shared_stateless' as const,
-        checkpointSupport: 'none' as const,
-        preemptionBehavior: 'none' as const,
-        dataLocality: 'any' as const,
-        networkSensitivity: 'low' as const,
-        cpuMillicores: 500,
-        memoryBytes: 64 * 1024 * 1024,
-        storageBytes: 16 * 1024 * 1024,
-        maxDurationSec: 60,
-        image: 'node:24-alpine',
-        imageDigest: 'sha256:' + '0'.repeat(64),
-        executeSynchronously,
-      };
-    }
-    if (adapterId === 'scientific_processing') {
-      return {
-        name,
-        adapterId,
-        category: 'scientific_computing' as const,
-        operation: 'monte_carlo_pi',
-        input: { samples: Math.max(1000, itemCount * 10000), seed: 42 },
-        capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'] as const,
-        distributionStrategy: 'parallel_batch' as const,
-        sideEffects: 'none' as const,
-        idempotent: true,
-        duplicateExecutionTolerant: true,
-        stateOwnership: 'shared_stateless' as const,
-        checkpointSupport: 'none' as const,
-        preemptionBehavior: 'none' as const,
-        dataLocality: 'any' as const,
-        networkSensitivity: 'low' as const,
-        cpuMillicores: 500,
-        memoryBytes: 64 * 1024 * 1024,
-        storageBytes: 16 * 1024 * 1024,
-        maxDurationSec: 60,
-        image: 'servix/compute-runner:v1',
-        imageDigest: 'sha256:' + '0'.repeat(64),
-        executeSynchronously,
-      };
-    }
-    if (adapterId === 'file_processing') {
-      const files = Array.from({ length: itemCount }, (_, i) => ({
-        name: `chunk-${i}.txt`,
-        content: `servix-compute-file-processing-record-${i}\n`.repeat(12),
-      }));
-      return {
-        name,
-        adapterId,
-        category: 'data_processing' as const,
-        operation: 'compress_gzip',
-        input: { files },
-        capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'] as const,
-        distributionStrategy: 'parallel_batch' as const,
-        sideEffects: 'none' as const,
-        idempotent: true,
-        duplicateExecutionTolerant: true,
-        stateOwnership: 'shared_stateless' as const,
-        checkpointSupport: 'none' as const,
-        preemptionBehavior: 'none' as const,
-        dataLocality: 'any' as const,
-        networkSensitivity: 'low' as const,
-        cpuMillicores: 500,
-        memoryBytes: 64 * 1024 * 1024,
-        storageBytes: 16 * 1024 * 1024,
-        maxDurationSec: 60,
-        image: 'servix/compute-runner:v1',
-        imageDigest: 'sha256:' + '0'.repeat(64),
-        executeSynchronously,
-      };
-    }
-    const items = Array.from({ length: itemCount }, (_, i) => ({
-      id: `item-${i}`,
-      sha256: `${i}`.padStart(64, '0'),
-      bytes: 16384,
-      format: adapterId === 'image_processing' ? 'ppm' : 'mp4',
-      codec: 'h264',
-      sampleRate: 48000,
-      keyframeAligned: true,
-      width: 640,
-      height: 480,
-    }));
-    return {
-      name,
-      adapterId,
-      category: adapterId === 'image_processing' ? ('image_processing' as const) : ('video_encoding' as const),
-      operation: adapterId === 'image_processing' ? 'resize' : 'transcode_segments',
-      input: adapterId === 'image_processing' ? { items, width: 320, height: 240 } : { segments: items, targetCodec: 'h264' },
-      capabilities: ['remotely_executable', 'independently_executable', 'partitionable', 'parallelizable', 'stateless', 'restartable'] as const,
-      distributionStrategy: 'parallel_batch' as const,
-      sideEffects: 'none' as const,
-      idempotent: true,
-      duplicateExecutionTolerant: true,
-      stateOwnership: 'shared_stateless' as const,
-      checkpointSupport: 'none' as const,
-      preemptionBehavior: 'none' as const,
-      dataLocality: 'any' as const,
-      networkSensitivity: 'low' as const,
-      cpuMillicores: 500,
-      memoryBytes: 64 * 1024 * 1024,
-      storageBytes: 16 * 1024 * 1024,
-      maxDurationSec: 120,
-      image: 'node:24-alpine',
-      imageDigest: 'sha256:' + '0'.repeat(64),
-      executeSynchronously,
-    };
-  };
-
   const runDry = () => {
     setErr(null);
-    dryRunMut.mutate(buildPayload(false) as never, {
+    dryRunMut.mutate(exampleSpec(adapterId, name, itemCount, false, false), {
       onSuccess: (d) => setPreview(d),
       onError: (e) => setErr(e instanceof Error ? e.message : t('Failed to preview workload plan')),
     });
@@ -174,7 +54,7 @@ export function ComputePlannerView() {
 
   const runPlan = () => {
     setErr(null);
-    submitMut.mutate(buildPayload(true) as never, {
+    submitMut.mutate(exampleSpec(adapterId, name, itemCount, false, true), {
       onSuccess: (d) => setPreview(d),
       onError: (e) => setErr(e instanceof Error ? e.message : t('Failed to execute planned workload')),
     });
@@ -217,7 +97,7 @@ export function ComputePlannerView() {
           </label>
           <label className="block text-[0.78rem] text-ink-2">
             {t('Adapter')}
-            <select value={adapterId} onChange={(e) => setAdapterId(e.target.value as never)} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white">
+            <select value={adapterId} onChange={(e) => setAdapterId(e.target.value as Example)} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white">
               <option value="dataset_processing">{t('Dataset Processing')}</option>
               <option value="scientific_processing">{t('Scientific Computation')}</option>
               <option value="file_processing">{t('File Processing & Compression')}</option>
@@ -227,7 +107,7 @@ export function ComputePlannerView() {
           </label>
           <label className="block text-[0.78rem] text-ink-2">
             {t('Work Items / Records')}
-            <input type="number" min={2} max={5000} value={itemCount} onChange={(e) => setItemCount(Number(e.target.value))} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
+            <input type="number" min={1} max={adapterId === 'file_processing' ? 2048 : 5000} disabled={adapterId === 'media_processing'} value={adapterId === 'media_processing' ? 1 : itemCount} onChange={(e) => setItemCount(Number(e.target.value))} className="mt-[0.25rem] h-[2.2rem] w-full rounded-[0.4rem] border border-line-strong bg-field px-[0.6rem] text-[0.82rem] text-white" />
           </label>
         </div>
         {err && <p className="mt-[0.5rem] text-[0.8rem] text-red">{err}</p>}

@@ -17,7 +17,8 @@ import { useToggleResourceSharing } from '../api/actions/use-toggle-sharing';
 import { useComputeSchedulerConfig } from '../api/queries';
 
 const COMPUTE_TABS = [
-  { href: '/compute', labelKey: tk('Overview') },
+  { href: '/compute', labelKey: tk('Home') },
+  { href: '/compute/advanced', labelKey: tk('Overview') },
   { href: '/compute/nodes', labelKey: tk('Nodes') },
   { href: '/compute/planner', labelKey: tk('Planner') },
   { href: '/compute/workloads', labelKey: tk('Workloads') },
@@ -50,7 +51,6 @@ export function ComputeHeader({
   const stopMut = useEmergencyStopCompute();
   const schedQ = useComputeSchedulerConfig(!poolWide);
   const toggleMut = useToggleResourceSharing();
-  const [advanced, setAdvanced] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [disableDialog, setDisableDialog] = useState(false);
 
@@ -59,7 +59,7 @@ export function ComputeHeader({
   const sharingEnabled = schedQ.data?.resourceSharingEnabled ?? false;
 
   const scopeLabel = poolWide
-    ? t('Compute Overview')
+    ? title
     : `${title} — ${activeServer.name}`;
 
   return (
@@ -131,7 +131,7 @@ export function ComputeHeader({
       )}
 
       <nav aria-label={t('Compute sections')} className="flex flex-wrap gap-[0.35rem] border-b border-line pb-[0.55rem]">
-        {COMPUTE_TABS.filter(tab => !poolWide || advanced || ['/compute', '/compute/protection', '/compute/activity'].includes(tab.href)).map((tab) => {
+        {COMPUTE_TABS.map((tab) => {
           const active = pathname === tab.href;
           return (
             <Link
@@ -147,9 +147,6 @@ export function ComputeHeader({
             </Link>
           );
         })}
-        {poolWide && <button type="button" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} className="px-3 text-[0.82rem] text-brand-2">
-          {advanced ? t('Show less') : t('Advanced tools')}
-        </button>}
       </nav>
 
       {disableDialog && (

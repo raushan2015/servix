@@ -7,6 +7,7 @@ import type {
   ComputeDiagnosticRunView,
   ComputeImagePullStatusView,
   ComputeMigrationView,
+  ComputePeerGrantView,
   ComputePerformanceComparisonView,
   ComputeProtectionEventView,
   ComputeProtectionStatusView,
@@ -169,5 +170,14 @@ export function useMobileComputeMigrations(serverId: string, limit = 20, enabled
     queryFn: () => api<ComputeMigrationView[]>(`/compute/migrations?limit=${limit}`),
     enabled: Boolean(serverId) && enabled && can('compute:migrations:read'),
     refetchInterval: 5_000,
+  });
+}
+
+export function useMobileComputeGrants(serverId: string, enabled: boolean) {
+  const { scopeId, api } = useMobileServerApi(serverId);
+  return useQuery({
+    queryKey: qk(scopeId).compute.peerGrants,
+    queryFn: () => api<ComputePeerGrantView[]>('/compute/peer-grants'),
+    enabled,
   });
 }

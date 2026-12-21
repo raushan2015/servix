@@ -13,6 +13,7 @@ export function useToggleResourceSharing() {
   return useMutation({
     mutationFn: (input: ToggleResourceSharingInput) =>
       sApi<ComputeSchedulerConfigView>('/compute/sharing', {
+        requiresStepUp: true,
         method: 'PUT',
         body: JSON.stringify(input),
       }),

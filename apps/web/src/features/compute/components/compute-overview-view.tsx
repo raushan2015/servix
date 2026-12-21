@@ -1,9 +1,8 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
 'use client';
 
-import { useMe } from '@/features/profile/api/queries';
-import { useServerApi } from '@/lib/use-server-api';
-import { BuildsPanel } from './builds-panel';
+import { adminLinks } from '../simple/model';
+import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
 import { ServerRoleBadge } from '@/features/connect/components/remote-banner';
 import { t } from '@/lib/i18n';
@@ -12,8 +11,6 @@ import { formatBytes, formatMillicores, PROTECTION_STATE_META, REASON_LABELS } f
 import { ComputeHeader } from './compute-header';
 
 export function ComputeOverviewView() {
-  const { isRemote } = useServerApi();
-  const me = useMe().data;
   const poolQ = useComputePool();
   const pool = poolQ.data;
 
@@ -36,7 +33,11 @@ export function ComputeOverviewView() {
         subtitle={t('Use spare server capacity for background work.')}
       />
 
-      {!isRemote && me?.role === 'owner' && me.permissions.includes('server:manage') && <BuildsPanel />}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {adminLinks(t).map(([id, title, hint]) => <Link key={id} href={`/compute/${id}`} className="rounded-card border border-line bg-panel p-4 hover:border-brand">
+          <strong className="block text-ink">{title}</strong><span className="text-ink-2">{hint}</span>
+        </Link>)}
+      </div>
       {pool && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-[0.6rem]">

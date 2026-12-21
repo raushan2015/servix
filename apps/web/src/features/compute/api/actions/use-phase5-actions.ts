@@ -16,6 +16,7 @@ import type {
 } from '@servix/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useActiveServer } from '@/features/connect/active-server-context';
+import { qk } from '@/lib/query-keys';
 import { useServerApi } from '@/lib/use-server-api';
 import { invalidateCompute } from '../invalidate';
 
@@ -121,6 +122,7 @@ export function useScaleComputeService() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ScaleComputeServiceInput }) =>
       sApi<ComputeRegisteredServiceView>(`/compute/services/${id}/scale`, {
+        requiresStepUp: true,
         method: 'POST',
         body: JSON.stringify(input),
       }),
@@ -163,10 +165,14 @@ export function useExecuteMigration() {
   return useMutation({
     mutationFn: (input: PlanComputeMigrationInput) =>
       sApi<ComputeMigrationView>('/compute/migrations', {
+        requiresStepUp: true,
         method: 'POST',
         body: JSON.stringify(input),
       }),
-    onSuccess: () => invalidateCompute(qc, activeId),
+    onSuccess: async (_, input) => {
+      if (input.targetKind === 'container') await qc.invalidateQueries({ queryKey: qk.scoped(activeId, qk.docker.containers) });
+      await invalidateCompute(qc, activeId);
+    },
   });
 }
 

@@ -1,4 +1,7 @@
 // Author: RAUSHAN KUMAR CHAUDHARY
+import { containerInfoSchema } from '@servix/validation';
+import { exportMoveImage, readMoveSource, stopMovedSource } from '../docker/move-source.js';
+import { receiveContainer } from '../docker/move-destination.js';
 import { randomUUID } from 'node:crypto';
 import type {
   ComputeDiagnosticTemplate,
@@ -252,33 +255,11 @@ export function computeRoutes(deps: {
       return deps.executor.terminateExecution(allocationKey(allocationId), 'user');
     },
 
-    'GET /v1/compute/migrations/inspect-container': async ({ url }) => {
-      const containerId = url.searchParams.get('id')?.trim();
-      if (!containerId || !/^[a-zA-Z0-9_.-]{1,128}$/.test(containerId)) throw new Error('Invalid container ID');
-      const raw = await dockerCommandOk(['inspect', containerId]);
-      const parsed = (JSON.parse(raw) as Array<{
-        Id: string;
-        Name: string;
-        Config: { Image: string; Cmd: string[] | null; Labels?: Record<string, string> };
-        State: { Status: string; Running: boolean };
-        HostConfig: { Memory: number; NanoCpus: number; ReadonlyRootfs: boolean };
-      }>)[0];
-      if (!parsed) throw new Error('Container not found');
-      const labelKeys = Object.keys(parsed.Config?.Labels ?? {});
-      if (parsed.Name.includes('postgres') || parsed.Name.includes('redis') || labelKeys.some((k) => k.startsWith('servix.core'))) {
-        throw new Error('Core infrastructure database/cache containers are excluded from migration');
-      }
-      return {
-        id: parsed.Id,
-        name: parsed.Name.replace(/^\//, ''),
-        image: parsed.Config.Image,
-        cmd: parsed.Config.Cmd ?? [],
-        status: parsed.State.Status,
-        running: parsed.State.Running,
-        memoryBytes: parsed.HostConfig.Memory || 128 * 1024 * 1024,
-        cpuMillicores: parsed.HostConfig.NanoCpus ? Math.round(parsed.HostConfig.NanoCpus / 1_000_000) : 500,
-      };
-    },
+    'GET /v1/compute/migrations/inspect-container': async ({ url }) => (await readMoveSource(url.searchParams.get('id') ?? '')).info,
+    'GET /v1/compute/migrations/container-settings': ({ url }) => readMoveSource(url.searchParams.get('id') ?? ''),
+    'GET /v1/compute/migrations/image': ({ url, res }) => exportMoveImage(url.searchParams.get('id') ?? '', url.searchParams.get('image') ?? '', res),
+    'POST /v1/compute/migrations/receive-container': ({ body }) => receiveContainer(String(body.key), body.frame),
+    'POST /v1/compute/migrations/stop-container': ({ body }) => stopMovedSource(String(body.id), containerInfoSchema.parse(body.info)),
 
     'GET /v1/compute/migrations/inspect-vm': async ({ url }) => {
       const name = vmName(url.searchParams.get('name') ?? '');

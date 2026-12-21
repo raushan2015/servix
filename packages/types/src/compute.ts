@@ -1335,7 +1335,7 @@ export const COMPUTE_MIGRATION_TARGET_KINDS = [
 ] as const;
 export type ComputeMigrationTargetKind = (typeof COMPUTE_MIGRATION_TARGET_KINDS)[number];
 
-export const SUPPORTED_COMPUTE_MIGRATION_TARGET_KINDS = ['workload', 'service'] as const;
+export const SUPPORTED_COMPUTE_MIGRATION_TARGET_KINDS = ['workload', 'service', 'container'] as const;
 
 
 export const COMPUTE_MIGRATION_STATES = [

@@ -647,7 +647,7 @@ export class ComputeController {
   @HttpCode(200)
   @RequirePermission('compute:migrations:manage')
   @RequireStepUp()
-  @ApiOperation({ summary: 'Relocate a compatible restartable workload or stateless service to an authorized cooperative peer' })
+  @ApiOperation({ summary: 'Relocate a compatible workload, stateless service or Docker container to a trusted server' })
   executeMigration(@Body(zod(planComputeMigrationSchema)) body: PlanComputeMigrationInput): Promise<ComputeMigrationView> {
     return this.migrationService.executeMigration(currentOrgId(), currentActor().id ?? 'system', body);
   }

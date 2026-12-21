@@ -3,6 +3,7 @@ import { Body, Controller, HttpCode, Param, Post, Put, Req, Res, UseGuards } fro
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import {
+  containerTransferSchema,
   createComputeReservationSchema,
   peerStealRequestSchema,
   peerSubmitWorkloadSchema,
@@ -280,12 +281,12 @@ export class ComputePeerController {
 
   @Post('migrations/receive')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Validate peer migration admission against destination resource sharing and migration policies' })
+  @ApiOperation({ summary: 'Receive encrypted Docker image chunks and verify a trusted peer migration' })
   async receiveMigration(@Req() req: PeerRequest, @Body(zod(sealedBodySchema)) body: SealedBody): Promise<{ sealed: string }> {
     const frame = unwrapFrame(
       req,
       body,
-      z.object({ migrationId: z.string().uuid(), strategy: z.string().min(1).max(64) }),
+      z.object({ migrationId: z.string().uuid(), strategy: z.string().min(1).max(64), container: containerTransferSchema.optional() }),
     );
     const result = await this.migrationService.handlePeerMigrationReceive(req.connectPeer!, frame);
     return wrapFrame(req, result);
